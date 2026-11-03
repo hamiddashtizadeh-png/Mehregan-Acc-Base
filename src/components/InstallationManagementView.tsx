@@ -875,15 +875,17 @@ export const InstallationManagementView: React.FC<InstallationManagementViewProp
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 text-slate-900 dark:text-slate-100">
       {/* Header Banner */}
-      <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm flex flex-wrap items-center justify-between gap-4">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-2xl p-5 shadow-xs flex flex-wrap items-center justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2 text-slate-900 font-bold text-lg">
-            <Wrench className="h-5 w-5 text-indigo-600" />
+          <div className="flex items-center gap-2.5 text-slate-900 dark:text-slate-100 font-black text-lg">
+            <div className="p-2.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-400 border border-indigo-200/60 dark:border-indigo-800/50">
+              <Wrench className="h-5 w-5" />
+            </div>
             <span>مدیریت خدمات نصب، راه‌اندازی و پروژه‌های فنی</span>
           </div>
-          <p className="text-xs text-slate-500 mt-1">
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1.5">
             پیگیری پرونده‌های نصب دوربین و شبکه، تخصیص نصاب مسئول، ثبت اجرت و هزینه‌های جانبی و تحویل نهایی به مشتری
           </p>
         </div>
@@ -891,7 +893,7 @@ export const InstallationManagementView: React.FC<InstallationManagementViewProp
         <button
           type="button"
           onClick={() => setIsCreateModalOpen(true)}
-          className="inline-flex items-center gap-2 bg-indigo-600 text-white px-4 py-2 rounded-lg text-xs font-bold hover:bg-indigo-700 transition-colors shadow-sm"
+          className="btn-primary-theme inline-flex items-center gap-2 text-white px-4 py-2.5 rounded-xl text-xs font-black shadow-md transition-all border-0 cursor-pointer"
         >
           <Plus className="h-4 w-4" />
           <span>ثبت سفارش خدمات نصب جدید</span>
@@ -901,17 +903,17 @@ export const InstallationManagementView: React.FC<InstallationManagementViewProp
       {/* Feedback Banner */}
       {feedback && (
         <div
-          className={`p-4 rounded-xl border text-xs font-medium flex items-center justify-between gap-2 ${
+          className={`p-4 rounded-2xl border text-xs font-bold flex items-center justify-between gap-2 shadow-xs ${
             feedback.type === 'success'
-              ? 'bg-emerald-50 border-emerald-200 text-emerald-950'
-              : 'bg-rose-50 border-rose-200 text-rose-950'
+              ? 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800 text-emerald-950 dark:text-emerald-200'
+              : 'bg-rose-50 dark:bg-rose-950/30 border-rose-200 dark:border-rose-800 text-rose-950 dark:text-rose-200'
           }`}
         >
           <span>{feedback.message}</span>
           <button
             type="button"
             onClick={() => setFeedback(null)}
-            className="text-slate-400 hover:text-slate-700"
+            className="text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 p-1"
           >
             <X className="h-4 w-4" />
           </button>
@@ -920,9 +922,9 @@ export const InstallationManagementView: React.FC<InstallationManagementViewProp
 
       {/* Installer User Restricted Access Notice */}
       {isInstallerUser && (
-        <div className="bg-cyan-50 border border-cyan-300 rounded-xl p-3 flex items-center justify-between text-xs text-cyan-950">
+        <div className="bg-cyan-50 dark:bg-cyan-950/40 border border-cyan-300 dark:border-cyan-800 rounded-2xl p-3.5 flex items-center justify-between text-xs text-cyan-950 dark:text-cyan-200 shadow-xs">
           <div className="flex items-center gap-2 font-bold">
-            <UserCheck className="h-4 w-4 text-cyan-700 shrink-0" />
+            <UserCheck className="h-4 w-4 text-cyan-700 dark:text-cyan-400 shrink-0" />
             <span>
               کارتابل اختصاصی نصاب: هم‌اکنون با حساب کاربر <strong>{activeUser.fullName}</strong> متصل هستید.
               فقط پروژه‌های اختصاص‌یافته به شما قابل مشاهده است و اطلاعات مالی/قیمت‌های خرید مسدود می‌باشد.
@@ -932,45 +934,63 @@ export const InstallationManagementView: React.FC<InstallationManagementViewProp
       )}
 
       {/* Module Sub-Tab Navigation Bar */}
-      <div className="bg-white border border-slate-200 rounded-xl p-2 shadow-2xs flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-1.5">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-2xl p-2 shadow-xs flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-1.5 overflow-x-auto scrollbar-none">
           <button
             type="button"
             onClick={() => setActiveModuleTab('PROJECTS')}
-            className={`px-3.5 py-2 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+            className={`inline-flex items-center gap-2 px-3.5 py-2 text-xs font-bold rounded-xl transition-all cursor-pointer ${
               activeModuleTab === 'PROJECTS'
-                ? 'bg-indigo-600 text-white shadow-xs'
-                : 'bg-slate-50 text-slate-700 hover:bg-slate-100'
+                ? 'btn-primary-theme shadow-xs'
+                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
             }`}
           >
-            <FolderKanban className="h-3.5 w-3.5" />
-            <span>کارتابل پروژه‌ها ({projects.length})</span>
+            <FolderKanban className="h-4 w-4" />
+            <span>کارتابل پروژه‌ها</span>
+            <span
+              className={`px-1.5 py-0.5 text-[10px] rounded-md font-mono ${
+                activeModuleTab === 'PROJECTS'
+                  ? 'bg-white/20 text-white'
+                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
+              }`}
+            >
+              {projects.length.toLocaleString('fa-IR')}
+            </span>
           </button>
 
           <button
             type="button"
             onClick={() => setActiveModuleTab('REQUISITIONS')}
-            className={`px-3.5 py-2 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+            className={`inline-flex items-center gap-2 px-3.5 py-2 text-xs font-bold rounded-xl transition-all cursor-pointer ${
               activeModuleTab === 'REQUISITIONS'
-                ? 'bg-indigo-600 text-white shadow-xs'
-                : 'bg-slate-50 text-slate-700 hover:bg-slate-100'
+                ? 'btn-primary-theme shadow-xs'
+                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
             }`}
           >
-            <Box className="h-3.5 w-3.5" />
-            <span>حواله‌ها و درخواست‌های کالا ({requisitions.length})</span>
+            <Box className="h-4 w-4" />
+            <span>حواله‌ها و درخواست‌های کالا</span>
+            <span
+              className={`px-1.5 py-0.5 text-[10px] rounded-md font-mono ${
+                activeModuleTab === 'REQUISITIONS'
+                  ? 'bg-white/20 text-white'
+                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
+              }`}
+            >
+              {requisitions.length.toLocaleString('fa-IR')}
+            </span>
           </button>
 
           {!isInstallerUser && (
             <button
               type="button"
               onClick={() => setActiveModuleTab('PROFITABILITY')}
-              className={`px-3.5 py-2 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+              className={`inline-flex items-center gap-2 px-3.5 py-2 text-xs font-bold rounded-xl transition-all cursor-pointer ${
                 activeModuleTab === 'PROFITABILITY'
-                  ? 'bg-indigo-600 text-white shadow-xs'
-                  : 'bg-slate-50 text-slate-700 hover:bg-slate-100'
+                  ? 'btn-primary-theme shadow-xs'
+                  : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
               }`}
             >
-              <TrendingUp className="h-3.5 w-3.5" />
+              <TrendingUp className="h-4 w-4" />
               <span>تحلیل سودآوری پروژه‌ها</span>
             </button>
           )}
@@ -978,27 +998,36 @@ export const InstallationManagementView: React.FC<InstallationManagementViewProp
           <button
             type="button"
             onClick={() => setActiveModuleTab('SERVICES')}
-            className={`px-3.5 py-2 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+            className={`inline-flex items-center gap-2 px-3.5 py-2 text-xs font-bold rounded-xl transition-all cursor-pointer ${
               activeModuleTab === 'SERVICES'
-                ? 'bg-indigo-600 text-white shadow-xs'
-                : 'bg-slate-50 text-slate-700 hover:bg-slate-100'
+                ? 'btn-primary-theme shadow-xs'
+                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
             }`}
           >
-            <Wrench className="h-3.5 w-3.5" />
-            <span>سفارشات نصب متفرقه ({localJobs.length})</span>
+            <Wrench className="h-4 w-4" />
+            <span>سفارشات نصب متفرقه</span>
+            <span
+              className={`px-1.5 py-0.5 text-[10px] rounded-md font-mono ${
+                activeModuleTab === 'SERVICES'
+                  ? 'bg-white/20 text-white'
+                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
+              }`}
+            >
+              {localJobs.length.toLocaleString('fa-IR')}
+            </span>
           </button>
 
           {!isInstallerUser && (
             <button
               type="button"
               onClick={() => setActiveModuleTab('REMOTE_SYNC')}
-              className={`px-3.5 py-2 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+              className={`inline-flex items-center gap-2 px-3.5 py-2 text-xs font-bold rounded-xl transition-all cursor-pointer ${
                 activeModuleTab === 'REMOTE_SYNC'
-                  ? 'bg-sky-600 text-white shadow-xs'
-                  : 'bg-slate-50 text-slate-700 hover:bg-slate-100'
+                  ? 'btn-primary-theme shadow-xs'
+                  : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
               }`}
             >
-              <Globe className="h-3.5 w-3.5 text-sky-500" />
+              <Globe className="h-4 w-4" />
               <span>ارتباط میدانی نصاب‌ها (کلودفلر / گوگل شیت)</span>
             </button>
           )}
@@ -1008,7 +1037,7 @@ export const InstallationManagementView: React.FC<InstallationManagementViewProp
           <button
             type="button"
             onClick={() => setIsCreateProjectOpen(true)}
-            className="inline-flex items-center gap-1.5 bg-emerald-600 text-white px-3 py-1.5 rounded-lg text-xs font-bold hover:bg-emerald-700 transition-colors shadow-2xs cursor-pointer"
+            className="btn-primary-theme inline-flex items-center gap-1.5 text-white px-3.5 py-2 rounded-xl text-xs font-bold shadow-xs transition-all border-0 cursor-pointer"
           >
             <Plus className="h-3.5 w-3.5" />
             <span>تعریف پروژه جدید</span>
@@ -1019,7 +1048,7 @@ export const InstallationManagementView: React.FC<InstallationManagementViewProp
           <button
             type="button"
             onClick={() => setIsCreateReqOpen(true)}
-            className="inline-flex items-center gap-1.5 bg-indigo-600 text-white px-3 py-1.5 rounded-lg text-xs font-bold hover:bg-indigo-700 transition-colors shadow-2xs cursor-pointer"
+            className="btn-primary-theme inline-flex items-center gap-1.5 text-white px-3.5 py-2 rounded-xl text-xs font-bold shadow-xs transition-all border-0 cursor-pointer"
           >
             <Plus className="h-3.5 w-3.5" />
             <span>درخواست کالا</span>

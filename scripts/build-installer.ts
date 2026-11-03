@@ -88,8 +88,17 @@ fs.copyFileSync(
 fs.chmodSync(path.join(PACKAGE_DIR, 'MehreganLauncher.sh'), 0o755);
 
 // Copy 1-Click Root Launchers and Persian Guides
-if (fs.existsSync(path.join(ROOT_DIR, 'START_MEHREGAN.bat'))) {
-  fs.copyFileSync(path.join(ROOT_DIR, 'START_MEHREGAN.bat'), path.join(PACKAGE_DIR, 'START_MEHREGAN.bat'));
+const rootWinBatchFiles = [
+  'START_MEHREGAN.bat',
+  'شروع_برنامه_مهرگان.bat',
+  'شروع_در_پنجره_مستقل.bat',
+  'BACKUP_DATA.bat',
+  'ساخت_میانبر_دسکتاپ.bat',
+];
+for (const batFile of rootWinBatchFiles) {
+  if (fs.existsSync(path.join(ROOT_DIR, batFile))) {
+    fs.copyFileSync(path.join(ROOT_DIR, batFile), path.join(PACKAGE_DIR, batFile));
+  }
 }
 if (fs.existsSync(path.join(ROOT_DIR, 'START_MEHREGAN.sh'))) {
   fs.copyFileSync(path.join(ROOT_DIR, 'START_MEHREGAN.sh'), path.join(PACKAGE_DIR, 'START_MEHREGAN.sh'));

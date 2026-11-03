@@ -33,6 +33,7 @@ import {
   FileSpreadsheet,
   Scale,
   Coins,
+  Mail,
 } from 'lucide-react';
 import {
   PartyRecord,
@@ -49,6 +50,7 @@ import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 import { GoldColleagueTradeModal } from './GoldColleagueTradeModal';
 import { useColumnResizable } from '../hooks/useColumnResizable';
 import { ResizableTh } from './ui/ResizableTh';
+import { Button, Input, Badge, Card, StatCard } from './ui';
 
 interface PartiesManagementViewProps {
   foundationData: FoundationDataResponse;
@@ -808,85 +810,87 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
       {/* Header and Summary Cards */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-lg font-black text-slate-900 tracking-tight flex items-center gap-2">
-            <Users className="h-6 w-6 text-blue-600 shrink-0" />
-            <span>ماژول اشخاص و طرف‌های تجاری (مرحله ۳)</span>
+          <h1 className="text-lg font-black text-slate-900 dark:text-slate-100 tracking-tight flex items-center gap-2">
+            <Users className="h-6 w-6 shrink-0" style={{ color: 'var(--theme-primary)' }} />
+            <span>ماژول اشخاص و طرف‌های تجاری</span>
           </h1>
-          <p className="text-xs text-slate-600 mt-1">
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
             {enableInstallersRole
               ? 'مدیریت یکپارچه مشتریان، تأمین‌کنندگان، نصابان دوربین مداربسته، کنترل هوشمند تکرار و سوابق اسناد'
               : 'مدیریت یکپارچه مشتریان، تأمین‌کنندگان، حساب‌های دفتری و سوابق اسناد مالی'}
           </p>
         </div>
 
-        <button
+        <Button
           type="button"
+          variant="primary"
+          size="md"
           onClick={handleOpenCreateModal}
-          className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-xs font-bold text-white hover:bg-blue-700 transition-colors shadow-sm"
+          leftIcon={<UserPlus className="h-4 w-4" />}
+          className="shadow-xs font-bold text-xs"
         >
-          <UserPlus className="h-4 w-4" />
-          <span>تعریف شخص / طرف تجاری جدید</span>
-        </button>
+          تعریف شخص / طرف تجاری جدید
+        </Button>
       </div>
 
-      {/* KPI / Metric Cards */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-1">
-          <div className="flex items-center justify-between text-slate-500 text-xs">
-            <span>کل طرف‌های تجاری</span>
-            <Users className="h-4 w-4 text-slate-400" />
-          </div>
-          <div className="text-xl font-bold font-mono text-slate-900">{stats.total}</div>
-          <div className="text-[11px] text-slate-500">پرونده ثبت‌شده در دیتابیس</div>
-        </div>
+      {/* KPI / Metric Cards using StatCard */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <StatCard
+          title="کل طرف‌های تجاری"
+          value={stats.total}
+          unit="پرونده"
+          icon={<Users className="w-5 h-5" />}
+          color="blue"
+          subtitle="پرونده‌های فعال در پایگاه داده"
+        />
 
-        <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-1">
-          <div className="flex items-center justify-between text-blue-700 text-xs">
-            <span>مشتریان فروشگاه و پروژه</span>
-            <User className="h-4 w-4 text-blue-500" />
-          </div>
-          <div className="text-xl font-bold font-mono text-blue-900">{stats.customers}</div>
-          <div className="text-[11px] text-slate-500">طرف حساب فروش و خدمات</div>
-        </div>
+        <StatCard
+          title="مشتریان فروشگاه و پروژه"
+          value={stats.customers}
+          unit="شخص/شرکت"
+          icon={<User className="w-5 h-5" />}
+          color="emerald"
+          subtitle="طرف حساب فروش و خدمات"
+        />
 
-        <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-1">
-          <div className="flex items-center justify-between text-purple-700 text-xs">
-            <span>تأمین‌کنندگان تجهیزات</span>
-            <Building2 className="h-4 w-4 text-purple-500" />
-          </div>
-          <div className="text-xl font-bold font-mono text-purple-900">{stats.suppliers}</div>
-          <div className="text-[11px] text-slate-500">واردکنندگان و شرکت‌های پخش</div>
-        </div>
+        <StatCard
+          title="تأمین‌کنندگان تجهیزات"
+          value={stats.suppliers}
+          unit="مرکز پخش"
+          icon={<Building2 className="w-5 h-5" />}
+          color="purple"
+          subtitle="واردکنندگان و شرکت‌های بازرگانی"
+        />
 
         {enableInstallersRole ? (
-          <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-1">
-            <div className="flex items-center justify-between text-amber-700 text-xs">
-              <span>
-                {foundationData.industryProfile?.uiLabels?.partiesInstallerRoleTitleFa ||
-                  'نصابان و تکنسین‌ها'}
-              </span>
-              <Wrench className="h-4 w-4 text-amber-500" />
-            </div>
-            <div className="text-xl font-bold font-mono text-amber-900">{stats.installers}</div>
-            <div className="text-[11px] text-slate-500">مجریان کابل‌کشی و راه‌اندازی</div>
-          </div>
+          <StatCard
+            title={
+              foundationData.industryProfile?.uiLabels?.partiesInstallerRoleTitleFa ||
+              'نصابان و تکنسین‌ها'
+            }
+            value={stats.installers}
+            unit="تکنسین"
+            icon={<Wrench className="w-5 h-5" />}
+            color="amber"
+            subtitle="مجریان کابل‌کشی و راه‌اندازی"
+          />
         ) : (
-          <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-1">
-            <div className="flex items-center justify-between text-indigo-700 text-xs">
-              <span>طرف‌های تجاری فعال</span>
-              <Users className="h-4 w-4 text-indigo-500" />
-            </div>
-            <div className="text-xl font-bold font-mono text-indigo-900">{stats.total}</div>
-            <div className="text-[11px] text-slate-500">مجموع مشتریان و تأمین‌کنندگان</div>
-          </div>
+          <StatCard
+            title="گردش مالی طرفین"
+            value={(stats.totalCreditIrr / 10).toLocaleString('fa-IR')}
+            unit="تومان"
+            icon={<CreditCard className="w-5 h-5" />}
+            color="cyan"
+            subtitle="مجموع گردش اعتباری"
+          />
         )}
       </div>
 
       {/* Filter and Search Bar */}
-      <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-4">
+      <div className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3.5 shadow-2xs">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           {/* Role Tabs */}
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 text-xs">
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0 text-xs">
             {[
               { id: 'ALL', label: 'همه اشخاص' },
               { id: 'CUSTOMER', label: 'مشتریان' },
@@ -907,10 +911,10 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
                 key={t.id}
                 type="button"
                 onClick={() => setSelectedTypeTab(t.id)}
-                className={`rounded-lg px-3 py-1.5 font-semibold whitespace-nowrap transition-colors ${
+                className={`h-8 px-3 rounded-xl text-xs font-bold transition-all cursor-pointer ${
                   selectedTypeTab === t.id
-                    ? 'bg-slate-900 text-white'
-                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                    ? 'btn-primary-theme shadow-xs'
+                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
                 }`}
               >
                 {t.label}
@@ -920,11 +924,11 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
 
           {/* Status Filter */}
           <div className="flex items-center gap-2 text-xs">
-            <span className="text-slate-500">وضعیت:</span>
+            <span className="text-slate-500 dark:text-slate-400 font-bold">وضعیت:</span>
             <select
               value={selectedStatus}
               onChange={(e) => setSelectedStatus(e.target.value)}
-              className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800"
+              className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-1.5 text-xs font-bold text-slate-800 dark:text-slate-200 focus:bg-white dark:focus:bg-slate-800 focus:border-[var(--theme-primary)] focus-ring outline-hidden"
             >
               <option value="ALL">همه وضعیت‌ها</option>
               <option value="ACTIVE">فقط فعال</option>
@@ -940,17 +944,17 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="جستجو بر اساس نام، نام شرکت، شماره موبایل، کد ملی، شهر یا کد پرونده (PRT-...)"
-            className="w-full rounded-lg border border-slate-300 bg-slate-50/50 pr-9 pl-4 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-1 focus:ring-blue-500"
+            className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-800/60 pr-9 pl-4 py-2.5 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:bg-white dark:focus:bg-slate-800 focus:border-[var(--theme-primary)] focus-ring outline-hidden transition-colors"
           />
-          <Search className="h-4 w-4 text-slate-400 absolute right-3 top-2.5" />
+          <Search className="h-4 w-4 text-slate-400 absolute right-3 top-3" />
         </div>
       </div>
 
       {/* Main Parties Table */}
-      <div className="rounded-2xl border border-slate-200/90 bg-white overflow-hidden shadow-xs">
+      <div className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden shadow-2xs">
         <div className="overflow-x-auto">
           <table className="w-full text-right text-xs">
-            <thead className="bg-slate-50 border-b border-slate-200 text-slate-700 font-bold">
+            <thead className="bg-slate-50/90 dark:bg-slate-800/90 border-b border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 font-extrabold">
               <tr>
                 <ResizableTh colKey="code" width={columnWidths.code} onStartResize={startResizing}>
                   کد شخص
@@ -1004,20 +1008,20 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
                   const netBal = party.transactionsSummary?.netBalanceIrr || 0;
 
                   return (
-                    <tr key={party.id} className="hover:bg-slate-50/80 transition-colors">
+                    <tr key={party.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors">
                       {/* Code */}
-                      <td style={{ width: `${columnWidths.code}px`, minWidth: `${columnWidths.code}px`, maxWidth: `${columnWidths.code}px` }} className="py-3 px-3 font-mono font-bold text-slate-900 truncate" dir="ltr">
+                      <td style={{ width: `${columnWidths.code}px`, minWidth: `${columnWidths.code}px`, maxWidth: `${columnWidths.code}px` }} className="py-3 px-3 font-mono font-bold text-slate-900 dark:text-slate-100 truncate" dir="ltr">
                         {party.partyCode}
                       </td>
 
                       {/* Name */}
                       <td style={{ width: `${columnWidths.name}px`, minWidth: `${columnWidths.name}px`, maxWidth: `${columnWidths.name}px` }} className="py-3 px-3 truncate">
-                        <div className="font-bold text-slate-900 truncate">{party.fullName}</div>
+                        <div className="font-bold text-slate-900 dark:text-slate-100 truncate">{party.fullName}</div>
                         {party.companyTitle && (
-                          <div className="text-[11px] text-slate-500 truncate">{party.companyTitle}</div>
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">{party.companyTitle}</div>
                         )}
                         {party.installerSkills && (
-                          <div className="text-[11px] text-amber-800 line-clamp-1 mt-0.5 truncate">
+                          <div className="text-[11px] text-amber-700 dark:text-amber-400 line-clamp-1 mt-0.5 truncate">
                             🛠️ {party.installerSkills}
                           </div>
                         )}
@@ -1033,7 +1037,7 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
                             <span>{typeConf.labelFa}</span>
                           </span>
                           {party.personType === 'LEGAL' && (
-                            <span className="rounded-lg bg-slate-100 text-slate-600 px-1.5 py-0.5 text-[10px]">
+                            <span className="rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 px-1.5 py-0.5 text-[10px]">
                               حقوقی
                             </span>
                           )}
@@ -1042,20 +1046,20 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
 
                       {/* Contact Info */}
                       <td style={{ width: `${columnWidths.contact}px`, minWidth: `${columnWidths.contact}px`, maxWidth: `${columnWidths.contact}px` }} className="py-3 px-3 space-y-0.5 truncate">
-                        <div className="font-mono text-slate-900 flex items-center gap-1 truncate" dir="ltr">
+                        <div className="font-mono text-slate-900 dark:text-slate-100 flex items-center gap-1 truncate" dir="ltr">
                           <Smartphone className="h-3 w-3 text-slate-400 shrink-0" />
                           <span className="truncate">{party.mobile}</span>
                         </div>
                         {party.phone && (
                           <div
-                            className="font-mono text-[11px] text-slate-500 flex items-center gap-1 truncate"
+                            className="font-mono text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1 truncate"
                             dir="ltr"
                           >
                             <Phone className="h-3 w-3 text-slate-400 shrink-0" />
                             <span className="truncate">{party.phone}</span>
                           </div>
                         )}
-                        <div className="text-[11px] text-slate-500 flex items-center gap-1 truncate">
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1 truncate">
                           <MapPin className="h-3 w-3 text-slate-400 shrink-0" />
                           <span className="truncate">
                             {party.province} · {party.city}
@@ -1064,19 +1068,19 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
                       </td>
 
                       {/* IDs */}
-                      <td style={{ width: `${columnWidths.nationalId}px`, minWidth: `${columnWidths.nationalId}px`, maxWidth: `${columnWidths.nationalId}px` }} className="py-3 px-3 font-mono text-[11px] text-slate-700 truncate" dir="ltr">
+                      <td style={{ width: `${columnWidths.nationalId}px`, minWidth: `${columnWidths.nationalId}px`, maxWidth: `${columnWidths.nationalId}px` }} className="py-3 px-3 font-mono text-[11px] text-slate-700 dark:text-slate-300 truncate" dir="ltr">
                         {party.nationalId || '—'}
                       </td>
 
                       {/* Linked records summary */}
                       <td style={{ width: `${columnWidths.records}px`, minWidth: `${columnWidths.records}px`, maxWidth: `${columnWidths.records}px` }} className="py-3 px-3 text-[11px] truncate">
-                        <div className="space-y-0.5 truncate">
+                        <div className="space-y-0.5 truncate text-slate-700 dark:text-slate-300">
                           <div className="truncate">
                             فروش: {party.transactionsSummary?.totalSalesCount || 0} | خرید:{' '}
                             {party.transactionsSummary?.totalPurchasesCount || 0}
                           </div>
                           {party.transactionsSummary?.activeProjectsCount ? (
-                            <div className="text-blue-700 font-semibold truncate">
+                            <div className="text-blue-600 dark:text-blue-400 font-semibold truncate">
                               پروژه فعال:{' '}
                               {party.transactionsSummary.activeProjectsCount}
                             </div>
@@ -1089,15 +1093,15 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
                         <span
                           className={
                             netBal > 0
-                              ? 'text-emerald-700'
+                              ? 'text-emerald-600 dark:text-emerald-400'
                               : netBal < 0
-                              ? 'text-red-700'
-                              : 'text-slate-600'
+                              ? 'text-rose-600 dark:text-rose-400'
+                              : 'text-slate-500 dark:text-slate-400'
                           }
                         >
                           {Math.abs(netBal).toLocaleString('fa-IR')}
                         </span>
-                        <span className="text-[10px] text-slate-500 mr-1 font-sans">
+                        <span className="text-[10px] text-slate-400 mr-1 font-sans">
                           {netBal > 0 ? '(بستانکار)' : netBal < 0 ? '(بدهکار)' : '(بی‌حساب)'}
                         </span>
                       </td>
@@ -1107,10 +1111,10 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
                         <button
                           type="button"
                           onClick={() => handleToggleStatus(party.id)}
-                          className={`rounded px-2 py-0.5 text-[11px] font-semibold transition-colors ${
+                          className={`rounded-lg px-2 py-0.5 text-[11px] font-bold transition-colors cursor-pointer ${
                             party.status === 'ACTIVE'
-                              ? 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200'
-                              : 'bg-slate-200 text-slate-700 hover:bg-slate-300'
+                              ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-200'
+                              : 'bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-400 hover:bg-slate-300'
                           }`}
                           title="کلیک برای تغییر وضعیت فعال/غیرفعال"
                         >
@@ -1121,39 +1125,50 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
                       {/* Actions */}
                       <td className="py-3 px-4 text-center">
                         <div className="inline-flex items-center gap-1.5">
-                          <button
+                          <Button
                             type="button"
+                            variant="outline"
+                            size="sm"
                             onClick={() => handleOpenSettlementModal(party)}
-                            className="inline-flex items-center gap-1 px-2 py-1 rounded bg-emerald-50 text-emerald-800 hover:bg-emerald-100 border border-emerald-300 text-xs font-bold transition-colors cursor-pointer"
+                            leftIcon={<Wallet className="h-3.5 w-3.5 text-emerald-600" />}
+                            className="h-7 px-2.5 text-xs font-bold text-emerald-800 dark:text-emerald-300 border-emerald-300 dark:border-emerald-800 bg-emerald-50/60 dark:bg-emerald-950/40 hover:bg-emerald-100"
                             title="تسویه حساب سریع (پوز، چک، حواله بانکی، اقساط، نقد)"
                           >
-                            <Wallet className="h-3.5 w-3.5 text-emerald-600" />
-                            <span>تسویه حساب</span>
-                          </button>
-                          <button
+                            تسویه حساب
+                          </Button>
+                          <Button
                             type="button"
+                            variant="ghost"
+                            size="sm"
                             onClick={() => handleViewPartyDetail(party.id)}
-                            className="p-1 rounded text-slate-600 hover:text-blue-600 hover:bg-slate-100"
+                            className="h-7 w-7 min-h-0 p-1 text-slate-600 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950/40"
                             title="مشاهده پرونده و سوابق متصل"
+                            aria-label="مشاهده"
                           >
                             <Eye className="h-4 w-4" />
-                          </button>
-                          <button
+                          </Button>
+                          <Button
                             type="button"
+                            variant="ghost"
+                            size="sm"
                             onClick={() => handleOpenEditModal(party)}
-                            className="p-1 rounded text-slate-600 hover:text-amber-600 hover:bg-slate-100"
+                            className="h-7 w-7 min-h-0 p-1 text-slate-600 hover:text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-950/40"
                             title="ویرایش اطلاعات"
+                            aria-label="ویرایش"
                           >
                             <Edit2 className="h-4 w-4" />
-                          </button>
-                          <button
+                          </Button>
+                          <Button
                             type="button"
+                            variant="ghost"
+                            size="sm"
                             onClick={() => handleDeleteParty(party.id)}
-                            className="p-1 rounded text-slate-600 hover:text-red-600 hover:bg-slate-100"
+                            className="h-7 w-7 min-h-0 p-1 text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40"
                             title="حذف طرف تجاری"
+                            aria-label="حذف"
                           >
                             <Trash2 className="h-4 w-4" />
-                          </button>
+                          </Button>
                         </div>
                       </td>
                     </tr>
@@ -1169,86 +1184,111 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
       {/* 1. CREATE / EDIT PARTY MODAL WITH DUPLICATE CONTROLS                  */}
       {/* ===================================================================== */}
       {isCreateModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 overflow-y-auto">
-          <div className="relative w-full max-w-3xl rounded-2xl border border-slate-200 bg-white shadow-2xl p-6 space-y-5 my-8">
-            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-              <div className="flex items-center gap-2 text-slate-900">
-                <Users className="h-5 w-5 text-blue-600 shrink-0" />
-                <h2 className="text-base font-bold">
-                  {editingParty
-                    ? `ویرایش پرونده طرف تجاری [${editingParty.partyCode}]`
-                    : enableInstallersRole
-                    ? 'تعریف طرف تجاری جدید (مشتری، تأمین‌کننده، نصاب، همکار)'
-                    : 'تعریف طرف تجاری جدید (مشتری، تأمین‌کننده، همکار)'}
-                </h2>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-3 sm:p-4 overflow-y-auto">
+          <div className="relative w-full max-w-4xl rounded-2xl sm:rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xl p-4 sm:p-6 space-y-5 my-6 max-h-[92vh] overflow-y-auto">
+            {/* Header */}
+            <div className="flex items-center justify-between border-b border-slate-200/90 dark:border-slate-800 pb-4">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-2xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 border border-blue-200/80 dark:border-blue-800 flex items-center justify-center shrink-0">
+                  <UserPlus className="h-5 w-5" />
+                </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h2 className="text-base sm:text-lg font-black text-slate-900 dark:text-slate-100">
+                      {editingParty
+                        ? `ویرایش پرونده طرف تجاری`
+                        : enableInstallersRole
+                        ? 'تعریف طرف تجاری جدید'
+                        : 'تعریف مشتری و طرف حساب جدید'}
+                    </h2>
+                    {editingParty && (
+                      <Badge variant="primary" size="sm" className="font-mono">
+                        {editingParty.partyCode}
+                      </Badge>
+                    )}
+                  </div>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    {editingParty
+                      ? 'به‌روزرسانی اطلاعات هویتی، مالی، سقف اعتبار و راه‌های ارتباطی'
+                      : 'ثبت اطلاعات هویتی، نقش‌های تجاری، شماره‌های تماس و سقف اعتبار'}
+                  </p>
+                </div>
               </div>
-              <button
+
+              <Button
                 type="button"
+                variant="ghost"
+                size="sm"
                 onClick={() => setIsCreateModalOpen(false)}
-                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+                className="h-8 w-8 min-h-0 p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 rounded-xl"
+                aria-label="بستن"
               >
                 <X className="h-5 w-5" />
-              </button>
+              </Button>
             </div>
 
             {/* Modal Error Alert Banner */}
             {modalError && (
-              <div className="rounded-xl border border-red-300 bg-red-50 p-3 text-xs text-red-950 font-bold flex items-center justify-between shadow-xs">
+              <div className="rounded-2xl border border-rose-300 bg-rose-50 dark:bg-rose-950/40 p-3.5 text-xs text-rose-950 dark:text-rose-200 font-bold flex items-center justify-between shadow-2xs">
                 <div className="flex items-center gap-2">
-                  <AlertTriangle className="h-4 w-4 text-red-600 shrink-0" />
+                  <AlertTriangle className="h-4 w-4 text-rose-600 shrink-0" />
                   <span>{modalError}</span>
                 </div>
-                <button
+                <Button
                   type="button"
+                  variant="ghost"
+                  size="sm"
                   onClick={() => setModalError(null)}
-                  className="text-red-700 underline text-[11px] font-semibold hover:no-underline"
+                  className="text-rose-700 dark:text-rose-300 h-6 px-2 text-xs"
                 >
                   بستن
-                </button>
+                </Button>
               </div>
             )}
 
             {/* Real-time Duplicate Detection Alert Banner */}
             {duplicateCheckState.hasDuplicate && (
               <div
-                className={`rounded-xl border p-4 text-xs space-y-2 ${
+                className={`rounded-2xl border p-4 text-xs space-y-2.5 shadow-2xs ${
                   duplicateCheckState.isBlocking
-                    ? 'border-red-300 bg-red-50 text-red-950'
-                    : 'border-amber-300 bg-amber-50 text-amber-950'
+                    ? 'border-rose-300 bg-rose-50/90 dark:bg-rose-950/40 text-rose-950 dark:text-rose-200'
+                    : 'border-amber-300 bg-amber-50/90 dark:bg-amber-950/40 text-amber-950 dark:text-amber-200'
                 }`}
               >
-                <div className="flex items-center gap-2 font-bold">
-                  <ShieldAlert className="h-4 w-4 shrink-0 text-red-600" />
+                <div className="flex items-center gap-2 font-black">
+                  <ShieldAlert className="h-4 w-4 shrink-0 text-rose-600" />
                   <span>
                     {duplicateCheckState.isBlocking
                       ? 'هشدار قطعی: شخص تکراری مسدودکننده شناسایی شد'
                       : 'هشدار بررسی تشابه: احتمال وجود پرونده تکراری در سیستم'}
                   </span>
                 </div>
-                <p>{duplicateCheckState.messageFa}</p>
+                <p className="text-[11px] font-medium leading-relaxed">{duplicateCheckState.messageFa}</p>
 
-                <div className="space-y-1 pt-1 font-mono text-[11px]" dir="ltr">
+                <div className="space-y-1.5 pt-1 font-mono text-[11px]" dir="ltr">
                   {duplicateCheckState.duplicates.map((dup) => (
                     <div
                       key={dup.partyId}
-                      className="rounded bg-white/70 p-2 border border-slate-200 text-slate-800"
+                      className="rounded-xl bg-white/80 dark:bg-slate-800 p-2.5 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 flex items-center justify-between"
                     >
                       <span className="font-bold">
                         [{dup.partyCode}] {dup.fullName}
-                      </span>{' '}
-                      — Mobile: {dup.existingRecord.mobile} · Match:{' '}
-                      {dup.matchReasons.map((r) => r.fieldTitleFa).join('، ')}
+                      </span>
+                      <span>
+                        Mobile: {dup.existingRecord.mobile} · Match:{' '}
+                        {dup.matchReasons.map((r) => r.fieldTitleFa).join('، ')}
+                      </span>
                     </div>
                   ))}
                 </div>
 
                 {!duplicateCheckState.isBlocking && (
-                  <label className="flex items-center gap-2 pt-1 font-semibold text-slate-900 cursor-pointer">
+                  <label className="flex items-center gap-2 pt-1 font-bold text-slate-900 dark:text-slate-100 cursor-pointer">
                     <input
                       type="checkbox"
                       checked={allowDuplicateConfirmed}
                       onChange={(e) => setAllowDuplicateConfirmed(e.target.checked)}
-                      className="rounded border-slate-300 text-blue-600 h-4 w-4"
+                      className="rounded-md border-slate-300 text-blue-600 h-4 w-4 focus:ring-blue-500"
                     />
                     <span>
                       تایید می‌کنم که این شخص علی‌رغم تشابه شماره تماس یا نام، پرونده‌ای مستقل است.
@@ -1258,286 +1298,284 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
               </div>
             )}
 
-            <form onSubmit={handleSavePartySubmit} className="space-y-4 text-xs">
-              {/* Row 1: Person Type & Multi-Roles */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 bg-slate-50 p-3 rounded-xl border border-slate-200">
+            <form onSubmit={handleSavePartySubmit} className="space-y-5 text-xs">
+              {/* بخش ۱: نوع شخصیت و نقش‌های تجاری */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 bg-slate-50 dark:bg-slate-800/50 p-4 rounded-2xl border border-slate-200/90 dark:border-slate-800">
+                {/* Person Type Radio Cards */}
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1.5">
-                    نوع شخصیت حقوقی/حقیقی:
+                  <label className="block text-xs font-black text-slate-800 dark:text-slate-200 mb-2">
+                    نوع شخصیت حقوقی / حقیقی:
                   </label>
-                  <div className="flex items-center gap-3">
-                    <label className="flex items-center gap-1.5 cursor-pointer">
-                      <input
-                        type="radio"
-                        name="personType"
-                        value="NATURAL"
-                        checked={formData.personType === 'NATURAL'}
-                        onChange={() => setFormData({ ...formData, personType: 'NATURAL' })}
-                        className="text-blue-600"
-                      />
-                      <span>شخص حقیقی (فرد)</span>
-                    </label>
-                    <label className="flex items-center gap-1.5 cursor-pointer">
-                      <input
-                        type="radio"
-                        name="personType"
-                        value="LEGAL"
-                        checked={formData.personType === 'LEGAL'}
-                        onChange={() => setFormData({ ...formData, personType: 'LEGAL' })}
-                        className="text-blue-600"
-                      />
-                      <span>شخص حقوقی (شرکت / سازمان)</span>
-                    </label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setFormData({ ...formData, personType: 'NATURAL' })}
+                      className={`p-3 rounded-xl border text-right transition-all cursor-pointer flex flex-col justify-between gap-1.5 ${
+                        formData.personType === 'NATURAL'
+                          ? 'bg-blue-50/80 dark:bg-blue-950/40 border-blue-500 text-blue-950 dark:text-blue-100 shadow-xs'
+                          : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="font-black text-xs">شخص حقیقی</span>
+                        <User className="w-4 h-4 text-blue-600 shrink-0" />
+                      </div>
+                      <span className="text-[10px] text-slate-500">فرد، خریدار عادی، تکنسین</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setFormData({ ...formData, personType: 'LEGAL' })}
+                      className={`p-3 rounded-xl border text-right transition-all cursor-pointer flex flex-col justify-between gap-1.5 ${
+                        formData.personType === 'LEGAL'
+                          ? 'bg-blue-50/80 dark:bg-blue-950/40 border-blue-500 text-blue-950 dark:text-blue-100 shadow-xs'
+                          : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="font-black text-xs">شخص حقوقی</span>
+                        <Building2 className="w-4 h-4 text-blue-600 shrink-0" />
+                      </div>
+                      <span className="text-[10px] text-slate-500">شرکت، ارگان، سازمان</span>
+                    </button>
                   </div>
                 </div>
 
+                {/* Multi-Roles Selection Buttons */}
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1.5">
-                    نقش‌های طرف تجاری (امکان انتخاب همزمان):
+                  <label className="block text-xs font-black text-slate-800 dark:text-slate-200 mb-2">
+                    نقش‌های تجاری طرف حساب (امکان انتخاب همزمان):
                   </label>
-                  <div className="flex flex-wrap items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-2 pt-0.5">
                     {((enableInstallersRole
                       ? ['CUSTOMER', 'SUPPLIER', 'INSTALLER', 'PARTNER_OTHER']
                       : ['CUSTOMER', 'SUPPLIER', 'PARTNER_OTHER']) as PartyPrimaryType[]).map(
                       (role) => {
                         const isSelected = formData.roles.includes(role);
+                        const conf = TYPE_CONFIG[role];
+                        const IconComponent = conf.icon;
                         return (
-                          <button
+                          <Button
                             key={role}
                             type="button"
+                            variant={isSelected ? 'primary' : 'outline'}
+                            size="sm"
                             onClick={() => toggleRoleSelection(role)}
-                            className={`rounded-md px-2.5 py-1 font-semibold transition-colors border ${
+                            leftIcon={<IconComponent className="w-3.5 h-3.5" />}
+                            className={`rounded-xl text-xs h-9 px-3 font-extrabold ${
                               isSelected
-                                ? 'bg-blue-600 text-white border-blue-600'
-                                : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                                ? 'shadow-xs'
+                                : 'text-slate-700 dark:text-slate-300'
                             }`}
                           >
-                            {TYPE_CONFIG[role].labelFa}
-                          </button>
+                            {conf.labelFa}
+                          </Button>
                         );
                       }
                     )}
                   </div>
+                  <p className="text-[11px] text-slate-400 mt-2">
+                    یک شخص می‌تواند همزمان مشتری فروش و تأمین‌کننده یا نصاب باشد.
+                  </p>
                 </div>
               </div>
 
-              {/* Row 2: Name & Company Title */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">
-                    نام و نام خانوادگی / عنوان کامل شرکت <span className="text-red-500">*</span>
-                  </label>
-                  <input
-                    type="text"
+              {/* بخش ۲: مشخصات هویتی و ثبتی */}
+              <div className="space-y-3">
+                <h3 className="text-xs font-black text-slate-900 dark:text-slate-100 flex items-center gap-1.5 border-b border-slate-100 dark:border-slate-800 pb-1.5">
+                  <User className="w-3.5 h-3.5 text-blue-600" />
+                  <span>مشخصات شناسنامه‌ای و هویتی</span>
+                </h3>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <Input
+                    label="نام و نام خانوادگی / عنوان شرکت"
                     required
                     value={formData.fullName}
                     onChange={(e) => setFormData({ ...formData, fullName: e.target.value })}
-                    placeholder="مثال: شرکت ساختمانی نگین البرز یا مهندس علیرضا بهرامی"
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900"
+                    placeholder="مثال: شرکت بازرگانی پارس یا علیرضا بهرامی"
+                    rightIcon={<User className="w-4 h-4" />}
                   />
-                </div>
 
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">
-                    عنوان تجاری یا نام تابلو / شرکت (اختیاری)
-                  </label>
-                  <input
-                    type="text"
+                  <Input
+                    label="عنوان تجاری یا نام تابلو / شرکت (اختیاری)"
                     value={formData.companyTitle}
                     onChange={(e) => setFormData({ ...formData, companyTitle: e.target.value })}
                     placeholder="مثال: بازرگانی دوربین پارس"
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900"
+                    rightIcon={<Briefcase className="w-4 h-4" />}
                   />
                 </div>
-              </div>
 
-              {/* Row 3: National ID, Economic Code, Registration No */}
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">
-                    کد ملی (۱۰ رقم) / شناسه ملی (۱۱ رقم)
-                  </label>
-                  <input
-                    type="text"
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  <Input
+                    label="کد ملی (۱۰ رقم) / شناسه ملی (۱۱ رقم)"
                     dir="ltr"
                     value={formData.nationalId}
                     onChange={(e) => setFormData({ ...formData, nationalId: e.target.value })}
                     placeholder="10103456789"
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-mono text-slate-900"
+                    rightIcon={<FileText className="w-4 h-4" />}
                   />
-                </div>
 
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">کد اقتصادی (۱۲ رقم)</label>
-                  <input
-                    type="text"
+                  <Input
+                    label="کد اقتصادی (۱۲ رقم)"
                     dir="ltr"
                     value={formData.economicCode}
                     onChange={(e) => setFormData({ ...formData, economicCode: e.target.value })}
                     placeholder="411-5582-1002"
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-mono text-slate-900"
                   />
-                </div>
 
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">شماره ثبت شرکت</label>
-                  <input
-                    type="text"
+                  <Input
+                    label="شماره ثبت شرکت"
                     dir="ltr"
                     value={formData.registrationNumber}
                     onChange={(e) =>
                       setFormData({ ...formData, registrationNumber: e.target.value })
                     }
                     placeholder="382109"
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-mono text-slate-900"
                   />
                 </div>
               </div>
 
-              {/* Row 4: Contact Info */}
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">
-                    شماره تلفن همراه <span className="text-red-500">*</span>
-                  </label>
-                  <input
-                    type="text"
+              {/* بخش ۳: اطلاعات تماس و آدرس */}
+              <div className="space-y-3">
+                <h3 className="text-xs font-black text-slate-900 dark:text-slate-100 flex items-center gap-1.5 border-b border-slate-100 dark:border-slate-800 pb-1.5">
+                  <Smartphone className="w-3.5 h-3.5 text-blue-600" />
+                  <span>اطلاعات تماس و نشانی</span>
+                </h3>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  <Input
+                    label="شماره تلفن همراه (الزامی)"
                     required
                     dir="ltr"
                     value={formData.mobile}
                     onChange={(e) => setFormData({ ...formData, mobile: e.target.value })}
                     placeholder="09121112233"
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-mono text-slate-900"
+                    rightIcon={<Smartphone className="w-4 h-4" />}
                   />
-                </div>
 
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">تلفن ثابت</label>
-                  <input
-                    type="text"
+                  <Input
+                    label="تلفن ثابت دفتر یا منزل"
                     dir="ltr"
                     value={formData.phone}
                     onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
                     placeholder="021-88992211"
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-mono text-slate-900"
+                    rightIcon={<Phone className="w-4 h-4" />}
                   />
-                </div>
 
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">پست الکترونیک (ایمیل)</label>
-                  <input
+                  <Input
+                    label="پست الکترونیک (ایمیل)"
                     type="email"
                     dir="ltr"
                     value={formData.email}
                     onChange={(e) => setFormData({ ...formData, email: e.target.value })}
                     placeholder="info@example.com"
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-mono text-slate-900"
+                    rightIcon={<Mail className="w-4 h-4" />}
                   />
                 </div>
-              </div>
 
-              {/* Row 5: Address */}
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">استان</label>
-                  <input
-                    type="text"
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  <Input
+                    label="استان"
                     value={formData.province}
                     onChange={(e) => setFormData({ ...formData, province: e.target.value })}
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900"
+                    placeholder="تهران"
                   />
-                </div>
 
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">شهر</label>
-                  <input
-                    type="text"
+                  <Input
+                    label="شهر"
                     value={formData.city}
                     onChange={(e) => setFormData({ ...formData, city: e.target.value })}
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900"
+                    placeholder="تهران"
                   />
-                </div>
 
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">کد پستی (۱۰ رقم)</label>
-                  <input
-                    type="text"
+                  <Input
+                    label="کد پستی (۱۰ رقم)"
                     dir="ltr"
                     value={formData.postalCode}
                     onChange={(e) => setFormData({ ...formData, postalCode: e.target.value })}
                     placeholder="1985713421"
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-mono text-slate-900"
                   />
-                </div>
 
-                <div className="md:col-span-3">
-                  <label className="block font-semibold text-slate-700 mb-1">نشانی کامل</label>
-                  <input
-                    type="text"
-                    value={formData.addressFa}
-                    onChange={(e) => setFormData({ ...formData, addressFa: e.target.value })}
-                    placeholder="خیابان، پلاک، واحد..."
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900"
-                  />
+                  <div className="md:col-span-3">
+                    <Input
+                      label="نشانی کامل پستی"
+                      value={formData.addressFa}
+                      onChange={(e) => setFormData({ ...formData, addressFa: e.target.value })}
+                      placeholder="خیابان، پلاک، واحد..."
+                      rightIcon={<MapPin className="w-4 h-4" />}
+                    />
+                  </div>
                 </div>
               </div>
 
-              {/* Row 6: Installer Skills & Notes */}
-              <div className={`grid grid-cols-1 ${enableInstallersRole ? 'md:grid-cols-2' : ''} gap-4`}>
-                {enableInstallersRole && (
-                  <div>
-                    <label className="block font-semibold text-slate-700 mb-1">
-                      مهارت‌های فنی و تخصصی نصاب (دوربین IP، داهوا، هایک‌ویژن، NVR، دزدگیر)
-                    </label>
-                    <input
-                      type="text"
+              {/* بخش ۴: سقف اعتبار، مهارت‌ها و یادداشت پرونده */}
+              <div className="space-y-3">
+                <h3 className="text-xs font-black text-slate-900 dark:text-slate-100 flex items-center gap-1.5 border-b border-slate-100 dark:border-slate-800 pb-1.5">
+                  <CreditCard className="w-3.5 h-3.5 text-blue-600" />
+                  <span>اعتبار مالی و شرایط تجاری</span>
+                </h3>
+
+                <div className={`grid grid-cols-1 ${enableInstallersRole ? 'md:grid-cols-2' : ''} gap-4`}>
+                  {enableInstallersRole && (
+                    <Input
+                      label="مهارت‌های فنی و تخصصی نصاب (دوربین IP، داهوا، هایک‌ویژن، NVR، دزدگیر)"
                       value={formData.installerSkills}
                       onChange={(e) => setFormData({ ...formData, installerSkills: e.target.value })}
                       placeholder="مثال: کانفیگ سوییچ‌های سیسکو، فیوژن فیبر نوری، انتقال تصویر P2P"
-                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900"
+                      rightIcon={<Wrench className="w-4 h-4" />}
+                    />
+                  )}
+
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-extrabold text-slate-800 dark:text-slate-200">
+                      سقف اعتبار مالی و نسیه (ریال)
+                    </label>
+                    <PriceInput
+                      value={formData.creditLimitIrr}
+                      onChange={(val) => setFormData({ ...formData, creditLimitIrr: String(val) })}
+                      className="w-full text-xs py-2 px-3 bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 rounded-xl"
+                      unit="ریال"
                     />
                   </div>
-                )}
 
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">سقف اعتبار مالی (ریال)</label>
-                  <PriceInput
-                    value={formData.creditLimitIrr}
-                    onChange={(val) => setFormData({ ...formData, creditLimitIrr: String(val) })}
-                    className="w-full"
-                    unit="ریال"
-                  />
-                </div>
-
-                <div className="md:col-span-2">
-                  <label className="block font-semibold text-slate-700 mb-1">یادداشت و ملاحظات پرونده</label>
-                  <textarea
-                    rows={2}
-                    value={formData.notes}
-                    onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
-                    placeholder="شرایط تسویه، توافقات تجاری، ملاحظات گارانتی..."
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900"
-                  />
+                  <div className="md:col-span-2 space-y-1.5">
+                    <label className="block text-xs font-extrabold text-slate-800 dark:text-slate-200">
+                      یادداشت‌ها و شرایط تسویه تجاری پرونده
+                    </label>
+                    <textarea
+                      rows={2}
+                      value={formData.notes}
+                      onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
+                      placeholder="شرایط تسویه، توافقات تجاری، ملاحظات گارانتی، شماره حساب‌ها..."
+                      className="w-full rounded-xl border border-slate-200/90 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 py-2.5 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus-ring"
+                    />
+                  </div>
                 </div>
               </div>
 
-              {/* Action Buttons */}
-              <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-200">
-                <button
+              {/* Action Buttons Footer */}
+              <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-200/90 dark:border-slate-800">
+                <Button
                   type="button"
+                  variant="outline"
+                  size="md"
                   onClick={() => setIsCreateModalOpen(false)}
-                  className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                  className="font-bold text-xs"
                 >
                   انصراف
-                </button>
+                </Button>
 
-                <button
+                <Button
                   type="submit"
+                  variant="primary"
+                  size="md"
                   disabled={duplicateCheckState.isBlocking}
-                  className="rounded-lg bg-blue-600 px-5 py-2 text-xs font-bold text-white hover:bg-blue-700 disabled:opacity-50"
+                  leftIcon={<CheckCircle2 className="w-4 h-4" />}
+                  className="font-black text-xs px-6 shadow-sm"
                 >
-                  {editingParty ? 'ذخیره تغییرات' : 'ثبت شخص در سیستم'}
-                </button>
+                  {editingParty ? 'ذخیره تغییرات پرونده' : 'ثبت قطعی شخص در سیستم'}
+                </Button>
               </div>
             </form>
           </div>

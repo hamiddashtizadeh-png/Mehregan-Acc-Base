@@ -265,7 +265,10 @@ export const ActionInboxView: React.FC<ActionInboxViewProps> = ({
   const content = (
     <div className="space-y-4 text-right dir-rtl">
       {/* Top Banner / Summary */}
-      <div className="p-4 rounded-2xl bg-gradient-to-r from-blue-700 via-indigo-700 to-teal-700 text-white flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-md">
+      <div
+        className="p-4 rounded-2xl text-white flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-md relative overflow-hidden"
+        style={{ background: 'var(--theme-accent-gradient, linear-gradient(135deg, #0f172a 0%, #1e293b 100%))' }}
+      >
         <div className="flex items-center gap-3">
           <div className="w-12 h-12 rounded-2xl bg-white/20 backdrop-blur-sm flex items-center justify-center text-white ring-2 ring-white/30 shrink-0">
             <Inbox className="w-6 h-6" />
@@ -343,8 +346,8 @@ export const ActionInboxView: React.FC<ActionInboxViewProps> = ({
           onClick={() => setActiveFilter('NORMAL')}
           className={`px-3 py-1.5 rounded-xl text-xs font-black transition-all cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${
             activeFilter === 'NORMAL'
-              ? 'bg-blue-600 text-white shadow-xs'
-              : 'bg-blue-50 text-blue-700 hover:bg-blue-100 border border-blue-200'
+              ? 'btn-primary-theme shadow-xs'
+              : 'badge-primary-theme hover:brightness-95'
           }`}
         >
           <span>عادی</span>
@@ -370,14 +373,14 @@ export const ActionInboxView: React.FC<ActionInboxViewProps> = ({
                 ? 'border-rose-300 bg-rose-50/40 hover:border-rose-400'
                 : item.urgency === 'HIGH'
                 ? 'border-amber-300 bg-amber-50/40 hover:border-amber-400'
-                : 'border-slate-200 bg-white hover:border-blue-300';
+                : 'border-slate-200 bg-white hover:border-[var(--theme-primary,#0891b2)]';
 
             const badgeColor =
               item.urgency === 'URGENT'
                 ? 'bg-rose-100 text-rose-800 border-rose-300'
                 : item.urgency === 'HIGH'
                 ? 'bg-amber-100 text-amber-800 border-amber-300'
-                : 'bg-blue-100 text-blue-800 border-blue-300';
+                : 'badge-primary-theme';
 
             return (
               <div
@@ -435,7 +438,7 @@ export const ActionInboxView: React.FC<ActionInboxViewProps> = ({
                   <button
                     type="button"
                     onClick={() => handleResolveItem(item.id, item.targetTab, item.targetEntityId)}
-                    className="px-4 py-2 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white text-xs font-black rounded-xl transition-all shadow-xs flex items-center gap-1.5 cursor-pointer active:scale-95"
+                    className="px-4 py-2 btn-primary-theme text-xs font-black rounded-xl transition-all shadow-xs flex items-center gap-1.5 cursor-pointer active:scale-95"
                   >
                     <span>{item.primaryActionLabelFa}</span>
                     <ArrowRight className="w-3.5 h-3.5 rotate-180" />
@@ -455,7 +458,7 @@ export const ActionInboxView: React.FC<ActionInboxViewProps> = ({
         <div className="relative w-full max-w-2xl bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[90vh] text-right dir-rtl">
           <div className="p-4 border-b border-slate-200 flex items-center justify-between bg-slate-50">
             <h3 className="text-sm font-black text-slate-900 flex items-center gap-2">
-              <Inbox className="w-5 h-5 text-blue-600" />
+              <Inbox className="w-5 h-5 text-[var(--theme-primary,#0891b2)]" />
               <span>صندوق کارهای منتظر اقدام</span>
             </h3>
             <button

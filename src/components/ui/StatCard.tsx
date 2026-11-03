@@ -8,8 +8,10 @@ export interface StatCardProps {
   value: string | number;
   unit?: string;
   subtitle?: string;
+  description?: string;
   icon?: React.ReactNode;
   color?: StatCardColor;
+  variant?: 'default' | 'primary' | 'emerald' | 'warning' | 'danger' | 'purple' | string;
   trend?: {
     value: string;
     isPositive?: boolean;
@@ -23,6 +25,7 @@ export interface StatCardProps {
   onClick?: () => void;
   actionLabel?: string;
   className?: string;
+  valueClassName?: string;
 }
 
 export const StatCard: React.FC<StatCardProps> = ({
@@ -30,14 +33,29 @@ export const StatCard: React.FC<StatCardProps> = ({
   value,
   unit = 'تومان',
   subtitle,
+  description,
   icon,
-  color = 'blue',
+  color,
+  variant,
   trend,
   secondaryStats,
   onClick,
   actionLabel,
   className = '',
+  valueClassName,
 }) => {
+  const resolvedSubtitle = subtitle || description;
+
+  const resolvedColor: StatCardColor = (() => {
+    if (color) return color;
+    if (variant === 'emerald') return 'emerald';
+    if (variant === 'warning') return 'amber';
+    if (variant === 'danger') return 'rose';
+    if (variant === 'purple') return 'purple';
+    if (variant === 'default') return 'slate';
+    if (variant === 'primary') return 'blue';
+    return 'blue';
+  })();
   const colorMap: Record<StatCardColor, { iconBg: string; iconColor: string; accentBorder: string }> = {
     emerald: {
       iconBg: 'bg-emerald-50 dark:bg-emerald-950/40',
@@ -76,7 +94,7 @@ export const StatCard: React.FC<StatCardProps> = ({
     },
   };
 
-  const scheme = colorMap[color];
+  const scheme = colorMap[resolvedColor] || colorMap.blue;
 
   return (
     <div
@@ -102,7 +120,13 @@ export const StatCard: React.FC<StatCardProps> = ({
 
         {/* Primary Metric Number */}
         <div className="mt-3 flex items-baseline gap-1.5 flex-wrap">
-          <span className="font-mono font-black text-2xl sm:text-3xl text-slate-900 dark:text-slate-100 tracking-tight tabular-nums">
+          <span
+            className={
+              valueClassName
+                ? `${valueClassName} text-slate-900 dark:text-slate-100 tracking-tight tabular-nums`
+                : 'font-mono font-black text-2xl sm:text-3xl text-slate-900 dark:text-slate-100 tracking-tight tabular-nums'
+            }
+          >
             {typeof value === 'number' ? value.toLocaleString('fa-IR') : value}
           </span>
           {unit && (
@@ -111,9 +135,9 @@ export const StatCard: React.FC<StatCardProps> = ({
         </div>
 
         {/* Subtitle / Context description */}
-        {subtitle && (
+        {resolvedSubtitle && (
           <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 line-clamp-1 leading-relaxed">
-            {subtitle}
+            {resolvedSubtitle}
           </p>
         )}
       </div>

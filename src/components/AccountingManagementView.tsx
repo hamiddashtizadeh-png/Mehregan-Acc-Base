@@ -57,6 +57,7 @@ import { printHtmlContent } from '../utils/printUtils';
 import { QuickMasterModal, QuickAddButton, QuickMasterType } from './QuickMasterModal';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 import { PriceInput } from './PriceInput';
+import { StatCard, Badge } from './ui';
 
 import { ExpensesAndIncomesView } from './ExpensesAndIncomesView';
 
@@ -727,22 +728,24 @@ export const AccountingManagementView: React.FC<AccountingManagementViewProps> =
   };
 
   return (
-    <div className="space-y-6 text-slate-800">
+    <div className="space-y-6 text-slate-800 dark:text-slate-100">
       {/* HEADER & TOP BANNER */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <div className="p-3 bg-purple-50 text-purple-700 rounded-xl border border-purple-200 shadow-inner">
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/90 dark:border-slate-800 p-6 shadow-xs flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-3.5">
+          <div className="p-3 bg-purple-50 dark:bg-purple-950/40 text-purple-600 dark:text-purple-400 rounded-2xl border border-purple-200 dark:border-purple-800/60 shadow-xs">
             <BookOpen className="w-6 h-6" />
           </div>
           <div>
-            <h1 className="text-lg font-black text-slate-900 tracking-tight flex items-center gap-2">
-              سیستم حسابداری دوطرفه، دفاتر مالی و ترازنامه (مرحله ۹)
-              <span className="px-2.5 py-0.5 text-[10px] font-extrabold bg-purple-100 text-purple-800 rounded-full border border-purple-300">
-                Double-Entry Accounting
-              </span>
-            </h1>
-            <p className="text-xs text-slate-500 mt-1">
-              مدیریت سرفصل‌های کدینگ، ثبت اسناد حسابداری، کنترل تراز بدهکار و بستانکار، دفاتر روزنامه و کل، تراز آزمایشی ۲ و ۴ ستونی
+            <div className="flex items-center gap-2">
+              <h1 className="text-lg font-black text-slate-900 dark:text-slate-100 tracking-tight">
+                سیستم حسابداری دوطرفه و دفاتر مالی
+              </h1>
+              <Badge variant="purple" size="sm" className="font-mono">
+                Double-Entry
+              </Badge>
+            </div>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+              مدیریت سرفصل‌های کدینگ، ثبت اسناد، کنترل تراز بدهکار و بستانکار، دفاتر روزنامه و کل، تراز آزمایشی و سودآوری
             </p>
           </div>
         </div>
@@ -751,16 +754,16 @@ export const AccountingManagementView: React.FC<AccountingManagementViewProps> =
           <button
             type="button"
             onClick={() => setIsNewDocModalOpen(true)}
-            className="px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white font-extrabold text-xs rounded-xl shadow-md flex items-center gap-2 cursor-pointer transition-colors"
+            className="btn-primary-theme px-4 py-2 text-white font-extrabold text-xs rounded-xl shadow-md flex items-center gap-2 cursor-pointer transition-all border-0"
           >
             <Plus className="w-4 h-4" />
-            ثبت سند حسابداری جدید
+            <span>ثبت سند حسابداری جدید</span>
           </button>
 
           <button
             type="button"
             onClick={() => refreshAccountingData()}
-            className="p-2 text-slate-600 hover:bg-slate-100 rounded-xl border border-slate-200 transition-colors cursor-pointer"
+            className="p-2 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-800 transition-colors cursor-pointer"
             title="به‌روزرسانی اطلاعات"
           >
             <RefreshCw className="w-4 h-4" />
@@ -771,10 +774,10 @@ export const AccountingManagementView: React.FC<AccountingManagementViewProps> =
       {/* FEEDBACK ALERT */}
       {feedback && (
         <div
-          className={`p-4 rounded-xl border flex items-center justify-between text-xs font-bold ${
+          className={`p-4 rounded-2xl border flex items-center justify-between text-xs font-bold ${
             feedback.type === 'success'
-              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-              : 'bg-rose-50 border-rose-200 text-rose-800'
+              ? 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200'
+              : 'bg-rose-50 dark:bg-rose-950/30 border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200'
           }`}
         >
           <div className="flex items-center gap-2">
@@ -784,7 +787,7 @@ export const AccountingManagementView: React.FC<AccountingManagementViewProps> =
           <button
             type="button"
             onClick={() => setFeedback(null)}
-            className="text-slate-400 hover:text-slate-600"
+            className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1"
           >
             <X className="w-4 h-4" />
           </button>
@@ -793,76 +796,49 @@ export const AccountingManagementView: React.FC<AccountingManagementViewProps> =
 
       {/* METRIC KPI CARDS */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">
-        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs space-y-1">
-          <div className="flex justify-between items-center text-slate-500 text-xs font-bold">
-            <span>تعداد کل اسناد</span>
-            <FileText className="w-4 h-4 text-purple-600" />
-          </div>
-          <p className="text-xl font-black text-slate-900">{metrics.totalDocsCount}</p>
-          <p className="text-[10px] text-slate-400">
-            {metrics.approvedCount} تایید شده | {metrics.permanentCount} قطعی
-          </p>
-        </div>
+        <StatCard
+          title="تعداد کل اسناد"
+          value={metrics.totalDocsCount.toLocaleString('fa-IR')}
+          unit="سند"
+          icon={<FileText className="w-5 h-5 text-purple-500" />}
+          description={`${metrics.approvedCount.toLocaleString('fa-IR')} تایید شده | ${metrics.permanentCount.toLocaleString('fa-IR')} قطعی`}
+          variant="primary"
+        />
 
-        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs space-y-1">
-          <div className="flex justify-between items-center text-slate-500 text-xs font-bold">
-            <span>گردش کل بدهکار</span>
-            <TrendingUp className="w-4 h-4 text-emerald-600" />
-          </div>
-          <p className="text-lg font-black text-emerald-700">
-            {(metrics.totalDebitTurnover / 10).toLocaleString()}{' '}
-            <span className="text-[10px] font-normal">تومان</span>
-          </p>
-          <p className="text-[10px] text-emerald-600">جمع کل آرتیکل‌های بدهکار</p>
-        </div>
+        <StatCard
+          title="گردش کل بدهکار"
+          value={(metrics.totalDebitTurnover / 10).toLocaleString('fa-IR')}
+          unit="تومان"
+          icon={<TrendingUp className="w-5 h-5 text-emerald-500" />}
+          description="جمع کل آرتیکل‌های بدهکار"
+          variant="emerald"
+        />
 
-        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs space-y-1">
-          <div className="flex justify-between items-center text-slate-500 text-xs font-bold">
-            <span>گردش کل بستانکار</span>
-            <TrendingUp className="w-4 h-4 text-blue-600" />
-          </div>
-          <p className="text-lg font-black text-blue-700">
-            {(metrics.totalCreditTurnover / 10).toLocaleString()}{' '}
-            <span className="text-[10px] font-normal">تومان</span>
-          </p>
-          <p className="text-[10px] text-blue-600">جمع کل آرتیکل‌های بستانکار</p>
-        </div>
+        <StatCard
+          title="گردش کل بستانکار"
+          value={(metrics.totalCreditTurnover / 10).toLocaleString('fa-IR')}
+          unit="تومان"
+          icon={<TrendingUp className="w-5 h-5 text-blue-500" />}
+          description="جمع کل آرتیکل‌های بستانکار"
+          variant="default"
+        />
 
-        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs space-y-1">
-          <div className="flex justify-between items-center text-slate-500 text-xs font-bold">
-            <span>وضعیت تراز دفاتر</span>
-            <Scale className={`w-4 h-4 ${metrics.isBalanced ? 'text-emerald-600' : 'text-rose-600'}`} />
-          </div>
-          <p
-            className={`text-sm font-black flex items-center gap-1.5 ${
-              metrics.isBalanced ? 'text-emerald-700' : 'text-rose-700'
-            }`}
-          >
-            {metrics.isBalanced ? (
-              <>
-                <CheckCircle className="w-4 h-4" /> تراز کامل ۱۰۰٪
-              </>
-            ) : (
-              <>
-                <AlertTriangle className="w-4 h-4" /> نامتراز
-              </>
-            )}
-          </p>
-          <p className="text-[10px] text-slate-400">
-            اختلاف تراز: {(Math.abs(metrics.totalDebitTurnover - metrics.totalCreditTurnover) / 10).toLocaleString()} تومان
-          </p>
-        </div>
+        <StatCard
+          title="وضعیت تراز دفاتر"
+          value={metrics.isBalanced ? 'تراز کامل ۱۰۰٪' : 'نامتراز'}
+          icon={<Scale className={`w-5 h-5 ${metrics.isBalanced ? 'text-emerald-500' : 'text-rose-500'}`} />}
+          description={metrics.isBalanced ? 'انطباق کامل بدهکار و بستانکار' : `اختلاف تراز: ${(Math.abs(metrics.totalDebitTurnover - metrics.totalCreditTurnover) / 10).toLocaleString('fa-IR')} تومان`}
+          variant={metrics.isBalanced ? 'emerald' : 'danger'}
+        />
 
-        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs space-y-1">
-          <div className="flex justify-between items-center text-slate-500 text-xs font-bold">
-            <span>اسناد معوق در صف صدور</span>
-            <Zap className="w-4 h-4 text-amber-500" />
-          </div>
-          <p className="text-xl font-black text-amber-600">{autoCandidates.totalPendingCount}</p>
-          <p className="text-[10px] text-slate-400">
-            رویدادهای تجاری نیازمند سند اتوماتیک
-          </p>
-        </div>
+        <StatCard
+          title="اسناد معوق در صف صدور"
+          value={autoCandidates.totalPendingCount.toLocaleString('fa-IR')}
+          unit="رویداد"
+          icon={<Zap className="w-5 h-5 text-amber-500" />}
+          description="رویدادهای تجاری نیازمند سند اتوماتیک"
+          variant={autoCandidates.totalPendingCount > 0 ? 'warning' : 'default'}
+        />
       </div>
 
       {/* WORKSPACE NAVIGATION TABS - CATEGORIZED GROUPS */}

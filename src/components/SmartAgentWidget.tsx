@@ -545,7 +545,7 @@ export const SmartAgentWidget: React.FC<SmartAgentWidgetProps> = ({
   };
 
   return (
-    <div className="fixed bottom-5 left-5 z-50 select-none dir-rtl font-sans">
+    <div className="fixed bottom-20 md:bottom-5 left-4 md:left-5 z-50 select-none dir-rtl font-sans">
       {/* Floating Widget Trigger Button */}
       {!isOpen && (
         <button

@@ -11,17 +11,17 @@
     "username": "postgres",
     "encryptedPassword": {
       "cipher": "aes-256-gcm",
-      "ivHex": "a3b9f15d02d363212793b44d",
-      "authTagHex": "797dca96adcceece445eca764238ae9d",
-      "ciphertextHex": "6ead25d306f7f1ad80415d4f7769ed28a63962f3"
+      "ivHex": "496a3b075bd959d6c9cea65c",
+      "authTagHex": "54a2b9b1b5aba9251633e73389eb3958",
+      "ciphertextHex": "09fa1156a81f368bc03183e6447bf15ebd39b4c3"
     },
     "hasPasswordSaved": true,
     "tlsEnabled": false,
     "tlsMode": "disable",
-    "lastTestedAt": "2026-10-25T14:30:15.856Z",
+    "lastTestedAt": "2026-11-02T16:50:20.399Z",
     "verifiedReady": true
   },
   "stagedCandidateProfile": null,
   "previousProfileForRollback": null,
-  "lastConnectionSwitchAt": "2026-10-25T14:30:15.856Z"
+  "lastConnectionSwitchAt": "2026-11-02T16:50:20.399Z"
 }

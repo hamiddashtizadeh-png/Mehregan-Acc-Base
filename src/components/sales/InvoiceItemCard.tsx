@@ -1,0 +1,161 @@
+import React from 'react';
+import { Trash2, Barcode, Tag, Percent } from 'lucide-react';
+import { QuantityStepper } from '../ui/QuantityStepper';
+import { Badge } from '../ui/Badge';
+import { Button } from '../ui/Button';
+import { PriceInput } from '../PriceInput';
+
+export interface CartLine {
+  itemId: number;
+  itemCode: string;
+  itemTitleFa: string;
+  unitNameFa: string;
+  isSerialized: boolean;
+  quantity: number;
+  unitPriceIrr: number;
+  discountIrr: number;
+  vatAmountIrr: number;
+  selectedSerials: string[];
+}
+
+export interface InvoiceItemCardProps {
+  line: CartLine;
+  index: number;
+  onUpdateQuantity: (index: number, quantity: number) => void;
+  onUpdatePrice: (index: number, priceToman: number) => void;
+  onUpdateDiscount: (index: number, discountToman: number) => void;
+  onRemove: (index: number) => void;
+  onOpenSerialPicker?: (index: number) => void;
+}
+
+export const InvoiceItemCard: React.FC<InvoiceItemCardProps> = ({
+  line,
+  index,
+  onUpdateQuantity,
+  onUpdatePrice,
+  onUpdateDiscount,
+  onRemove,
+  onOpenSerialPicker,
+}) => {
+  const lineNetIrr = (line.unitPriceIrr - line.discountIrr) * line.quantity + line.vatAmountIrr;
+  const lineNetToman = Math.round(lineNetIrr / 10);
+  const unitPriceToman = Math.round(line.unitPriceIrr / 10);
+  const discountToman = Math.round(line.discountIrr / 10);
+
+  return (
+    <div className="bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-2xl p-4 space-y-3.5 shadow-2xs transition-all hover:border-slate-300 dark:hover:border-slate-700">
+      {/* Top Row: Index Badge, Title, Code, and Delete Button */}
+      <div className="flex items-start justify-between gap-2.5">
+        <div className="flex items-start gap-2.5 min-w-0">
+          <span
+            className="w-6 h-6 rounded-lg flex items-center justify-center text-[11px] font-black font-mono shrink-0 mt-0.5"
+            style={{
+              background: 'color-mix(in srgb, var(--theme-primary) 12%, transparent)',
+              color: 'var(--theme-primary)',
+            }}
+          >
+            {(index + 1).toLocaleString('fa-IR')}
+          </span>
+          <div className="min-w-0">
+            <h4 className="font-black text-xs sm:text-sm text-slate-900 dark:text-slate-100 truncate">
+              {line.itemTitleFa}
+            </h4>
+            <div className="flex items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400 font-mono mt-0.5">
+              <span>کد: {line.itemCode}</span>
+              {line.isSerialized && (
+                <Badge variant="purple" size="sm" className="font-sans">
+                  سریال‌دار
+                </Badge>
+              )}
+            </div>
+          </div>
+        </div>
+
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          onClick={() => onRemove(index)}
+          className="p-1.5 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors h-9 w-9 min-h-0 min-w-0 shrink-0"
+          title="حذف کالا از فاکتور"
+          aria-label="حذف کالا"
+        >
+          <Trash2 className="w-4 h-4" />
+        </Button>
+      </div>
+
+      {/* Serial Numbers Button if serialized */}
+      {line.isSerialized && onOpenSerialPicker && (
+        <Button
+          type="button"
+          variant={line.selectedSerials.length === line.quantity ? 'outline' : 'warning'}
+          size="sm"
+          onClick={() => onOpenSerialPicker(index)}
+          className={`w-full justify-between font-bold text-xs h-9 px-3 rounded-xl ${
+            line.selectedSerials.length === line.quantity
+              ? 'bg-emerald-50/60 dark:bg-emerald-950/30 border-emerald-300 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300'
+              : 'border-amber-300 dark:border-amber-700 animate-pulse'
+          }`}
+        >
+          <span className="flex items-center gap-1.5">
+            <Barcode className="w-3.5 h-3.5" />
+            <span>
+              {line.selectedSerials.length === line.quantity
+                ? `سریال‌های ثبت‌شده (${line.selectedSerials.length.toLocaleString('fa-IR')})`
+                : `انتخاب سریال (${line.selectedSerials.length.toLocaleString('fa-IR')} از ${line.quantity.toLocaleString('fa-IR')})`}
+            </span>
+          </span>
+          <span className="text-[10px] font-black underline">ویرایش</span>
+        </Button>
+      )}
+
+      {/* Inputs Grid: Responsive and Touch-Friendly */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-2 border-t border-slate-100 dark:border-slate-800">
+        {/* Quantity Stepper */}
+        <div className="flex sm:flex-col items-center sm:items-start justify-between gap-1.5 bg-slate-50/80 dark:bg-slate-850 p-2 sm:p-2.5 rounded-xl border border-slate-200/70 dark:border-slate-800">
+          <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">تعداد ({line.unitNameFa || 'واحد'}):</span>
+          <QuantityStepper
+            value={line.quantity}
+            onChange={(val) => onUpdateQuantity(index, val)}
+            unit={line.unitNameFa}
+            size="sm"
+          />
+        </div>
+
+        {/* Unit Price Input */}
+        <div className="flex sm:flex-col items-center sm:items-start justify-between gap-1.5 bg-slate-50/80 dark:bg-slate-850 p-2 sm:p-2.5 rounded-xl border border-slate-200/70 dark:border-slate-800">
+          <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">قیمت واحد (تومان):</span>
+          <PriceInput
+            value={unitPriceToman}
+            onChange={(val) => onUpdatePrice(index, val)}
+            className="w-32 sm:w-full text-xs font-mono font-bold py-1.5 px-2 bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
+            unit="تومان"
+          />
+        </div>
+
+        {/* Unit Discount Input */}
+        <div className="flex sm:flex-col items-center sm:items-start justify-between gap-1.5 bg-slate-50/80 dark:bg-slate-850 p-2 sm:p-2.5 rounded-xl border border-slate-200/70 dark:border-slate-800">
+          <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">تخفیف واحد (تومان):</span>
+          <PriceInput
+            value={discountToman}
+            onChange={(val) => onUpdateDiscount(index, val)}
+            className="w-28 sm:w-full text-xs font-mono py-1.5 px-2 bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
+            placeholder="۰"
+            unit="تومان"
+          />
+        </div>
+      </div>
+
+      {/* Bottom Summary: Line Total */}
+      <div className="flex items-center justify-between p-2.5 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/40 border border-emerald-200/80 dark:border-emerald-800/80">
+        <span className="text-xs font-bold text-emerald-900 dark:text-emerald-300">جمع کل ردیف:</span>
+        <div className="flex items-baseline gap-1 text-emerald-700 dark:text-emerald-400">
+          <span className="font-black font-mono text-base sm:text-lg tabular-nums">
+            {lineNetToman.toLocaleString('fa-IR')}
+          </span>
+          <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">تومان</span>
+        </div>
+      </div>
+    </div>
+  );
+};

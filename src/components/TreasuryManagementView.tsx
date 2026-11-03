@@ -27,6 +27,11 @@ import {
   Pencil,
   Edit3,
   X,
+  Copy,
+  Check,
+  RefreshCw,
+  Eye,
+  SlidersHorizontal,
 } from 'lucide-react';
 import {
   FoundationDataResponse,
@@ -38,6 +43,25 @@ import {
   OperationalExpenseRecord,
   ChequeStatus,
 } from '../types/foundation';
+import {
+  Button,
+  Input,
+  Select,
+  Card,
+  CardHeader,
+  CardTitle,
+  CardDescription,
+  CardContent,
+  Table,
+  TableHeader,
+  TableBody,
+  TableRow,
+  TableHead,
+  TableCell,
+  Badge,
+  Modal,
+  StatCard,
+} from './ui';
 import { QuickMasterModal, QuickAddButton, QuickMasterType } from './QuickMasterModal';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 import { PriceInput } from './PriceInput';
@@ -55,6 +79,9 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
 }) => {
   const [activeSubTab, setActiveSubTab] = useState<TreasurySubTab>('OVERVIEW');
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+
+  // Copy Sheba/Account notification
+  const [copiedText, setCopiedText] = useState<string | null>(null);
 
   // Delete Modal States
   const [deleteTarget, setDeleteTarget] = useState<{
@@ -112,13 +139,22 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
     [cheques]
   );
 
-  const overdueInstallmentsCount = useMemo(
-    () => installments.filter((i) => i.status === 'OVERDUE' || (i.status === 'PENDING' && i.dueDateJalali < '1405/01/25')).length,
+  const overdueInstallments = useMemo(
+    () => installments.filter((i) => i.status === 'OVERDUE' || (i.status === 'PENDING' && i.dueDateJalali < '1405/01/25')),
     [installments]
   );
 
-  // Search & Filter state
+  const overdueInstallmentsTotal = useMemo(
+    () => overdueInstallments.reduce((acc, i) => acc + (i.amountIrr || 0), 0),
+    [overdueInstallments]
+  );
+
+  // Search & Filter state for Transactions
   const [txSearchQuery, setTxSearchQuery] = useState('');
+  const [txFilterType, setTxFilterType] = useState<string>('ALL');
+  const [txFilterMethod, setTxFilterMethod] = useState<string>('ALL');
+
+  // Search & Filter state for Cheques
   const [chequeFilterType, setChequeFilterType] = useState<'ALL' | 'INBOUND' | 'OUTBOUND'>('ALL');
   const [chequeFilterStatus, setChequeFilterStatus] = useState<string>('ALL');
 
@@ -128,18 +164,19 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
   const [showNewTxModal, setShowNewTxModal] = useState(false);
   const [showNewChequeModal, setShowNewChequeModal] = useState(false);
   const [showNewExpenseModal, setShowNewExpenseModal] = useState(false);
-  const [selectedChequeForStatus, setSelectedChequeForStatus] = useState<ChequeRecord | null>(null);
   const [quickMasterType, setQuickMasterType] = useState<QuickMasterType | null>(null);
   const [quickMasterPartyRole, setQuickMasterPartyRole] = useState<'CUSTOMER' | 'SUPPLIER' | 'INSTALLER' | 'OTHER'>('CUSTOMER');
 
   // Forms State
   const [newBoxTitle, setNewBoxTitle] = useState('');
   const [newBoxInitialBalance, setNewBoxInitialBalance] = useState<number>(0);
+  const [isSubmittingBox, setIsSubmittingBox] = useState(false);
 
   const [newBankName, setNewBankName] = useState('');
   const [newBankAccountNo, setNewBankAccountNo] = useState('');
   const [newBankShaba, setNewBankShaba] = useState('');
   const [newBankInitialBalance, setNewBankInitialBalance] = useState<number>(0);
+  const [isSubmittingBank, setIsSubmittingBank] = useState(false);
 
   // Transaction Form State
   const [txType, setTxType] = useState<'RECEIPT' | 'PAYMENT' | 'TRANSFER'>('RECEIPT');
@@ -151,6 +188,7 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
   const [txTargetAccountType, setTxTargetAccountType] = useState<'CASH' | 'BANK'>('CASH');
   const [txTargetAccountId, setTxTargetAccountId] = useState<number>(cashBoxes[0]?.id || 1);
   const [txNotes, setTxNotes] = useState('');
+  const [isSubmittingTx, setIsSubmittingTx] = useState(false);
 
   // Cheque Form State
   const [chequeNo, setChequeNo] = useState('');
@@ -161,6 +199,7 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
   const [chequeIssueDate, setChequeIssueDate] = useState('1405/01/25');
   const [chequeDueDate, setChequeDueDate] = useState('1405/02/25');
   const [chequeNotes, setChequeNotes] = useState('');
+  const [isSubmittingCheque, setIsSubmittingCheque] = useState(false);
 
   // Expense Form State
   const [expenseCategory, setExpenseCategory] = useState('اجاره');
@@ -168,52 +207,91 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
   const [expenseAmountTomans, setExpenseAmountTomans] = useState<number>(500000);
   const [expensePaymentMethod, setExpensePaymentMethod] = useState<'CASH' | 'BANK_TRANSFER' | 'POS'>('CASH');
   const [expenseNotes, setExpenseNotes] = useState('');
+  const [isSubmittingExpense, setIsSubmittingExpense] = useState(false);
+
+  // Copy helper
+  const handleCopy = (text: string) => {
+    navigator.clipboard?.writeText(text);
+    setCopiedText(text);
+    setTimeout(() => setCopiedText(null), 2000);
+  };
+
+  // Quick Open Modal with Pre-selection
+  const handleOpenTxModal = (
+    type: 'RECEIPT' | 'PAYMENT' | 'TRANSFER',
+    accType?: 'CASH' | 'BANK',
+    accId?: number
+  ) => {
+    setTxType(type);
+    if (accType && accId) {
+      if (type === 'RECEIPT') {
+        setTxSourceAccountType(accType);
+        setTxSourceAccountId(accId);
+      } else {
+        setTxSourceAccountType(accType);
+        setTxSourceAccountId(accId);
+      }
+    }
+    setShowNewTxModal(true);
+  };
 
   // --------------------------------------------------------------------------
   // HANDLERS
   // --------------------------------------------------------------------------
   const handleCreateCashBox = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!newBoxTitle.trim()) {
+      setFeedback({ type: 'error', message: 'لطفاً عنوان صندوق را وارد نمایید.' });
+      return;
+    }
+    setIsSubmittingBox(true);
     try {
       const res = await fetch('/api/treasury/cash-boxes', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          titleFa: newBoxTitle,
+          titleFa: newBoxTitle.trim(),
           balanceIrr: newBoxInitialBalance * 10,
         }),
       });
       const data = await res.json();
       if (data.ok) {
-        setFeedback({ type: 'success', message: data.messageFa });
+        setFeedback({ type: 'success', message: data.messageFa || 'صندوق جدید با موفقیت ایجاد گردید.' });
         setShowNewBoxModal(false);
         setNewBoxTitle('');
         setNewBoxInitialBalance(0);
         onRefresh();
       } else {
-        setFeedback({ type: 'error', message: data.messageFa });
+        setFeedback({ type: 'error', message: data.messageFa || 'خطا در ثبت صندوق جدید.' });
       }
     } catch {
-      setFeedback({ type: 'error', message: 'خطا در ثبت صندوق جدید.' });
+      setFeedback({ type: 'error', message: 'خطای شبکه در ثبت صندوق جدید.' });
+    } finally {
+      setIsSubmittingBox(false);
     }
   };
 
   const handleCreateBankAccount = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!newBankName.trim() || !newBankAccountNo.trim()) {
+      setFeedback({ type: 'error', message: 'نام بانک و شماره حساب الزامی است.' });
+      return;
+    }
+    setIsSubmittingBank(true);
     try {
       const res = await fetch('/api/treasury/bank-accounts', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          bankNameFa: newBankName,
-          accountNumber: newBankAccountNo,
-          shabaNumber: newBankShaba,
+          bankNameFa: newBankName.trim(),
+          accountNumber: newBankAccountNo.trim(),
+          shabaNumber: newBankShaba.trim(),
           balanceIrr: newBankInitialBalance * 10,
         }),
       });
       const data = await res.json();
       if (data.ok) {
-        setFeedback({ type: 'success', message: data.messageFa });
+        setFeedback({ type: 'success', message: data.messageFa || 'حساب بانکی با موفقیت اضافه شد.' });
         setShowNewBankModal(false);
         setNewBankName('');
         setNewBankAccountNo('');
@@ -221,22 +299,38 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
         setNewBankInitialBalance(0);
         onRefresh();
       } else {
-        setFeedback({ type: 'error', message: data.messageFa });
+        setFeedback({ type: 'error', message: data.messageFa || 'خطا در ثبت حساب بانکی.' });
       }
     } catch {
-      setFeedback({ type: 'error', message: 'خطا در ثبت حساب بانکی.' });
+      setFeedback({ type: 'error', message: 'خطای ارتباط با سرور در ثبت حساب بانکی.' });
+    } finally {
+      setIsSubmittingBank(false);
     }
   };
 
   const handleCreateTransaction = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (txAmountTomans <= 0) {
+      setFeedback({ type: 'error', message: 'مبلغ تراکنش باید بزرگتر از صفر باشد.' });
+      return;
+    }
+    if (
+      txType === 'TRANSFER' &&
+      txSourceAccountType === txTargetAccountType &&
+      txSourceAccountId === txTargetAccountId
+    ) {
+      setFeedback({ type: 'error', message: 'حساب مبدا و مقصد انتقال نمی‌توانند یکسان باشند.' });
+      return;
+    }
+
+    setIsSubmittingTx(true);
     try {
       const payload: Record<string, unknown> = {
         txType,
-        partyId: txPartyId,
+        partyId: txType !== 'TRANSFER' ? txPartyId : undefined,
         amountIrr: txAmountTomans * 10,
         paymentMethod: txPaymentMethod,
-        notesFa: txNotes,
+        notesFa: txNotes.trim(),
         dateJalali: '1405/01/25',
       };
 
@@ -261,47 +355,60 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
       });
       const data = await res.json();
       if (data.ok) {
-        setFeedback({ type: 'success', message: data.messageFa });
+        setFeedback({ type: 'success', message: data.messageFa || 'تراکنش مالی با موفقیت ثبت گردید.' });
         setShowNewTxModal(false);
         setTxNotes('');
         onRefresh();
       } else {
-        setFeedback({ type: 'error', message: data.messageFa });
+        setFeedback({ type: 'error', message: data.messageFa || 'خطا در ثبت تراکنش مالی.' });
       }
     } catch {
-      setFeedback({ type: 'error', message: 'خطا در ثبت تراکنش مالی.' });
+      setFeedback({ type: 'error', message: 'خطای شبکه در ثبت تراکنش مالی.' });
+    } finally {
+      setIsSubmittingTx(false);
     }
   };
 
   const handleCreateCheque = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!chequeNo.trim()) {
+      setFeedback({ type: 'error', message: 'شماره صیادی چک الزامی است.' });
+      return;
+    }
+    if (chequeAmountTomans <= 0) {
+      setFeedback({ type: 'error', message: 'مبلغ چک باید بزرگتر از صفر باشد.' });
+      return;
+    }
+    setIsSubmittingCheque(true);
     try {
       const res = await fetch('/api/treasury/cheques', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          chequeNumber: chequeNo,
+          chequeNumber: chequeNo.trim(),
           chequeType,
           partyId: chequePartyId,
-          bankNameFa: chequeBankName,
+          bankNameFa: chequeBankName.trim(),
           amountIrr: chequeAmountTomans * 10,
           issueDateJalali: chequeIssueDate,
           dueDateJalali: chequeDueDate,
-          notesFa: chequeNotes,
+          notesFa: chequeNotes.trim(),
         }),
       });
       const data = await res.json();
       if (data.ok) {
-        setFeedback({ type: 'success', message: data.messageFa });
+        setFeedback({ type: 'success', message: data.messageFa || 'چک صیادی با موفقیت در سیستم ثبت گردید.' });
         setShowNewChequeModal(false);
         setChequeNo('');
         setChequeNotes('');
         onRefresh();
       } else {
-        setFeedback({ type: 'error', message: data.messageFa });
+        setFeedback({ type: 'error', message: data.messageFa || 'خطا در ثبت چک.' });
       }
     } catch {
-      setFeedback({ type: 'error', message: 'خطا در ثبت چک.' });
+      setFeedback({ type: 'error', message: 'خطای ارتباط با سرور در ثبت چک.' });
+    } finally {
+      setIsSubmittingCheque(false);
     }
   };
 
@@ -318,11 +425,10 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
       });
       const data = await res.json();
       if (data.ok) {
-        setFeedback({ type: 'success', message: data.messageFa });
-        setSelectedChequeForStatus(null);
+        setFeedback({ type: 'success', message: data.messageFa || 'وضعیت چک با موفقیت به‌روزرسانی شد.' });
         onRefresh();
       } else {
-        setFeedback({ type: 'error', message: data.messageFa });
+        setFeedback({ type: 'error', message: data.messageFa || 'خطا در به‌روزرسانی وضعیت چک.' });
       }
     } catch {
       setFeedback({ type: 'error', message: 'خطا در به‌روزرسانی وضعیت چک.' });
@@ -341,10 +447,10 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
       });
       const data = await res.json();
       if (data.ok) {
-        setFeedback({ type: 'success', message: data.messageFa });
+        setFeedback({ type: 'success', message: data.messageFa || 'قسط با موفقیت تسویه گردید.' });
         onRefresh();
       } else {
-        setFeedback({ type: 'error', message: data.messageFa });
+        setFeedback({ type: 'error', message: data.messageFa || 'خطا در تسویه قسط.' });
       }
     } catch {
       setFeedback({ type: 'error', message: 'خطا در پرداخت قسط.' });
@@ -353,31 +459,42 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
 
   const handleCreateExpense = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!expenseTitle.trim()) {
+      setFeedback({ type: 'error', message: 'شرح هزینه الزامی است.' });
+      return;
+    }
+    if (expenseAmountTomans <= 0) {
+      setFeedback({ type: 'error', message: 'مبلغ هزینه باید بزرگتر از صفر باشد.' });
+      return;
+    }
+    setIsSubmittingExpense(true);
     try {
       const res = await fetch('/api/treasury/expenses', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           categoryFa: expenseCategory,
-          titleFa: expenseTitle,
+          titleFa: expenseTitle.trim(),
           amountIrr: expenseAmountTomans * 10,
           dateJalali: '1405/01/25',
           paymentMethod: expensePaymentMethod,
-          notesFa: expenseNotes,
+          notesFa: expenseNotes.trim(),
         }),
       });
       const data = await res.json();
       if (data.ok) {
-        setFeedback({ type: 'success', message: data.messageFa });
+        setFeedback({ type: 'success', message: data.messageFa || 'هزینه عملیاتی ثبت و از خزانه کسر گردید.' });
         setShowNewExpenseModal(false);
         setExpenseTitle('');
         setExpenseNotes('');
         onRefresh();
       } else {
-        setFeedback({ type: 'error', message: data.messageFa });
+        setFeedback({ type: 'error', message: data.messageFa || 'خطا در ثبت هزینه.' });
       }
     } catch {
-      setFeedback({ type: 'error', message: 'خطا در ثبت هزینه.' });
+      setFeedback({ type: 'error', message: 'خطای شبکه در ثبت هزینه.' });
+    } finally {
+      setIsSubmittingExpense(false);
     }
   };
 
@@ -409,7 +526,7 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
           dateJalali: editDateJalali,
           partyId: editPartyId,
           paymentMethod: editPaymentMethod,
-          notesFa: editNotesFa,
+          notesFa: editNotesFa.trim(),
         }),
       });
 
@@ -452,7 +569,7 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
       type: 'TRANSACTION',
       title: 'تایید حذف تراکنش خزانه',
       message: `آیا از حذف تراکنش مالی «${tx.txNumber}» اطمینان دارید؟`,
-      details: `عنوان: ${(tx as any).titleFa || tx.partyNameFa}\nمبلغ: ${(tx.amountIrr / 10).toLocaleString('fa-IR')} تومان`,
+      details: `عنوان: ${(tx as { titleFa?: string }).titleFa || tx.partyNameFa || 'تراکنش خزانه'}\nمبلغ: ${(tx.amountIrr / 10).toLocaleString('fa-IR')} تومان`,
       id: tx.id,
     });
   };
@@ -496,1025 +613,1640 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
     });
   }, [cheques, chequeFilterType, chequeFilterStatus]);
 
+  // Filtered Transactions
+  const filteredTransactions = useMemo(() => {
+    return treasuryTransactions.filter((tx) => {
+      if (txFilterType !== 'ALL' && tx.txType !== txFilterType) return false;
+      if (txFilterMethod !== 'ALL' && tx.paymentMethod !== txFilterMethod) return false;
+      if (txSearchQuery.trim()) {
+        const query = txSearchQuery.trim().toLowerCase();
+        const party = (tx.partyNameFa || '').toLowerCase();
+        const num = (tx.txNumber || '').toLowerCase();
+        const notes = (tx.notesFa || '').toLowerCase();
+        if (!party.includes(query) && !num.includes(query) && !notes.includes(query)) {
+          return false;
+        }
+      }
+      return true;
+    });
+  }, [treasuryTransactions, txFilterType, txFilterMethod, txSearchQuery]);
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 dir-rtl text-right">
       {/* Feedback Alert */}
       {feedback && (
         <div
-          className={`p-4 rounded-xl border flex items-center justify-between transition-all ${
+          className={`p-4 rounded-2xl border flex items-center justify-between gap-3 shadow-xs animate-in fade-in duration-200 ${
             feedback.type === 'success'
-              ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
-              : 'bg-rose-50 border-rose-200 text-rose-900'
+              ? 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200'
+              : 'bg-rose-50 dark:bg-rose-950/30 border-rose-200 dark:border-rose-800 text-rose-900 dark:text-rose-200'
           }`}
         >
-          <div className="flex items-center gap-2.5 text-xs font-semibold">
+          <div className="flex items-center gap-2.5 text-xs font-bold">
             {feedback.type === 'success' ? (
-              <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
+              <CheckCircle2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
             ) : (
-              <AlertCircle className="w-5 h-5 text-rose-600 shrink-0" />
+              <AlertCircle className="w-5 h-5 text-rose-600 dark:text-rose-400 shrink-0" />
             )}
             <span>{feedback.message}</span>
           </div>
           <button
             type="button"
             onClick={() => setFeedback(null)}
-            className="text-slate-400 hover:text-slate-600 text-xs font-bold"
+            className="text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 p-1 rounded-lg"
           >
-            بستن
+            <X className="w-4 h-4" />
           </button>
         </div>
       )}
 
-      {/* Top Banner KPI Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-        {/* Total Liquidity */}
-        <div className="bg-gradient-to-br from-emerald-900 to-teal-950 text-white rounded-2xl p-5 shadow-lg relative overflow-hidden flex flex-col justify-between">
-          <div className="flex items-center justify-between">
-            <span className="text-emerald-200 text-xs font-bold flex items-center gap-1.5">
-              <Landmark className="w-4 h-4 text-emerald-400" />
-              مجموع موجودی نقد و بانک
-            </span>
-            <span className="bg-emerald-800/80 text-emerald-100 text-[10px] px-2 py-0.5 rounded-full font-mono font-bold">
-              محیط عملیاتی
-            </span>
-          </div>
-          <div className="my-3">
-            <h3 className="text-2xl font-black tracking-tight font-mono">
-              {(totalLiquidity / 10).toLocaleString()} <span className="text-xs text-emerald-200 font-sans font-normal">تومان</span>
-            </h3>
-            <p className="text-[11px] text-emerald-300/80 mt-1">
-              صندوق‌ها: {(totalCashBalance / 10).toLocaleString()} | بانک‌ها: {(totalBankBalance / 10).toLocaleString()} تومان
-            </p>
-          </div>
-          <div className="flex items-center justify-between pt-2 border-t border-emerald-800/50 text-[11px] text-emerald-200">
-            <span>تعداد حساب‌های فعال:</span>
-            <span className="font-bold">{cashBoxes.length + bankAccounts.length} حساب</span>
-          </div>
-        </div>
+      {/* --------------------------------------------------------------------- */}
+      {/* 1. DASHBOARD & STATISTICAL KPI OVERVIEW                                */}
+      {/* --------------------------------------------------------------------- */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        {/* Total Liquidity Command Card */}
+        <StatCard
+          title="مجموع موجودی نقد و بانک"
+          value={(totalLiquidity / 10).toLocaleString('fa-IR')}
+          unit="تومان"
+          icon={<Landmark className="w-5 h-5 text-emerald-500" />}
+          description={`صندوق‌ها: ${(totalCashBalance / 10).toLocaleString('fa-IR')} • بانک‌ها: ${(totalBankBalance / 10).toLocaleString('fa-IR')} (${cashBoxes.length + bankAccounts.length} حساب)`}
+          variant="emerald"
+        />
 
         {/* Pending Inbound Cheques */}
-        <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm flex flex-col justify-between">
-          <div className="flex items-center justify-between">
-            <span className="text-slate-600 text-xs font-bold flex items-center gap-1.5">
-              <Coins className="w-4 h-4 text-blue-600" />
-              چک‌های دریافتی در انتظار وصول
-            </span>
-            <span className="bg-blue-50 text-blue-700 text-[10px] px-2 py-0.5 rounded-full font-bold">
-              پاس‌نشده
-            </span>
-          </div>
-          <div className="my-2">
-            <h3 className="text-xl font-extrabold text-slate-900 font-mono">
-              {(pendingReceivedCheques / 10).toLocaleString()} <span className="text-xs text-slate-500 font-sans font-normal">تومان</span>
-            </h3>
-            <p className="text-[11px] text-slate-500 mt-1">
-              اسناد دریافتی موجود در صندوق
-            </p>
-          </div>
-          <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-xs text-slate-600">
-            <span>تعداد اسناد:</span>
-            <span className="font-bold text-blue-600">
-              {cheques.filter((c) => c.chequeType === 'INBOUND' && (c.status === 'IN_HAND' || c.status === 'DEPOSITED')).length} فقره
-            </span>
-          </div>
-        </div>
+        <StatCard
+          title="چک‌های دریافتی در انتظار وصول"
+          value={(pendingReceivedCheques / 10).toLocaleString('fa-IR')}
+          unit="تومان"
+          icon={<Coins className="w-5 h-5 text-blue-500" />}
+          description={`${cheques.filter((c) => c.chequeType === 'INBOUND' && (c.status === 'IN_HAND' || c.status === 'DEPOSITED')).length.toLocaleString('fa-IR')} فقره سند اسناد نزد صندوق`}
+          variant="primary"
+        />
 
         {/* Pending Outbound Cheques */}
-        <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm flex flex-col justify-between">
-          <div className="flex items-center justify-between">
-            <span className="text-slate-600 text-xs font-bold flex items-center gap-1.5">
-              <CreditCard className="w-4 h-4 text-amber-600" />
-              چک‌های پرداختی سررسید آتی
-            </span>
-            <span className="bg-amber-50 text-amber-800 text-[10px] px-2 py-0.5 rounded-full font-bold">
-              تعهدات
-            </span>
-          </div>
-          <div className="my-2">
-            <h3 className="text-xl font-extrabold text-slate-900 font-mono">
-              {(pendingIssuedCheques / 10).toLocaleString()} <span className="text-xs text-slate-500 font-sans font-normal">تومان</span>
-            </h3>
-            <p className="text-[11px] text-slate-500 mt-1">
-              تعهدات چک صادره به تامین‌کنندگان
-            </p>
-          </div>
-          <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-xs text-slate-600">
-            <span>تعداد چک‌ها:</span>
-            <span className="font-bold text-amber-600">
-              {cheques.filter((c) => c.chequeType === 'OUTBOUND' && c.status === 'IN_HAND').length} فقره
-            </span>
-          </div>
-        </div>
+        <StatCard
+          title="چک‌های پرداختی سررسید آتی"
+          value={(pendingIssuedCheques / 10).toLocaleString('fa-IR')}
+          unit="تومان"
+          icon={<CreditCard className="w-5 h-5 text-amber-500" />}
+          description={`${cheques.filter((c) => c.chequeType === 'OUTBOUND' && c.status === 'IN_HAND').length.toLocaleString('fa-IR')} فقره تعهد صادره به تأمین‌کنندگان`}
+          variant="warning"
+        />
 
         {/* Overdue Installments */}
-        <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm flex flex-col justify-between">
-          <div className="flex items-center justify-between">
-            <span className="text-slate-600 text-xs font-bold flex items-center gap-1.5">
-              <Calendar className="w-4 h-4 text-rose-600" />
-              برنامه اقساط و سررسیدها
-            </span>
-            {overdueInstallmentsCount > 0 ? (
-              <span className="bg-rose-100 text-rose-800 text-[10px] px-2 py-0.5 rounded-full font-bold animate-pulse">
-                {overdueInstallmentsCount} قسط معوق
-              </span>
-            ) : (
-              <span className="bg-emerald-100 text-emerald-800 text-[10px] px-2 py-0.5 rounded-full font-bold">
-                منظم
-              </span>
-            )}
-          </div>
-          <div className="my-2">
-            <h3 className="text-xl font-extrabold text-slate-900 font-mono">
-              {installments.filter((i) => i.status === 'PENDING').length} <span className="text-xs text-slate-500 font-sans font-normal">قسط فعال</span>
-            </h3>
-            <p className="text-[11px] text-slate-500 mt-1">
-              دفتر اقساط و مطالبات زمان‌بندی‌شده
-            </p>
-          </div>
-          <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-xs text-slate-600">
-            <span>مطالبات سررسیدشده:</span>
-            <span className="font-bold text-rose-600 font-mono">
-              {(
-                installments
-                  .filter((i) => i.status === 'OVERDUE' || (i.status === 'PENDING' && i.dueDateJalali < '1405/01/25'))
-                  .reduce((acc, i) => acc + i.amountIrr, 0) / 10
-              ).toLocaleString()}{' '}
-              تومان
-            </span>
-          </div>
-        </div>
+        <StatCard
+          title="برنامه اقساط و سررسیدها"
+          value={installments.filter((i) => i.status === 'PENDING').length.toLocaleString('fa-IR')}
+          unit="قسط فعال"
+          icon={<Calendar className="w-5 h-5 text-rose-500" />}
+          description={overdueInstallments.length > 0 ? `${overdueInstallments.length.toLocaleString('fa-IR')} قسط معوق (${(overdueInstallmentsTotal / 10).toLocaleString('fa-IR')} تومان)` : 'کلیه سررسیدها منظم'}
+          variant={overdueInstallments.length > 0 ? 'danger' : 'default'}
+        />
       </div>
 
-      {/* Main Treasury Subtabs Navigation */}
-      <div className="bg-white rounded-xl border border-slate-200 p-2 shadow-xs flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-1 bg-slate-100/80 p-1 rounded-lg">
+      {/* --------------------------------------------------------------------- */}
+      {/* 2. MAIN SUBTABS NAVIGATION & ACTIONS BAR                             */}
+      {/* --------------------------------------------------------------------- */}
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/90 dark:border-slate-800 p-2 shadow-xs flex flex-wrap items-center justify-between gap-3">
+        {/* Navigation Buttons */}
+        <div className="flex items-center gap-1.5 overflow-x-auto max-w-full pb-1 sm:pb-0 scrollbar-none">
           <button
             type="button"
             onClick={() => setActiveSubTab('OVERVIEW')}
-            className={`px-3.5 py-1.5 rounded-md font-bold text-xs transition-all whitespace-nowrap ${
+            className={`inline-flex items-center gap-2 px-3.5 py-2 text-xs font-bold rounded-xl transition-all shrink-0 ${
               activeSubTab === 'OVERVIEW'
-                ? 'bg-white text-emerald-800 shadow-sm'
-                : 'text-slate-600 hover:text-slate-900'
+                ? 'btn-primary-theme shadow-xs'
+                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
             }`}
           >
-            صندوق‌ها و حساب‌های بانکی
+            <Wallet className="w-4 h-4" />
+            <span>صندوق‌ها و حساب‌ها</span>
           </button>
+
           <button
             type="button"
             onClick={() => setActiveSubTab('TRANSACTIONS')}
-            className={`px-3.5 py-1.5 rounded-md font-bold text-xs transition-all whitespace-nowrap ${
+            className={`inline-flex items-center gap-2 px-3.5 py-2 text-xs font-bold rounded-xl transition-all shrink-0 ${
               activeSubTab === 'TRANSACTIONS'
-                ? 'bg-white text-blue-800 shadow-sm'
-                : 'text-slate-600 hover:text-slate-900'
+                ? 'btn-primary-theme shadow-xs'
+                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
             }`}
           >
-            دریافت‌ها، پرداخت‌ها و جابه‌جایی
+            <Receipt className="w-4 h-4" />
+            <span>گردش دریافت و پرداخت</span>
+            <span
+              className={`px-1.5 py-0.5 text-[10px] rounded-md font-mono ${
+                activeSubTab === 'TRANSACTIONS'
+                  ? 'bg-white/20 text-white'
+                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
+              }`}
+            >
+              {treasuryTransactions.length.toLocaleString('fa-IR')}
+            </span>
           </button>
+
           <button
             type="button"
             onClick={() => setActiveSubTab('CHEQUES')}
-            className={`px-3.5 py-1.5 rounded-md font-bold text-xs transition-all whitespace-nowrap ${
+            className={`inline-flex items-center gap-2 px-3.5 py-2 text-xs font-bold rounded-xl transition-all shrink-0 ${
               activeSubTab === 'CHEQUES'
-                ? 'bg-white text-indigo-800 shadow-sm'
-                : 'text-slate-600 hover:text-slate-900'
+                ? 'btn-primary-theme shadow-xs'
+                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
             }`}
           >
-            مدیریت چک‌های صیادی ({cheques.length})
+            <CreditCard className="w-4 h-4" />
+            <span>چک‌های صیادی</span>
+            <span
+              className={`px-1.5 py-0.5 text-[10px] rounded-md font-mono ${
+                activeSubTab === 'CHEQUES'
+                  ? 'bg-white/20 text-white'
+                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
+              }`}
+            >
+              {cheques.length.toLocaleString('fa-IR')}
+            </span>
           </button>
+
           <button
             type="button"
             onClick={() => setActiveSubTab('INSTALLMENTS')}
-            className={`px-3.5 py-1.5 rounded-md font-bold text-xs transition-all whitespace-nowrap ${
+            className={`inline-flex items-center gap-2 px-3.5 py-2 text-xs font-bold rounded-xl transition-all shrink-0 ${
               activeSubTab === 'INSTALLMENTS'
-                ? 'bg-white text-rose-800 shadow-sm'
-                : 'text-slate-600 hover:text-slate-900'
+                ? 'btn-primary-theme shadow-xs'
+                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
             }`}
           >
-            برنامه اقساط و سررسیدها
+            <Calendar className="w-4 h-4" />
+            <span>اقساط و مطالبات</span>
+            <span
+              className={`px-1.5 py-0.5 text-[10px] rounded-md font-mono ${
+                activeSubTab === 'INSTALLMENTS'
+                  ? 'bg-white/20 text-white'
+                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
+              }`}
+            >
+              {installments.length.toLocaleString('fa-IR')}
+            </span>
           </button>
+
           <button
             type="button"
             onClick={() => setActiveSubTab('EXPENSES')}
-            className={`px-3.5 py-1.5 rounded-md font-bold text-xs transition-all whitespace-nowrap ${
+            className={`inline-flex items-center gap-2 px-3.5 py-2 text-xs font-bold rounded-xl transition-all shrink-0 ${
               activeSubTab === 'EXPENSES'
-                ? 'bg-white text-amber-800 shadow-sm'
-                : 'text-slate-600 hover:text-slate-900'
+                ? 'btn-primary-theme shadow-xs'
+                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
             }`}
           >
-            هزینه‌های عملیاتی ({operationalExpenses.length})
+            <Tag className="w-4 h-4" />
+            <span>هزینه‌های جاری</span>
+            <span
+              className={`px-1.5 py-0.5 text-[10px] rounded-md font-mono ${
+                activeSubTab === 'EXPENSES'
+                  ? 'bg-white/20 text-white'
+                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
+              }`}
+            >
+              {operationalExpenses.length.toLocaleString('fa-IR')}
+            </span>
           </button>
         </div>
 
-        {/* Global Treasury Quick Actions */}
+        {/* Global Action Shortcuts */}
         <div className="flex items-center gap-2">
-          <button
+          <Button
             type="button"
-            onClick={() => setShowNewTxModal(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs rounded-lg transition-all shadow-xs"
+            variant="success"
+            size="sm"
+            onClick={() => handleOpenTxModal('RECEIPT')}
+            leftIcon={<Plus className="w-4 h-4" />}
           >
-            <Plus className="w-4 h-4" />
-            ثبت دریافت / پرداخت جدید
-          </button>
-          <button
+            ثبت دریافت / پرداخت
+          </Button>
+
+          <Button
             type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => handleOpenTxModal('TRANSFER')}
+            leftIcon={<ArrowRightLeft className="w-4 h-4" />}
+          >
+            انتقال وجه
+          </Button>
+
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
             onClick={() => setShowNewChequeModal(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs rounded-lg transition-all shadow-xs"
+            leftIcon={<CreditCard className="w-4 h-4" />}
           >
-            <CreditCard className="w-4 h-4" />
-            ثبت چک جدید
-          </button>
+            ثبت چک
+          </Button>
         </div>
       </div>
 
-      {/* SUBTAB 1: OVERVIEW & ACCOUNTS (صندوق‌ها و حساب‌های بانکی) */}
+      {/* --------------------------------------------------------------------- */}
+      {/* SUBTAB 1: OVERVIEW & ACCOUNTS (صندوق‌ها و حساب‌های بانکی)              */}
+      {/* --------------------------------------------------------------------- */}
       {activeSubTab === 'OVERVIEW' && (
         <div className="space-y-6">
+          {/* Grids: Cash Boxes & Bank Accounts */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            {/* Cash Boxes */}
-            <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
-              <div className="p-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
-                <h3 className="text-xs font-bold text-slate-800 flex items-center gap-2">
-                  <Wallet className="w-4 h-4 text-emerald-600" />
-                  صندوق‌های نقدی و تنخواه‌گردان ({cashBoxes.length} صندوق)
-                </h3>
-                <button
+            {/* CASH BOXES */}
+            <Card>
+              <CardHeader className="flex flex-row items-center justify-between pb-4 border-b border-slate-100 dark:border-slate-800">
+                <div className="space-y-1">
+                  <CardTitle className="flex items-center gap-2 text-sm font-extrabold text-slate-900 dark:text-slate-100">
+                    <Wallet className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                    صندوق‌های نقدی و تنخواه‌گردان
+                  </CardTitle>
+                  <CardDescription className="text-xs">
+                    {cashBoxes.length} صندوق فعال در سیستم
+                  </CardDescription>
+                </div>
+                <Button
                   type="button"
+                  variant="outline"
+                  size="sm"
                   onClick={() => setShowNewBoxModal(true)}
-                  className="px-2.5 py-1 bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 font-bold text-[11px] rounded-md transition-colors"
+                  leftIcon={<Plus className="w-3.5 h-3.5" />}
                 >
-                  + تعریف صندوق جدید
-                </button>
-              </div>
+                  تعریف صندوق
+                </Button>
+              </CardHeader>
 
-              <div className="divide-y divide-slate-100">
-                {cashBoxes.map((box) => (
-                  <div key={box.id} className="p-4 flex items-center justify-between hover:bg-slate-50/80 transition-colors">
-                    <div className="space-y-1">
-                      <div className="flex items-center gap-2">
-                        <span className="font-bold text-xs text-slate-900">{box.titleFa}</span>
-                        <span className="bg-slate-100 text-slate-600 font-mono text-[10px] px-1.5 py-0.5 rounded">
-                          {box.boxCode}
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-slate-500">
-                        وضعیت: <span className="text-emerald-700 font-bold">فعال</span> · مسئول صندوق: مسعود احمدی
-                      </p>
-                    </div>
-
-                    <div className="text-left font-mono">
-                      <span className="text-sm font-extrabold text-slate-900">
-                        {(box.balanceIrr / 10).toLocaleString()}
-                      </span>{' '}
-                      <span className="text-xs text-slate-500 font-sans">تومان</span>
-                    </div>
+              <CardContent className="p-4 space-y-3">
+                {cashBoxes.length === 0 ? (
+                  <div className="text-center py-8 text-slate-400 text-xs">
+                    هیچ صندوقی تعریف نشده است.
                   </div>
-                ))}
-              </div>
-            </div>
-
-            {/* Bank Accounts */}
-            <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
-              <div className="p-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
-                <h3 className="text-xs font-bold text-slate-800 flex items-center gap-2">
-                  <Building2 className="w-4 h-4 text-blue-600" />
-                  حساب‌های بانکی و کارتخوان‌ها ({bankAccounts.length} حساب)
-                </h3>
-                <button
-                  type="button"
-                  onClick={() => setShowNewBankModal(true)}
-                  className="px-2.5 py-1 bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 font-bold text-[11px] rounded-md transition-colors"
-                >
-                  + افتتاح / اضافه حساب
-                </button>
-              </div>
-
-              <div className="divide-y divide-slate-100">
-                {bankAccounts.map((acc) => (
-                  <div key={acc.id} className="p-4 flex items-center justify-between hover:bg-slate-50/80 transition-colors">
-                    <div className="space-y-1">
-                      <div className="flex items-center gap-2">
-                        <span className="font-bold text-xs text-slate-900">{acc.bankNameFa}</span>
-                        <span className="bg-blue-50 text-blue-700 font-mono text-[10px] px-1.5 py-0.5 rounded font-bold">
-                          {acc.accountCode}
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-slate-500 font-mono">
-                        شماره حساب: {acc.accountNumber}
-                        {acc.shabaNumber && ` · شبا: ${acc.shabaNumber}`}
-                      </p>
-                    </div>
-
-                    <div className="text-left font-mono">
-                      <span className="text-sm font-extrabold text-slate-900">
-                        {(acc.balanceIrr / 10).toLocaleString()}
-                      </span>{' '}
-                      <span className="text-xs text-slate-500 font-sans">تومان</span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-
-          {/* Recent Cash Flow Feed */}
-          <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
-            <div className="p-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
-              <h3 className="text-xs font-bold text-slate-800 flex items-center gap-2">
-                <Receipt className="w-4 h-4 text-emerald-600" />
-                سوابق اخیر گردش وجوه نقد و بانک ({treasuryTransactions.length} تراکنش)
-              </h3>
-            </div>
-
-            <div className="overflow-x-auto">
-              <table className="w-full text-right text-xs">
-                <thead className="bg-slate-100 text-slate-600 font-semibold border-b border-slate-200">
-                  <tr>
-                    <th className="px-3.5 py-3">شماره تراکنش</th>
-                    <th className="px-3.5 py-3">نوع رویداد</th>
-                    <th className="px-3.5 py-3">طرف حساب / شرح</th>
-                    <th className="px-3.5 py-3">تاریخ</th>
-                    <th className="px-3.5 py-3">روش پرداخت</th>
-                    <th className="px-3.5 py-3">مبلغ (تومان)</th>
-                    <th className="px-3.5 py-3 text-center">تاییدیه audit</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {treasuryTransactions.slice(0, 10).map((tx) => (
-                    <tr key={tx.id} className="hover:bg-slate-50">
-                      <td className="px-3.5 py-3 font-mono font-bold text-blue-700">{tx.txNumber}</td>
-                      <td className="px-3.5 py-3 font-bold">
-                        <span
-                          className={`text-[10px] px-2 py-0.5 rounded-md ${
-                            tx.txType === 'RECEIPT'
-                              ? 'bg-emerald-100 text-emerald-800'
-                              : tx.txType === 'PAYMENT' || tx.txType === 'EXPENSE'
-                              ? 'bg-rose-100 text-rose-800'
-                              : 'bg-blue-100 text-blue-800'
-                          }`}
-                        >
-                          {tx.txType === 'RECEIPT'
-                            ? 'دریافت وجه'
-                            : tx.txType === 'PAYMENT'
-                            ? 'پرداخت وجه'
-                            : tx.txType === 'EXPENSE'
-                            ? 'هزینه عملیاتی'
-                            : 'انتقال بین‌حسابی'}
-                        </span>
-                      </td>
-                      <td className="px-3.5 py-3 font-semibold text-slate-800">
-                        {tx.partyNameFa || tx.notesFa || 'تراکنش عمومی خزانه'}
-                      </td>
-                      <td className="px-3.5 py-3 text-slate-500 font-mono text-[11px]">{tx.dateJalali}</td>
-                      <td className="px-3.5 py-3 text-slate-600 font-medium">
-                        {tx.paymentMethod === 'POS'
-                          ? 'کارتخوان'
-                          : tx.paymentMethod === 'CASH'
-                          ? 'نقدی'
-                          : tx.paymentMethod === 'CHEQUE'
-                          ? 'چک صیادی'
-                          : 'حواله پایا/ساتنا'}
-                      </td>
-                      <td
-                        className={`px-3.5 py-3 font-extrabold font-mono ${
-                          tx.txType === 'RECEIPT' ? 'text-emerald-700' : 'text-slate-900'
-                        }`}
-                      >
-                        {(tx.amountIrr / 10).toLocaleString()}
-                      </td>
-                      <td className="px-3.5 py-3 text-center">
-                        <span title="ثبت‌شده در Audit Log">
-                          <ShieldCheck className="w-4 h-4 text-emerald-600 inline-block" />
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* SUBTAB 2: TRANSACTIONS (دریافت و پرداخت) */}
-      {activeSubTab === 'TRANSACTIONS' && (
-        <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
-          <div className="p-4 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
-            <h3 className="text-xs font-bold text-slate-800 flex items-center gap-2">
-              <Receipt className="w-4 h-4 text-blue-600" />
-              دفتر جامع دریافت و پرداخت‌های خزانه ({treasuryTransactions.length} تراکنش)
-            </h3>
-
-            <div className="relative max-w-xs w-full">
-              <Search className="w-3.5 h-3.5 absolute right-3 top-2.5 text-slate-400" />
-              <input
-                type="text"
-                placeholder="جستجو بر اساس طرف حساب، شماره یا شرح..."
-                value={txSearchQuery}
-                onChange={(e) => setTxSearchQuery(e.target.value)}
-                className="w-full pr-8 pl-3 py-1.5 bg-white border border-slate-300 rounded-lg text-xs"
-              />
-            </div>
-          </div>
-
-          <div className="overflow-x-auto">
-            <table className="w-full text-right text-xs">
-              <thead className="bg-slate-100 text-slate-600 font-semibold border-b border-slate-200">
-                <tr>
-                  <th className="px-3.5 py-3">شماره تراکنش</th>
-                  <th className="px-3.5 py-3">نوع رویداد</th>
-                  <th className="px-3.5 py-3">طرف حساب</th>
-                  <th className="px-3.5 py-3">تاریخ</th>
-                  <th className="px-3.5 py-3">روش پرداخت</th>
-                  <th className="px-3.5 py-3">مبلغ (تومان)</th>
-                  <th className="px-3.5 py-3">توضیحات و شرح</th>
-                  <th className="px-3.5 py-3 text-center">عملیات</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {treasuryTransactions
-                  .filter((t) =>
-                    txSearchQuery
-                      ? (t.partyNameFa || '').includes(txSearchQuery) ||
-                        t.txNumber.includes(txSearchQuery) ||
-                        (t.notesFa || '').includes(txSearchQuery)
-                      : true
-                  )
-                  .map((tx) => (
-                    <tr key={tx.id} className="hover:bg-slate-50">
-                      <td className="px-3.5 py-3 font-mono font-bold text-blue-700">{tx.txNumber}</td>
-                      <td className="px-3.5 py-3 font-bold">
-                        <span
-                          className={`text-[10px] px-2 py-0.5 rounded-md ${
-                            tx.txType === 'RECEIPT'
-                              ? 'bg-emerald-100 text-emerald-800'
-                              : tx.txType === 'PAYMENT' || tx.txType === 'EXPENSE'
-                              ? 'bg-rose-100 text-rose-800'
-                              : 'bg-blue-100 text-blue-800'
-                          }`}
-                        >
-                          {tx.txType === 'RECEIPT'
-                            ? 'دریافت وجه'
-                            : tx.txType === 'PAYMENT'
-                            ? 'پرداخت وجه'
-                            : tx.txType === 'EXPENSE'
-                            ? 'هزینه عملیاتی'
-                            : 'انتقال بین‌حسابی'}
-                        </span>
-                      </td>
-                      <td className="px-3.5 py-3 font-semibold text-slate-800">
-                        {tx.partyNameFa || 'سایر طرفین / عمومی'}
-                      </td>
-                      <td className="px-3.5 py-3 text-slate-500 font-mono text-[11px]">{tx.dateJalali}</td>
-                      <td className="px-3.5 py-3 text-slate-600 font-medium">
-                        {tx.paymentMethod === 'POS'
-                          ? 'کارتخوان'
-                          : tx.paymentMethod === 'CASH'
-                          ? 'نقدی'
-                          : tx.paymentMethod === 'CHEQUE'
-                          ? 'چک صیادی'
-                          : 'حواله پایا/ساتنا'}
-                      </td>
-                      <td
-                        className={`px-3.5 py-3 font-extrabold font-mono ${
-                          tx.txType === 'RECEIPT' ? 'text-emerald-700' : 'text-slate-900'
-                        }`}
-                      >
-                        {(tx.amountIrr / 10).toLocaleString()}
-                      </td>
-                      <td className="px-3.5 py-3 text-slate-600 text-[11px]">{tx.notesFa || '-'}</td>
-                      <td className="px-3.5 py-3 text-center">
-                        <div className="flex items-center justify-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() => handleOpenEditTxModal(tx)}
-                            className="p-1 rounded text-slate-400 hover:text-blue-600 hover:bg-blue-50 transition-colors"
-                            title="ویرایش و اصلاح تراکنش مالی"
-                          >
-                            <Pencil className="h-4 w-4" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteTransaction(tx)}
-                            className="p-1 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors"
-                            title="حذف تراکنش مالی"
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-
-      {/* SUBTAB 3: CHEQUE MANAGEMENT (مدیریت چک‌ها) */}
-      {activeSubTab === 'CHEQUES' && (
-        <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
-          <div className="p-4 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
-            <h3 className="text-xs font-bold text-slate-800 flex items-center gap-2">
-              <CreditCard className="w-4 h-4 text-indigo-600" />
-              دفتر چک‌های دریافتی و پرداختی صیادی ({filteredCheques.length} فقره)
-            </h3>
-
-            {/* Filters */}
-            <div className="flex items-center gap-2 text-xs">
-              <div className="flex items-center gap-1 bg-white border border-slate-300 rounded-lg p-1">
-                <button
-                  type="button"
-                  onClick={() => setChequeFilterType('ALL')}
-                  className={`px-2.5 py-1 rounded-md font-semibold text-[11px] ${
-                    chequeFilterType === 'ALL' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  همه چک‌ها
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setChequeFilterType('INBOUND')}
-                  className={`px-2.5 py-1 rounded-md font-semibold text-[11px] ${
-                    chequeFilterType === 'INBOUND' ? 'bg-blue-600 text-white' : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  دریافتی
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setChequeFilterType('OUTBOUND')}
-                  className={`px-2.5 py-1 rounded-md font-semibold text-[11px] ${
-                    chequeFilterType === 'OUTBOUND' ? 'bg-amber-600 text-white' : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  پرداختی
-                </button>
-              </div>
-
-              <select
-                value={chequeFilterStatus}
-                onChange={(e) => setChequeFilterStatus(e.target.value)}
-                className="px-3 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-medium"
-              >
-                <option value="ALL">همه وضعیت‌ها</option>
-                <option value="IN_HAND">در نزد صندوق / صادرشده</option>
-                <option value="DEPOSITED">واگذارشده به بانک</option>
-                <option value="CLEARED">وصول / پاس‌شده</option>
-                <option value="BOUNCED">برگشت‌خورده</option>
-              </select>
-            </div>
-          </div>
-
-          <div className="overflow-x-auto">
-            <table className="w-full text-right text-xs">
-              <thead className="bg-slate-100 text-slate-600 font-semibold border-b border-slate-200">
-                <tr>
-                  <th className="px-3.5 py-3">شماره صیادی</th>
-                  <th className="px-3.5 py-3">نوع چک</th>
-                  <th className="px-3.5 py-3">طرف حساب / صادرکننده</th>
-                  <th className="px-3.5 py-3">بانک عامل</th>
-                  <th className="px-3.5 py-3">تاریخ سررسید</th>
-                  <th className="px-3.5 py-3">مبلغ (تومان)</th>
-                  <th className="px-3.5 py-3">وضعیت</th>
-                  <th className="px-3.5 py-3 text-center">عملیات</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {filteredCheques.length === 0 ? (
-                  <tr>
-                    <td colSpan={8} className="p-8 text-center text-slate-400">
-                      هیچ چکی بر اساس فیلترهای انتخابی یافت نشد.
-                    </td>
-                  </tr>
                 ) : (
-                  filteredCheques.map((c) => (
-                    <tr key={c.id} className="hover:bg-slate-50">
-                      <td className="px-3.5 py-3 font-mono font-bold text-slate-900">{c.chequeNumber}</td>
-                      <td className="px-3.5 py-3 font-bold">
-                        <span
-                          className={`text-[10px] px-2 py-0.5 rounded-md ${
-                            c.chequeType === 'INBOUND' ? 'bg-blue-100 text-blue-800' : 'bg-amber-100 text-amber-800'
-                          }`}
-                        >
-                          {c.chequeType === 'INBOUND' ? 'دریافتی از مشتری' : 'پرداختی به فروشنده'}
-                        </span>
-                      </td>
-                      <td className="px-3.5 py-3 font-semibold text-slate-800">{c.partyNameFa}</td>
-                      <td className="px-3.5 py-3 text-slate-600">
-                        {c.bankNameFa} {c.branchNameFa ? `(${c.branchNameFa})` : ''}
-                      </td>
-                      <td className="px-3.5 py-3 text-slate-900 font-mono font-bold text-[11px]">
-                        {c.dueDateJalali}
-                      </td>
-                      <td className="px-3.5 py-3 font-extrabold text-slate-900 font-mono">
-                        {(c.amountIrr / 10).toLocaleString()}
-                      </td>
-                      <td className="px-3.5 py-3">
-                        <span
-                          className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${
-                            c.status === 'CLEARED'
-                              ? 'bg-emerald-100 text-emerald-800'
-                              : c.status === 'BOUNCED'
-                              ? 'bg-rose-100 text-rose-800'
-                              : c.status === 'DEPOSITED'
-                              ? 'bg-blue-100 text-blue-800'
-                              : 'bg-amber-100 text-amber-800'
-                          }`}
-                        >
-                          {c.status === 'CLEARED'
-                            ? 'وصول / پاس شده'
-                            : c.status === 'BOUNCED'
-                            ? 'برگشت خورده'
-                            : c.status === 'DEPOSITED'
-                            ? 'واگذار به بانک'
-                            : 'در نزد صندوق'}
-                        </span>
-                      </td>
-                      <td className="px-3.5 py-3 text-center">
-                        <div className="flex items-center justify-center gap-1.5">
-                          {c.status !== 'CLEARED' && c.status !== 'BOUNCED' && (
-                            <>
-                              <button
-                                type="button"
-                                onClick={() => handleUpdateChequeStatus(c.id, 'CLEARED')}
-                                className="px-2 py-1 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] rounded transition-all"
-                                title="ثبت وصول قطعی چک و افزایش/کاهش موجودی بانک"
-                              >
-                                وصول / پاس
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleUpdateChequeStatus(c.id, 'BOUNCED')}
-                                className="px-2 py-1 bg-rose-600 hover:bg-rose-700 text-white font-bold text-[11px] rounded transition-all"
-                                title="ثبت برگشت چک"
-                              >
-                                برگشت
-                              </button>
-                            </>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteCheque(c)}
-                            className="p-1 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors"
-                            title="حذف کامل چک"
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </button>
+                  cashBoxes.map((box) => (
+                    <div
+                      key={box.id}
+                      className="p-4 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/40 hover:bg-slate-50 dark:hover:bg-slate-800/70 transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                    >
+                      <div className="space-y-1">
+                        <div className="flex items-center gap-2">
+                          <span className="font-extrabold text-xs text-slate-900 dark:text-slate-100">
+                            {box.titleFa}
+                          </span>
+                          <Badge variant="neutral" size="sm" className="font-mono font-bold">
+                            {box.boxCode}
+                          </Badge>
+                          <Badge variant="success" size="sm">
+                            فعال
+                          </Badge>
                         </div>
-                      </td>
-                    </tr>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                          موجودی ریالی: {box.balanceIrr.toLocaleString('fa-IR')} ریال
+                        </p>
+                      </div>
+
+                      <div className="flex sm:flex-col items-center sm:items-end justify-between sm:justify-center gap-2">
+                        <div className="text-left font-mono">
+                          <span className="text-base font-black text-emerald-700 dark:text-emerald-400">
+                            {(box.balanceIrr / 10).toLocaleString('fa-IR')}
+                          </span>{' '}
+                          <span className="text-xs text-slate-500 font-sans">تومان</span>
+                        </div>
+
+                        {/* Quick Action Shortcuts */}
+                        <div className="flex items-center gap-1">
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className="h-7 px-2 text-[11px] text-emerald-700 hover:bg-emerald-50"
+                            onClick={() => handleOpenTxModal('RECEIPT', 'CASH', box.id)}
+                            title="واریز وجه به این صندوق"
+                          >
+                            + واریز
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className="h-7 px-2 text-[11px] text-rose-700 hover:bg-rose-50"
+                            onClick={() => handleOpenTxModal('PAYMENT', 'CASH', box.id)}
+                            title="برداشت وجه از این صندوق"
+                          >
+                            - برداشت
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className="h-7 px-2 text-[11px] text-blue-700 hover:bg-blue-50"
+                            onClick={() => handleOpenTxModal('TRANSFER', 'CASH', box.id)}
+                            title="انتقال بین‌حسابی"
+                          >
+                            انتقال
+                          </Button>
+                        </div>
+                      </div>
+                    </div>
                   ))
                 )}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
+              </CardContent>
+            </Card>
 
-      {/* SUBTAB 4: INSTALLMENTS (اقساط و سررسیدها) */}
-      {activeSubTab === 'INSTALLMENTS' && (
-        <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
-          <div className="p-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
-            <h3 className="text-xs font-bold text-slate-800 flex items-center gap-2">
-              <Calendar className="w-4 h-4 text-rose-600" />
-              جدول زمان‌بندی اقساط و سررسیدهای مالی ({installments.length} قسط)
-            </h3>
-          </div>
+            {/* BANK ACCOUNTS */}
+            <Card>
+              <CardHeader className="flex flex-row items-center justify-between pb-4 border-b border-slate-100 dark:border-slate-800">
+                <div className="space-y-1">
+                  <CardTitle className="flex items-center gap-2 text-sm font-extrabold text-slate-900 dark:text-slate-100">
+                    <Building2 className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+                    حساب‌های بانکی و کارتخوان‌ها
+                  </CardTitle>
+                  <CardDescription className="text-xs">
+                    {bankAccounts.length} حساب بانکی متصل
+                  </CardDescription>
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setShowNewBankModal(true)}
+                  leftIcon={<Plus className="w-3.5 h-3.5" />}
+                >
+                  افزودن حساب
+                </Button>
+              </CardHeader>
 
-          <div className="overflow-x-auto">
-            <table className="w-full text-right text-xs">
-              <thead className="bg-slate-100 text-slate-600 font-semibold border-b border-slate-200">
-                <tr>
-                  <th className="px-3.5 py-3">کد قسط</th>
-                  <th className="px-3.5 py-3">عنوان قسط</th>
-                  <th className="px-3.5 py-3">طرف حساب</th>
-                  <th className="px-3.5 py-3">شماره قسط</th>
-                  <th className="px-3.5 py-3">تاریخ سررسید</th>
-                  <th className="px-3.5 py-3">مبلغ قسط (تومان)</th>
-                  <th className="px-3.5 py-3">وضعیت</th>
-                  <th className="px-3.5 py-3 text-center">تسویه</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {installments.map((inst) => {
-                  const isOverdue = inst.status === 'PENDING' && inst.dueDateJalali < '1405/01/25';
-                  return (
-                    <tr key={inst.id} className="hover:bg-slate-50">
-                      <td className="px-3.5 py-3 font-mono font-bold text-slate-900">{inst.installmentCode}</td>
-                      <td className="px-3.5 py-3 font-semibold text-slate-900">{inst.titleFa}</td>
-                      <td className="px-3.5 py-3 text-slate-700 font-medium">{inst.partyNameFa}</td>
-                      <td className="px-3.5 py-3 font-mono">
-                        {inst.installmentNumber} از {inst.totalInstallments}
-                      </td>
-                      <td className="px-3.5 py-3 font-mono font-bold text-[11px]">
-                        {inst.dueDateJalali}
-                      </td>
-                      <td className="px-3.5 py-3 font-extrabold text-slate-900 font-mono">
-                        {(inst.amountIrr / 10).toLocaleString()}
-                      </td>
-                      <td className="px-3.5 py-3">
-                        <span
-                          className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${
-                            inst.status === 'PAID'
-                              ? 'bg-emerald-100 text-emerald-800'
-                              : isOverdue
-                              ? 'bg-rose-100 text-rose-800 animate-pulse'
-                              : 'bg-amber-100 text-amber-800'
-                          }`}
-                        >
-                          {inst.status === 'PAID'
-                            ? 'تسویه‌شده'
-                            : isOverdue
-                            ? 'سررسید گذشته (معوق)'
-                            : 'در انتظار سررسید'}
-                        </span>
-                      </td>
-                      <td className="px-3.5 py-3 text-center">
-                        {inst.status !== 'PAID' && (
+              <CardContent className="p-4 space-y-3">
+                {bankAccounts.length === 0 ? (
+                  <div className="text-center py-8 text-slate-400 text-xs">
+                    هیچ حساب بانکی تعریف نشده است.
+                  </div>
+                ) : (
+                  bankAccounts.map((acc) => (
+                    <div
+                      key={acc.id}
+                      className="p-4 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/40 hover:bg-slate-50 dark:hover:bg-slate-800/70 transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                    >
+                      <div className="space-y-1.5">
+                        <div className="flex items-center gap-2">
+                          <span className="font-extrabold text-xs text-slate-900 dark:text-slate-100">
+                            {acc.bankNameFa}
+                          </span>
+                          <Badge variant="blue" size="sm" className="font-mono font-bold">
+                            {acc.accountCode}
+                          </Badge>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-500 font-mono">
+                          <span>ش حساب: {acc.accountNumber}</span>
                           <button
                             type="button"
-                            onClick={() => handlePayInstallment(inst.id)}
-                            className="px-3 py-1 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] rounded-md transition-all shadow-xs"
+                            onClick={() => handleCopy(acc.accountNumber)}
+                            className="text-slate-400 hover:text-slate-700"
+                            title="کپی شماره حساب"
                           >
-                            تسویه قسط
+                            {copiedText === acc.accountNumber ? (
+                              <Check className="w-3.5 h-3.5 text-emerald-600 inline" />
+                            ) : (
+                              <Copy className="w-3.5 h-3.5 inline" />
+                            )}
                           </button>
+                        </div>
+                        {acc.shabaNumber && (
+                          <div className="flex items-center gap-1.5 text-[10px] text-slate-400 font-mono">
+                            <span>شبا: {acc.shabaNumber}</span>
+                            <button
+                              type="button"
+                              onClick={() => handleCopy(acc.shabaNumber)}
+                              className="text-slate-400 hover:text-slate-700"
+                              title="کپی شماره شبا"
+                            >
+                              {copiedText === acc.shabaNumber ? (
+                                <Check className="w-3 h-3 text-emerald-600 inline" />
+                              ) : (
+                                <Copy className="w-3 h-3 inline" />
+                              )}
+                            </button>
+                          </div>
                         )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+                      </div>
+
+                      <div className="flex sm:flex-col items-center sm:items-end justify-between sm:justify-center gap-2">
+                        <div className="text-left font-mono">
+                          <span className="text-base font-black text-blue-700 dark:text-blue-400">
+                            {(acc.balanceIrr / 10).toLocaleString('fa-IR')}
+                          </span>{' '}
+                          <span className="text-xs text-slate-500 font-sans">تومان</span>
+                        </div>
+
+                        {/* Quick Action Shortcuts */}
+                        <div className="flex items-center gap-1">
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className="h-7 px-2 text-[11px] text-emerald-700 hover:bg-emerald-50"
+                            onClick={() => handleOpenTxModal('RECEIPT', 'BANK', acc.id)}
+                            title="واریز وجه به این حساب"
+                          >
+                            + واریز
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className="h-7 px-2 text-[11px] text-rose-700 hover:bg-rose-50"
+                            onClick={() => handleOpenTxModal('PAYMENT', 'BANK', acc.id)}
+                            title="برداشت وجه از این حساب"
+                          >
+                            - برداشت
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className="h-7 px-2 text-[11px] text-blue-700 hover:bg-blue-50"
+                            onClick={() => handleOpenTxModal('TRANSFER', 'BANK', acc.id)}
+                            title="انتقال بین‌حسابی"
+                          >
+                            انتقال
+                          </Button>
+                        </div>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </CardContent>
+            </Card>
           </div>
+
+          {/* RECENT CASH FLOW FEED */}
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between pb-4 border-b border-slate-100 dark:border-slate-800">
+              <div className="space-y-1">
+                <CardTitle className="flex items-center gap-2 text-sm font-extrabold text-slate-900 dark:text-slate-100">
+                  <Receipt className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                  سوابق اخیر گردش وجوه نقد و بانک
+                </CardTitle>
+                <CardDescription className="text-xs">
+                  نمایش ۱۰ تراکنش مالی اخیر ثبت‌شده در سیستم
+                </CardDescription>
+              </div>
+              <Button
+                type="button"
+                variant="subtle"
+                size="sm"
+                onClick={() => setActiveSubTab('TRANSACTIONS')}
+              >
+                مشاهده همه ({treasuryTransactions.length})
+              </Button>
+            </CardHeader>
+
+            <CardContent className="p-0">
+              {/* Desktop Table View */}
+              <div className="hidden md:block overflow-x-auto">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>شماره تراکنش</TableHead>
+                      <TableHead>نوع رویداد</TableHead>
+                      <TableHead>طرف حساب / شرح</TableHead>
+                      <TableHead>تاریخ</TableHead>
+                      <TableHead>روش پرداخت</TableHead>
+                      <TableHead>مبلغ (تومان)</TableHead>
+                      <TableHead className="text-center">تاییدیه Audit</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {treasuryTransactions.slice(0, 10).map((tx) => (
+                      <TableRow key={tx.id}>
+                        <TableCell className="font-mono font-bold text-blue-700 dark:text-blue-400">
+                          {tx.txNumber}
+                        </TableCell>
+                        <TableCell>
+                          <Badge
+                            variant={
+                              tx.txType === 'RECEIPT'
+                                ? 'success'
+                                : tx.txType === 'PAYMENT' || tx.txType === 'EXPENSE'
+                                ? 'danger'
+                                : 'info'
+                            }
+                            size="sm"
+                          >
+                            {tx.txType === 'RECEIPT'
+                              ? 'دریافت وجه'
+                              : tx.txType === 'PAYMENT'
+                              ? 'پرداخت وجه'
+                              : tx.txType === 'EXPENSE'
+                              ? 'هزینه عملیاتی'
+                              : 'انتقال بین‌حسابی'}
+                          </Badge>
+                        </TableCell>
+                        <TableCell className="font-semibold text-slate-800 dark:text-slate-200">
+                          {tx.partyNameFa || tx.notesFa || 'تراکنش عمومی خزانه'}
+                        </TableCell>
+                        <TableCell className="font-mono text-slate-500 text-xs">
+                          {tx.dateJalali}
+                        </TableCell>
+                        <TableCell className="text-slate-600 dark:text-slate-300">
+                          {tx.paymentMethod === 'POS'
+                            ? 'کارتخوان'
+                            : tx.paymentMethod === 'CASH'
+                            ? 'نقدی'
+                            : tx.paymentMethod === 'CHEQUE'
+                            ? 'چک صیادی'
+                            : 'حواله پایا/ساتنا'}
+                        </TableCell>
+                        <TableCell
+                          className={`font-mono font-black ${
+                            tx.txType === 'RECEIPT'
+                              ? 'text-emerald-700 dark:text-emerald-400'
+                              : 'text-slate-900 dark:text-slate-100'
+                          }`}
+                        >
+                          {(tx.amountIrr / 10).toLocaleString('fa-IR')}
+                        </TableCell>
+                        <TableCell className="text-center">
+                          <span title="ثبت‌شده در Audit Log و اسناد رسمی حسابداری">
+                            <ShieldCheck className="w-4 h-4 text-emerald-600 inline-block" />
+                          </span>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+
+              {/* Mobile Card-based View */}
+              <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
+                {treasuryTransactions.slice(0, 10).map((tx) => (
+                  <div key={tx.id} className="p-4 space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <span className="font-mono font-bold text-xs text-blue-700 dark:text-blue-400">
+                        {tx.txNumber}
+                      </span>
+                      <Badge
+                        variant={
+                          tx.txType === 'RECEIPT'
+                            ? 'success'
+                            : tx.txType === 'PAYMENT' || tx.txType === 'EXPENSE'
+                            ? 'danger'
+                            : 'info'
+                        }
+                        size="sm"
+                      >
+                        {tx.txType === 'RECEIPT'
+                          ? 'دریافت وجه'
+                          : tx.txType === 'PAYMENT'
+                          ? 'پرداخت وجه'
+                          : tx.txType === 'EXPENSE'
+                          ? 'هزینه عملیاتی'
+                          : 'انتقال بین‌حسابی'}
+                      </Badge>
+                    </div>
+
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-bold text-slate-800 dark:text-slate-200">
+                        {tx.partyNameFa || tx.notesFa || 'تراکنش عمومی'}
+                      </span>
+                      <span className="font-mono font-black text-sm text-slate-900 dark:text-slate-100">
+                        {(tx.amountIrr / 10).toLocaleString('fa-IR')} تومان
+                      </span>
+                    </div>
+
+                    <div className="flex items-center justify-between text-[11px] text-slate-500 font-mono">
+                      <span>{tx.dateJalali}</span>
+                      <span>
+                        {tx.paymentMethod === 'POS'
+                          ? 'کارتخوان'
+                          : tx.paymentMethod === 'CASH'
+                          ? 'نقدی'
+                          : 'حواله/چک'}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </CardContent>
+          </Card>
         </div>
       )}
 
-      {/* SUBTAB 5: OPERATIONAL EXPENSES (هزینه‌ها) */}
-      {activeSubTab === 'EXPENSES' && (
-        <div className="space-y-6">
-          <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
-            <div className="p-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
-              <h3 className="text-xs font-bold text-slate-800 flex items-center gap-2">
-                <Tag className="w-4 h-4 text-amber-600" />
-                مدیریت و ثبت هزینه‌های عملیاتی و جاری کسب‌وکار ({operationalExpenses.length} ثبت)
-              </h3>
-              <button
+      {/* --------------------------------------------------------------------- */}
+      {/* SUBTAB 2: TRANSACTIONS (ریز گردش و تراکنش‌ها)                         */}
+      {/* --------------------------------------------------------------------- */}
+      {activeSubTab === 'TRANSACTIONS' && (
+        <Card>
+          {/* Filter Toolbar */}
+          <CardHeader className="p-4 sm:p-5 border-b border-slate-100 dark:border-slate-800 space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="space-y-1">
+                <CardTitle className="flex items-center gap-2 text-sm font-extrabold text-slate-900 dark:text-slate-100">
+                  <Receipt className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+                  دفتر جامع دریافت و پرداخت‌های خزانه
+                </CardTitle>
+                <CardDescription className="text-xs">
+                  {filteredTransactions.length} تراکنش منطبق با فیلترها (از مجموع {treasuryTransactions.length})
+                </CardDescription>
+              </div>
+
+              <Button
                 type="button"
-                onClick={() => setShowNewExpenseModal(true)}
-                className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs rounded-lg transition-all shadow-xs"
+                variant="primary"
+                size="sm"
+                onClick={() => handleOpenTxModal('RECEIPT')}
+                leftIcon={<Plus className="w-4 h-4" />}
               >
-                + ثبت هزینه جدید
-              </button>
+                ثبت تراکنش جدید
+              </Button>
             </div>
 
-            <div className="overflow-x-auto">
-              <table className="w-full text-right text-xs">
-                <thead className="bg-slate-100 text-slate-600 font-semibold border-b border-slate-200">
-                  <tr>
-                    <th className="px-3.5 py-3">کد هزینه</th>
-                    <th className="px-3.5 py-3">سرفصل هزینه</th>
-                    <th className="px-3.5 py-3">شرح کامل هزینه</th>
-                    <th className="px-3.5 py-3">تاریخ پرداخت</th>
-                    <th className="px-3.5 py-3">منبع پرداخت</th>
-                    <th className="px-3.5 py-3">مبلغ (تومان)</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {operationalExpenses.map((exp) => (
-                    <tr key={exp.id} className="hover:bg-slate-50">
-                      <td className="px-3.5 py-3 font-mono font-bold text-slate-900">{exp.expenseCode}</td>
-                      <td className="px-3.5 py-3 font-bold text-amber-800">{exp.categoryFa}</td>
-                      <td className="px-3.5 py-3 font-semibold text-slate-800">{exp.titleFa}</td>
-                      <td className="px-3.5 py-3 text-slate-500 font-mono text-[11px]">{exp.dateJalali}</td>
-                      <td className="px-3.5 py-3 text-slate-600 font-medium">{exp.sourceBankOrCash}</td>
-                      <td className="px-3.5 py-3 font-extrabold text-slate-900 font-mono">
-                        {(exp.amountIrr / 10).toLocaleString()}
-                      </td>
-                    </tr>
+            {/* Filter Inputs */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-2">
+              <div className="relative">
+                <Input
+                  type="text"
+                  placeholder="جستجو در طرف حساب، شماره یا شرح..."
+                  value={txSearchQuery}
+                  onChange={(e) => setTxSearchQuery(e.target.value)}
+                  rightIcon={<Search className="w-4 h-4" />}
+                />
+              </div>
+
+              <div>
+                <Select
+                  value={txFilterType}
+                  onChange={(e) => setTxFilterType(e.target.value)}
+                >
+                  <option value="ALL">همه انواع رویدادها</option>
+                  <option value="RECEIPT">دریافت وجه (واریز به خزانه)</option>
+                  <option value="PAYMENT">پرداخت وجه (برداشت از خزانه)</option>
+                  <option value="TRANSFER">انتقال بین‌حسابی</option>
+                  <option value="EXPENSE">هزینه‌های جاری</option>
+                </Select>
+              </div>
+
+              <div>
+                <Select
+                  value={txFilterMethod}
+                  onChange={(e) => setTxFilterMethod(e.target.value)}
+                >
+                  <option value="ALL">همه روش‌های پرداخت</option>
+                  <option value="POS">کارتخوان متصل به بانک (POS)</option>
+                  <option value="CASH">نقدی از صندوق</option>
+                  <option value="BANK_TRANSFER">حواله پایا / ساتنا / کارت</option>
+                  <option value="CHEQUE">چک صیادی</option>
+                </Select>
+              </div>
+            </div>
+          </CardHeader>
+
+          <CardContent className="p-0">
+            {filteredTransactions.length === 0 ? (
+              <div className="text-center py-12 text-slate-400 text-xs">
+                تراکنشی بر اساس فیلترهای مشخص‌شده یافت نشد.
+              </div>
+            ) : (
+              <>
+                {/* Desktop Professional Table */}
+                <div className="hidden md:block overflow-x-auto">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>شماره تراکنش</TableHead>
+                        <TableHead>نوع رویداد</TableHead>
+                        <TableHead>طرف حساب</TableHead>
+                        <TableHead>تاریخ</TableHead>
+                        <TableHead>روش پرداخت</TableHead>
+                        <TableHead>مبلغ (تومان)</TableHead>
+                        <TableHead>شرح و توضیحات</TableHead>
+                        <TableHead className="text-center">عملیات</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {filteredTransactions.map((tx) => (
+                        <TableRow key={tx.id}>
+                          <TableCell className="font-mono font-bold text-blue-700 dark:text-blue-400">
+                            {tx.txNumber}
+                          </TableCell>
+                          <TableCell>
+                            <Badge
+                              variant={
+                                tx.txType === 'RECEIPT'
+                                  ? 'success'
+                                  : tx.txType === 'PAYMENT' || tx.txType === 'EXPENSE'
+                                  ? 'danger'
+                                  : 'info'
+                              }
+                              size="sm"
+                            >
+                              {tx.txType === 'RECEIPT'
+                                ? 'دریافت وجه'
+                                : tx.txType === 'PAYMENT'
+                                ? 'پرداخت وجه'
+                                : tx.txType === 'EXPENSE'
+                                ? 'هزینه عملیاتی'
+                                : 'انتقال بین‌حسابی'}
+                            </Badge>
+                          </TableCell>
+                          <TableCell className="font-bold text-slate-800 dark:text-slate-200">
+                            {tx.partyNameFa || 'سایر طرفین / عمومی'}
+                          </TableCell>
+                          <TableCell className="font-mono text-slate-500 text-xs">
+                            {tx.dateJalali}
+                          </TableCell>
+                          <TableCell className="text-slate-600 dark:text-slate-300">
+                            {tx.paymentMethod === 'POS'
+                              ? 'کارتخوان'
+                              : tx.paymentMethod === 'CASH'
+                              ? 'نقدی'
+                              : tx.paymentMethod === 'CHEQUE'
+                              ? 'چک صیادی'
+                              : 'حواله پایا/ساتنا'}
+                          </TableCell>
+                          <TableCell
+                            className={`font-mono font-black ${
+                              tx.txType === 'RECEIPT'
+                                ? 'text-emerald-700 dark:text-emerald-400'
+                                : 'text-slate-900 dark:text-slate-100'
+                            }`}
+                          >
+                            {(tx.amountIrr / 10).toLocaleString('fa-IR')}
+                          </TableCell>
+                          <TableCell className="text-xs text-slate-600 dark:text-slate-400 max-w-xs truncate">
+                            {tx.notesFa || '-'}
+                          </TableCell>
+                          <TableCell className="text-center">
+                            <div className="flex items-center justify-center gap-1">
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                className="h-8 w-8 p-0 text-slate-500 hover:text-blue-600 hover:bg-blue-50"
+                                onClick={() => handleOpenEditTxModal(tx)}
+                                title="ویرایش و اصلاح تراکنش مالی"
+                              >
+                                <Pencil className="w-4 h-4" />
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                className="h-8 w-8 p-0 text-slate-500 hover:text-rose-600 hover:bg-rose-50"
+                                onClick={() => handleDeleteTransaction(tx)}
+                                title="حذف تراکنش مالی"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </Button>
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
+
+                {/* Mobile Responsive Cards */}
+                <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
+                  {filteredTransactions.map((tx) => (
+                    <div key={tx.id} className="p-4 space-y-3">
+                      <div className="flex items-center justify-between">
+                        <span className="font-mono font-bold text-xs text-blue-700 dark:text-blue-400">
+                          {tx.txNumber}
+                        </span>
+                        <Badge
+                          variant={
+                            tx.txType === 'RECEIPT'
+                              ? 'success'
+                              : tx.txType === 'PAYMENT' || tx.txType === 'EXPENSE'
+                              ? 'danger'
+                              : 'info'
+                          }
+                          size="sm"
+                        >
+                          {tx.txType === 'RECEIPT'
+                            ? 'دریافت وجه'
+                            : tx.txType === 'PAYMENT'
+                            ? 'پرداخت وجه'
+                            : tx.txType === 'EXPENSE'
+                            ? 'هزینه عملیاتی'
+                            : 'انتقال بین‌حسابی'}
+                        </Badge>
+                      </div>
+
+                      <div className="flex items-center justify-between">
+                        <span className="font-bold text-xs text-slate-800 dark:text-slate-100">
+                          {tx.partyNameFa || 'سایر طرفین / عمومی'}
+                        </span>
+                        <span className="font-mono font-black text-sm text-slate-900 dark:text-slate-100">
+                          {(tx.amountIrr / 10).toLocaleString('fa-IR')} تومان
+                        </span>
+                      </div>
+
+                      {tx.notesFa && (
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                          {tx.notesFa}
+                        </p>
+                      )}
+
+                      <div className="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-slate-800 text-[11px] text-slate-500 font-mono">
+                        <span>{tx.dateJalali}</span>
+                        <div className="flex items-center gap-1">
+                          <Button
+                            type="button"
+                            variant="subtle"
+                            size="sm"
+                            className="h-7 px-2.5 text-xs text-blue-700"
+                            onClick={() => handleOpenEditTxModal(tx)}
+                          >
+                            ویرایش
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="subtle"
+                            size="sm"
+                            className="h-7 px-2.5 text-xs text-rose-700"
+                            onClick={() => handleDeleteTransaction(tx)}
+                          >
+                            حذف
+                          </Button>
+                        </div>
+                      </div>
+                    </div>
                   ))}
-                </tbody>
-              </table>
+                </div>
+              </>
+            )}
+          </CardContent>
+        </Card>
+      )}
+
+      {/* --------------------------------------------------------------------- */}
+      {/* SUBTAB 3: CHEQUES (مدیریت چک‌های صیادی)                               */}
+      {/* --------------------------------------------------------------------- */}
+      {activeSubTab === 'CHEQUES' && (
+        <Card>
+          <CardHeader className="p-4 sm:p-5 border-b border-slate-100 dark:border-slate-800 space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="space-y-1">
+                <CardTitle className="flex items-center gap-2 text-sm font-extrabold text-slate-900 dark:text-slate-100">
+                  <CreditCard className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                  دفتر چک‌های دریافتی و پرداختی صیادی
+                </CardTitle>
+                <CardDescription className="text-xs">
+                  {filteredCheques.length} فقره چک موجود بر اساس فیلترها
+                </CardDescription>
+              </div>
+
+              <Button
+                type="button"
+                variant="primary"
+                size="sm"
+                onClick={() => setShowNewChequeModal(true)}
+                leftIcon={<Plus className="w-4 h-4" />}
+              >
+                ثبت چک جدید
+              </Button>
             </div>
+
+            {/* Filter toolbar */}
+            <div className="flex flex-wrap items-center gap-2.5 pt-1">
+              <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl">
+                <Button
+                  type="button"
+                  variant={chequeFilterType === 'ALL' ? 'primary' : 'ghost'}
+                  size="sm"
+                  className="h-7 text-xs"
+                  onClick={() => setChequeFilterType('ALL')}
+                >
+                  همه چک‌ها
+                </Button>
+                <Button
+                  type="button"
+                  variant={chequeFilterType === 'INBOUND' ? 'primary' : 'ghost'}
+                  size="sm"
+                  className="h-7 text-xs"
+                  onClick={() => setChequeFilterType('INBOUND')}
+                >
+                  دریافتی (مشتریان)
+                </Button>
+                <Button
+                  type="button"
+                  variant={chequeFilterType === 'OUTBOUND' ? 'primary' : 'ghost'}
+                  size="sm"
+                  className="h-7 text-xs"
+                  onClick={() => setChequeFilterType('OUTBOUND')}
+                >
+                  پرداختی (تأمین‌کنندگان)
+                </Button>
+              </div>
+
+              <div className="w-48">
+                <Select
+                  value={chequeFilterStatus}
+                  onChange={(e) => setChequeFilterStatus(e.target.value)}
+                >
+                  <option value="ALL">همه وضعیت‌ها</option>
+                  <option value="IN_HAND">در نزد صندوق / صادرشده</option>
+                  <option value="DEPOSITED">واگذارشده به بانک</option>
+                  <option value="CLEARED">وصول / پاس‌شده</option>
+                  <option value="BOUNCED">برگشت‌خورده</option>
+                </Select>
+              </div>
+            </div>
+          </CardHeader>
+
+          <CardContent className="p-0">
+            {filteredCheques.length === 0 ? (
+              <div className="text-center py-12 text-slate-400 text-xs">
+                هیچ چکی بر اساس فیلترهای انتخابی یافت نشد.
+              </div>
+            ) : (
+              <>
+                {/* Desktop View */}
+                <div className="hidden md:block overflow-x-auto">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>شماره صیادی</TableHead>
+                        <TableHead>نوع چک</TableHead>
+                        <TableHead>طرف حساب</TableHead>
+                        <TableHead>بانک عامل</TableHead>
+                        <TableHead>تاریخ سررسید</TableHead>
+                        <TableHead>مبلغ (تومان)</TableHead>
+                        <TableHead>وضعیت</TableHead>
+                        <TableHead className="text-center">عملیات</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {filteredCheques.map((c) => (
+                        <TableRow key={c.id}>
+                          <TableCell className="font-mono font-bold text-slate-900 dark:text-slate-100">
+                            {c.chequeNumber}
+                          </TableCell>
+                          <TableCell>
+                            <Badge
+                              variant={c.chequeType === 'INBOUND' ? 'blue' : 'amber'}
+                              size="sm"
+                            >
+                              {c.chequeType === 'INBOUND' ? 'دریافتی از مشتری' : 'پرداختی به فروشنده'}
+                            </Badge>
+                          </TableCell>
+                          <TableCell className="font-bold text-slate-800 dark:text-slate-200">
+                            {c.partyNameFa}
+                          </TableCell>
+                          <TableCell className="text-slate-600 dark:text-slate-300">
+                            {c.bankNameFa} {c.branchNameFa ? `(${c.branchNameFa})` : ''}
+                          </TableCell>
+                          <TableCell className="font-mono font-bold text-xs text-slate-900 dark:text-slate-100">
+                            {c.dueDateJalali}
+                          </TableCell>
+                          <TableCell className="font-mono font-black text-slate-900 dark:text-slate-100">
+                            {(c.amountIrr / 10).toLocaleString('fa-IR')}
+                          </TableCell>
+                          <TableCell>
+                            <Badge
+                              variant={
+                                c.status === 'CLEARED'
+                                  ? 'success'
+                                  : c.status === 'BOUNCED'
+                                  ? 'danger'
+                                  : c.status === 'DEPOSITED'
+                                  ? 'info'
+                                  : 'warning'
+                              }
+                              size="sm"
+                            >
+                              {c.status === 'CLEARED'
+                                ? 'وصول / پاس شده'
+                                : c.status === 'BOUNCED'
+                                ? 'برگشت خورده'
+                                : c.status === 'DEPOSITED'
+                                ? 'واگذار به بانک'
+                                : 'در نزد صندوق'}
+                            </Badge>
+                          </TableCell>
+                          <TableCell className="text-center">
+                            <div className="flex items-center justify-center gap-1.5">
+                              {c.status !== 'CLEARED' && c.status !== 'BOUNCED' && (
+                                <>
+                                  <Button
+                                    type="button"
+                                    variant="success"
+                                    size="sm"
+                                    className="h-7 px-2.5 text-xs"
+                                    onClick={() => handleUpdateChequeStatus(c.id, 'CLEARED')}
+                                    title="ثبت وصول قطعی چک و افزایش/کاهش موجودی بانک"
+                                  >
+                                    وصول / پاس
+                                  </Button>
+                                  <Button
+                                    type="button"
+                                    variant="danger"
+                                    size="sm"
+                                    className="h-7 px-2.5 text-xs"
+                                    onClick={() => handleUpdateChequeStatus(c.id, 'BOUNCED')}
+                                    title="ثبت برگشت چک"
+                                  >
+                                    برگشت
+                                  </Button>
+                                </>
+                              )}
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                className="h-7 w-7 p-0 text-slate-400 hover:text-rose-600 hover:bg-rose-50"
+                                onClick={() => handleDeleteCheque(c)}
+                                title="حذف کامل چک"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </Button>
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
+
+                {/* Mobile View */}
+                <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
+                  {filteredCheques.map((c) => (
+                    <div key={c.id} className="p-4 space-y-2.5">
+                      <div className="flex items-center justify-between">
+                        <span className="font-mono font-bold text-xs text-slate-900 dark:text-slate-100">
+                          {c.chequeNumber}
+                        </span>
+                        <Badge
+                          variant={
+                            c.status === 'CLEARED'
+                              ? 'success'
+                              : c.status === 'BOUNCED'
+                              ? 'danger'
+                              : 'warning'
+                          }
+                          size="sm"
+                        >
+                          {c.status === 'CLEARED'
+                            ? 'وصول‌شده'
+                            : c.status === 'BOUNCED'
+                            ? 'برگشت‌خورده'
+                            : 'در نزد صندوق'}
+                        </Badge>
+                      </div>
+
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-bold text-slate-800 dark:text-slate-200">
+                          {c.partyNameFa}
+                        </span>
+                        <span className="font-mono font-black text-sm text-slate-900 dark:text-slate-100">
+                          {(c.amountIrr / 10).toLocaleString('fa-IR')} تومان
+                        </span>
+                      </div>
+
+                      <div className="flex items-center justify-between text-[11px] text-slate-500 font-mono">
+                        <span>سررسید: {c.dueDateJalali}</span>
+                        <span>{c.bankNameFa}</span>
+                      </div>
+
+                      <div className="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-slate-800">
+                        <Badge variant={c.chequeType === 'INBOUND' ? 'blue' : 'amber'} size="sm">
+                          {c.chequeType === 'INBOUND' ? 'دریافتی' : 'پرداختی'}
+                        </Badge>
+                        <div className="flex items-center gap-1.5">
+                          {c.status !== 'CLEARED' && c.status !== 'BOUNCED' && (
+                            <>
+                              <Button
+                                type="button"
+                                variant="success"
+                                size="sm"
+                                className="h-7 px-2.5 text-xs"
+                                onClick={() => handleUpdateChequeStatus(c.id, 'CLEARED')}
+                              >
+                                وصول
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="danger"
+                                size="sm"
+                                className="h-7 px-2.5 text-xs"
+                                onClick={() => handleUpdateChequeStatus(c.id, 'BOUNCED')}
+                              >
+                                برگشت
+                              </Button>
+                            </>
+                          )}
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className="h-7 w-7 p-0 text-slate-400 hover:text-rose-600"
+                            onClick={() => handleDeleteCheque(c)}
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </Button>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
+          </CardContent>
+        </Card>
+      )}
+
+      {/* --------------------------------------------------------------------- */}
+      {/* SUBTAB 4: INSTALLMENTS (برنامه اقساط و سررسیدها)                      */}
+      {/* --------------------------------------------------------------------- */}
+      {activeSubTab === 'INSTALLMENTS' && (
+        <Card>
+          <CardHeader className="p-4 sm:p-5 border-b border-slate-100 dark:border-slate-800">
+            <div className="space-y-1">
+              <CardTitle className="flex items-center gap-2 text-sm font-extrabold text-slate-900 dark:text-slate-100">
+                <Calendar className="w-4 h-4 text-rose-600 dark:text-rose-400" />
+                جدول زمان‌بندی اقساط و مطالبات مالی
+              </CardTitle>
+              <CardDescription className="text-xs">
+                {installments.length} قسط ثبت‌شده در دفتر اقساط
+              </CardDescription>
+            </div>
+          </CardHeader>
+
+          <CardContent className="p-0">
+            {installments.length === 0 ? (
+              <div className="text-center py-12 text-slate-400 text-xs">
+                هیچ قسطی در سامانه ثبت نشده است.
+              </div>
+            ) : (
+              <>
+                {/* Desktop View */}
+                <div className="hidden md:block overflow-x-auto">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>کد قسط</TableHead>
+                        <TableHead>عنوان قسط</TableHead>
+                        <TableHead>طرف حساب</TableHead>
+                        <TableHead>شماره قسط</TableHead>
+                        <TableHead>تاریخ سررسید</TableHead>
+                        <TableHead>مبلغ (تومان)</TableHead>
+                        <TableHead>وضعیت</TableHead>
+                        <TableHead className="text-center">تسویه</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {installments.map((inst) => {
+                        const isOverdue = inst.status === 'PENDING' && inst.dueDateJalali < '1405/01/25';
+                        return (
+                          <TableRow key={inst.id}>
+                            <TableCell className="font-mono font-bold text-slate-900 dark:text-slate-100">
+                              {inst.installmentCode}
+                            </TableCell>
+                            <TableCell className="font-bold text-slate-900 dark:text-slate-100">
+                              {inst.titleFa}
+                            </TableCell>
+                            <TableCell className="text-slate-700 dark:text-slate-300 font-medium">
+                              {inst.partyNameFa}
+                            </TableCell>
+                            <TableCell className="font-mono">
+                              {inst.installmentNumber} از {inst.totalInstallments}
+                            </TableCell>
+                            <TableCell className="font-mono font-bold text-xs text-slate-900 dark:text-slate-100">
+                              {inst.dueDateJalali}
+                            </TableCell>
+                            <TableCell className="font-mono font-black text-slate-900 dark:text-slate-100">
+                              {(inst.amountIrr / 10).toLocaleString('fa-IR')}
+                            </TableCell>
+                            <TableCell>
+                              <Badge
+                                variant={
+                                  inst.status === 'PAID'
+                                    ? 'success'
+                                    : isOverdue
+                                    ? 'danger'
+                                    : 'warning'
+                                }
+                                size="sm"
+                              >
+                                {inst.status === 'PAID'
+                                  ? 'تسویه‌شده'
+                                  : isOverdue
+                                  ? 'سررسید گذشته (معوق)'
+                                  : 'در انتظار سررسید'}
+                              </Badge>
+                            </TableCell>
+                            <TableCell className="text-center">
+                              {inst.status !== 'PAID' && (
+                                <Button
+                                  type="button"
+                                  variant="success"
+                                  size="sm"
+                                  className="h-7 px-3 text-xs"
+                                  onClick={() => handlePayInstallment(inst.id)}
+                                >
+                                  تسویه قسط
+                                </Button>
+                              )}
+                            </TableCell>
+                          </TableRow>
+                        );
+                      })}
+                    </TableBody>
+                  </Table>
+                </div>
+
+                {/* Mobile View */}
+                <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
+                  {installments.map((inst) => {
+                    const isOverdue = inst.status === 'PENDING' && inst.dueDateJalali < '1405/01/25';
+                    return (
+                      <div key={inst.id} className="p-4 space-y-2.5">
+                        <div className="flex items-center justify-between">
+                          <span className="font-mono font-bold text-xs text-slate-900 dark:text-slate-100">
+                            {inst.installmentCode}
+                          </span>
+                          <Badge
+                            variant={
+                              inst.status === 'PAID'
+                                ? 'success'
+                                : isOverdue
+                                ? 'danger'
+                                : 'warning'
+                            }
+                            size="sm"
+                          >
+                            {inst.status === 'PAID'
+                              ? 'تسویه‌شده'
+                              : isOverdue
+                              ? 'معوق'
+                              : 'در انتظار'}
+                          </Badge>
+                        </div>
+
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="font-bold text-slate-800 dark:text-slate-200">
+                            {inst.titleFa}
+                          </span>
+                          <span className="font-mono font-black text-sm text-slate-900 dark:text-slate-100">
+                            {(inst.amountIrr / 10).toLocaleString('fa-IR')} تومان
+                          </span>
+                        </div>
+
+                        <div className="flex items-center justify-between text-[11px] text-slate-500 font-mono">
+                          <span>سررسید: {inst.dueDateJalali}</span>
+                          <span>قسط {inst.installmentNumber} از {inst.totalInstallments}</span>
+                        </div>
+
+                        {inst.status !== 'PAID' && (
+                          <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex justify-end">
+                            <Button
+                              type="button"
+                              variant="success"
+                              size="sm"
+                              className="w-full text-xs"
+                              onClick={() => handlePayInstallment(inst.id)}
+                            >
+                              تسویه قسط
+                            </Button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </>
+            )}
+          </CardContent>
+        </Card>
+      )}
+
+      {/* --------------------------------------------------------------------- */}
+      {/* SUBTAB 5: OPERATIONAL EXPENSES (هزینه‌های جاری)                        */}
+      {/* --------------------------------------------------------------------- */}
+      {activeSubTab === 'EXPENSES' && (
+        <Card>
+          <CardHeader className="p-4 sm:p-5 border-b border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="space-y-1">
+              <CardTitle className="flex items-center gap-2 text-sm font-extrabold text-slate-900 dark:text-slate-100">
+                <Tag className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+                مدیریت هزینه‌های عملیاتی و جاری کسب‌وکار
+              </CardTitle>
+              <CardDescription className="text-xs">
+                {operationalExpenses.length} هزینه عملیاتی ثبت‌شده
+              </CardDescription>
+            </div>
+
+            <Button
+              type="button"
+              variant="warning"
+              size="sm"
+              onClick={() => setShowNewExpenseModal(true)}
+              leftIcon={<Plus className="w-4 h-4" />}
+            >
+              ثبت هزینه جدید
+            </Button>
+          </CardHeader>
+
+          <CardContent className="p-0">
+            {operationalExpenses.length === 0 ? (
+              <div className="text-center py-12 text-slate-400 text-xs">
+                هیچ هزینه جاری ثبت نشده است.
+              </div>
+            ) : (
+              <>
+                {/* Desktop View */}
+                <div className="hidden md:block overflow-x-auto">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>کد هزینه</TableHead>
+                        <TableHead>سرفصل هزینه</TableHead>
+                        <TableHead>شرح کامل هزینه</TableHead>
+                        <TableHead>تاریخ پرداخت</TableHead>
+                        <TableHead>منبع پرداخت</TableHead>
+                        <TableHead>مبلغ (تومان)</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {operationalExpenses.map((exp) => (
+                        <TableRow key={exp.id}>
+                          <TableCell className="font-mono font-bold text-slate-900 dark:text-slate-100">
+                            {exp.expenseCode}
+                          </TableCell>
+                          <TableCell>
+                            <Badge variant="amber" size="sm">
+                              {exp.categoryFa}
+                            </Badge>
+                          </TableCell>
+                          <TableCell className="font-bold text-slate-800 dark:text-slate-200">
+                            {exp.titleFa}
+                          </TableCell>
+                          <TableCell className="font-mono text-slate-500 text-xs">
+                            {exp.dateJalali}
+                          </TableCell>
+                          <TableCell className="text-slate-600 dark:text-slate-300">
+                            {exp.sourceBankOrCash}
+                          </TableCell>
+                          <TableCell className="font-mono font-black text-slate-900 dark:text-slate-100">
+                            {(exp.amountIrr / 10).toLocaleString('fa-IR')}
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
+
+                {/* Mobile View */}
+                <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
+                  {operationalExpenses.map((exp) => (
+                    <div key={exp.id} className="p-4 space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="font-mono font-bold text-xs text-slate-900 dark:text-slate-100">
+                          {exp.expenseCode}
+                        </span>
+                        <Badge variant="amber" size="sm">
+                          {exp.categoryFa}
+                        </Badge>
+                      </div>
+
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-bold text-slate-800 dark:text-slate-200">
+                          {exp.titleFa}
+                        </span>
+                        <span className="font-mono font-black text-sm text-slate-900 dark:text-slate-100">
+                          {(exp.amountIrr / 10).toLocaleString('fa-IR')} تومان
+                        </span>
+                      </div>
+
+                      <div className="flex items-center justify-between text-[11px] text-slate-500 font-mono pt-1 border-t border-slate-100 dark:border-slate-800">
+                        <span>{exp.dateJalali}</span>
+                        <span>{exp.sourceBankOrCash}</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
+          </CardContent>
+        </Card>
+      )}
+
+      {/* --------------------------------------------------------------------- */}
+      {/* MODAL 1: CREATE CASH BOX                                              */}
+      {/* --------------------------------------------------------------------- */}
+      <Modal
+        isOpen={showNewBoxModal}
+        onClose={() => setShowNewBoxModal(false)}
+        title={
+          <span className="flex items-center gap-2">
+            <Wallet className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
+            تعریف صندوق نقدی / تنخواه‌گردان جدید
+          </span>
+        }
+        subtitle="ایجاد سرفصل صندوق برای دریافت‌ها و پرداخت‌های خرد"
+      >
+        <form onSubmit={handleCreateCashBox} className="space-y-4">
+          <Input
+            label="عنوان صندوق:"
+            placeholder="مثلاً: صندوق دوم فروشگاه یا تنخواه مدیر فنی"
+            value={newBoxTitle}
+            onChange={(e) => setNewBoxTitle(e.target.value)}
+            required
+          />
+
+          <div>
+            <label className="block text-xs font-extrabold text-slate-800 dark:text-slate-200 mb-1.5">
+              موجودی اولیه (تومان):
+            </label>
+            <PriceInput
+              value={newBoxInitialBalance}
+              onChange={(val) => setNewBoxInitialBalance(val)}
+              className="w-full font-bold"
+              unit="تومان"
+            />
           </div>
-        </div>
-      )}
 
-      {/* MODAL 1: CREATE CASH BOX */}
-      {showNewBoxModal && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
-          <form
-            onSubmit={handleCreateCashBox}
-            className="bg-white rounded-xl border border-slate-200 shadow-xl max-w-md w-full p-5 space-y-4"
-          >
-            <h3 className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-              <Wallet className="w-4 h-4 text-emerald-600" />
-              تعریف صندوق نقدی / تنخواه‌گردان جدید
-            </h3>
+          <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-100 dark:border-slate-800">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setShowNewBoxModal(false)}
+            >
+              انصراف
+            </Button>
+            <Button
+              type="submit"
+              variant="primary"
+              size="sm"
+              isLoading={isSubmittingBox}
+            >
+              ثبت و ایجاد صندوق
+            </Button>
+          </div>
+        </form>
+      </Modal>
 
+      {/* --------------------------------------------------------------------- */}
+      {/* MODAL 2: CREATE BANK ACCOUNT                                          */}
+      {/* --------------------------------------------------------------------- */}
+      <Modal
+        isOpen={showNewBankModal}
+        onClose={() => setShowNewBankModal(false)}
+        title={
+          <span className="flex items-center gap-2">
+            <Building2 className="w-5 h-5 text-blue-600 dark:text-blue-400" />
+            افتتاح و ثبت حساب بانکی جدید
+          </span>
+        }
+        subtitle="اتصال حساب‌های بانکی و دستگاه‌های کارتخوان به سامانه"
+      >
+        <form onSubmit={handleCreateBankAccount} className="space-y-4">
+          <Input
+            label="نام بانک و شعبه:"
+            placeholder="مثلاً: بانک تجارت - شعبه مرکزی"
+            value={newBankName}
+            onChange={(e) => setNewBankName(e.target.value)}
+            required
+          />
+
+          <Input
+            label="شماره حساب / شماره پایانه کارتخوان:"
+            placeholder="010203040506"
+            value={newBankAccountNo}
+            onChange={(e) => setNewBankAccountNo(e.target.value)}
+            className="font-mono"
+            required
+          />
+
+          <Input
+            label="شماره شبا (اختیاری):"
+            placeholder="IR000000000000000000000000"
+            value={newBankShaba}
+            onChange={(e) => setNewBankShaba(e.target.value)}
+            className="font-mono"
+          />
+
+          <div>
+            <label className="block text-xs font-extrabold text-slate-800 dark:text-slate-200 mb-1.5">
+              موجودی اولیه (تومان):
+            </label>
+            <PriceInput
+              value={newBankInitialBalance}
+              onChange={(val) => setNewBankInitialBalance(val)}
+              className="w-full font-bold"
+              unit="تومان"
+            />
+          </div>
+
+          <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-100 dark:border-slate-800">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setShowNewBankModal(false)}
+            >
+              انصراف
+            </Button>
+            <Button
+              type="submit"
+              variant="primary"
+              size="sm"
+              isLoading={isSubmittingBank}
+            >
+              ثبت و اضافه حساب بانکی
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* --------------------------------------------------------------------- */}
+      {/* MODAL 3: CREATE TREASURY TRANSACTION (RECEIPT, PAYMENT, TRANSFER)     */}
+      {/* --------------------------------------------------------------------- */}
+      <Modal
+        isOpen={showNewTxModal}
+        onClose={() => setShowNewTxModal(false)}
+        size="lg"
+        title={
+          <span className="flex items-center gap-2">
+            <Receipt className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
+            {txType === 'RECEIPT'
+              ? 'ثبت دریافت وجه (افزایش موجودی)'
+              : txType === 'PAYMENT'
+              ? 'ثبت پرداخت وجه (کاهش موجودی)'
+              : 'ثبت انتقال بین‌حسابی'}
+          </span>
+        }
+        subtitle="ثبت دقیق رویداد مالی با به‌روزرسانی خودکار موجودی و مانده حساب طرفین"
+      >
+        <form onSubmit={handleCreateTransaction} className="space-y-4">
+          {/* Transaction Type Segmented Switch */}
+          <div className="grid grid-cols-3 gap-1.5 p-1.5 bg-slate-100 dark:bg-slate-800 rounded-2xl">
+            <Button
+              type="button"
+              variant={txType === 'RECEIPT' ? 'success' : 'ghost'}
+              size="sm"
+              onClick={() => setTxType('RECEIPT')}
+              leftIcon={<ArrowDownLeft className="w-4 h-4" />}
+            >
+              دریافت وجه
+            </Button>
+            <Button
+              type="button"
+              variant={txType === 'PAYMENT' ? 'danger' : 'ghost'}
+              size="sm"
+              onClick={() => setTxType('PAYMENT')}
+              leftIcon={<ArrowUpRight className="w-4 h-4" />}
+            >
+              پرداخت وجه
+            </Button>
+            <Button
+              type="button"
+              variant={txType === 'TRANSFER' ? 'primary' : 'ghost'}
+              size="sm"
+              onClick={() => setTxType('TRANSFER')}
+              leftIcon={<ArrowRightLeft className="w-4 h-4" />}
+            >
+              انتقال بین‌حسابی
+            </Button>
+          </div>
+
+          {/* Counterparty (Only for RECEIPT / PAYMENT) */}
+          {txType !== 'TRANSFER' && (
             <div>
-              <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                عنوان صندوق:
-              </label>
-              <input
-                type="text"
-                placeholder="مثلاً: صندوق دوم فروشگاه یا تنخواه مدیر فنی"
-                value={newBoxTitle}
-                onChange={(e) => setNewBoxTitle(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-xs"
-                required
-              />
-            </div>
-
-            <div>
-              <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                موجودی اولیه (تومان):
-              </label>
-              <PriceInput
-                value={newBoxInitialBalance}
-                onChange={(val) => setNewBoxInitialBalance(val)}
-                className="w-full"
-                unit="تومان"
-              />
-            </div>
-
-            <div className="flex gap-2 pt-2">
-              <button
-                type="submit"
-                className="flex-1 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-lg"
-              >
-                ثبت و اضافه صندوق
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowNewBoxModal(false)}
-                className="px-4 py-2 bg-slate-100 text-slate-600 hover:bg-slate-200 font-semibold text-xs rounded-lg"
-              >
-                انصراف
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
-
-      {/* MODAL 2: CREATE BANK ACCOUNT */}
-      {showNewBankModal && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
-          <form
-            onSubmit={handleCreateBankAccount}
-            className="bg-white rounded-xl border border-slate-200 shadow-xl max-w-md w-full p-5 space-y-4"
-          >
-            <h3 className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-              <Building2 className="w-4 h-4 text-blue-600" />
-              افتتاح و ثبت حساب بانکی جدید
-            </h3>
-
-            <div>
-              <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                نام بانک و شعبه:
-              </label>
-              <input
-                type="text"
-                placeholder="مثلاً: بانک تجارت - شعبه مرکزی"
-                value={newBankName}
-                onChange={(e) => setNewBankName(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-xs"
-                required
-              />
-            </div>
-
-            <div>
-              <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                شماره حساب / کارتخوان:
-              </label>
-              <input
-                type="text"
-                placeholder="010203040506"
-                value={newBankAccountNo}
-                onChange={(e) => setNewBankAccountNo(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-xs font-mono"
-                required
-              />
-            </div>
-
-            <div>
-              <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                شماره شبا (اختیاری):
-              </label>
-              <input
-                type="text"
-                placeholder="IR000000000000000000000000"
-                value={newBankShaba}
-                onChange={(e) => setNewBankShaba(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-xs font-mono"
-              />
-            </div>
-
-            <div>
-              <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                موجودی اولیه (تومان):
-              </label>
-              <PriceInput
-                value={newBankInitialBalance}
-                onChange={(val) => setNewBankInitialBalance(val)}
-                className="w-full"
-                unit="تومان"
-              />
-            </div>
-
-            <div className="flex gap-2 pt-2">
-              <button
-                type="submit"
-                className="flex-1 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-lg"
-              >
-                ثبت حساب بانکی
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowNewBankModal(false)}
-                className="px-4 py-2 bg-slate-100 text-slate-600 hover:bg-slate-200 font-semibold text-xs rounded-lg"
-              >
-                انصراف
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
-
-      {/* MODAL 3: CREATE TREASURY TRANSACTION */}
-      {showNewTxModal && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
-          <form
-            onSubmit={handleCreateTransaction}
-            className="bg-white rounded-xl border border-slate-200 shadow-xl max-w-lg w-full p-5 space-y-4"
-          >
-            <h3 className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-              <Receipt className="w-4 h-4 text-emerald-600" />
-              ثبت رویداد دریافت، پرداخت یا انتقال بین‌حسابی
-            </h3>
-
-            <div className="grid grid-cols-3 gap-2 p-1 bg-slate-100 rounded-lg">
-              <button
-                type="button"
-                onClick={() => setTxType('RECEIPT')}
-                className={`py-1.5 text-xs font-bold rounded-md transition-all ${
-                  txType === 'RECEIPT' ? 'bg-emerald-600 text-white shadow-xs' : 'text-slate-700'
-                }`}
-              >
-                دریافت وجه
-              </button>
-              <button
-                type="button"
-                onClick={() => setTxType('PAYMENT')}
-                className={`py-1.5 text-xs font-bold rounded-md transition-all ${
-                  txType === 'PAYMENT' ? 'bg-rose-600 text-white shadow-xs' : 'text-slate-700'
-                }`}
-              >
-                پرداخت وجه
-              </button>
-              <button
-                type="button"
-                onClick={() => setTxType('TRANSFER')}
-                className={`py-1.5 text-xs font-bold rounded-md transition-all ${
-                  txType === 'TRANSFER' ? 'bg-blue-600 text-white shadow-xs' : 'text-slate-700'
-                }`}
-              >
-                انتقال بین حساب
-              </button>
-            </div>
-
-            <div>
-              <label className="block text-[11px] font-bold text-slate-700 mb-1 flex items-center justify-between">
-                <span>طرف حساب / شخص:</span>
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="text-xs font-extrabold text-slate-800 dark:text-slate-200">
+                  طرف حساب / شخص:
+                </label>
                 <button
                   type="button"
                   onClick={() => {
                     setQuickMasterPartyRole(txType === 'RECEIPT' ? 'CUSTOMER' : 'SUPPLIER');
                     setQuickMasterType('PARTY');
                   }}
-                  className="text-[10px] text-emerald-600 hover:text-emerald-800 font-bold flex items-center gap-0.5 cursor-pointer"
-                  title="افزودن سریع شخص / طرف حساب جدید"
+                  className="text-xs text-emerald-600 dark:text-emerald-400 hover:underline font-bold flex items-center gap-1 cursor-pointer"
                 >
-                  <Plus className="w-3 h-3" />
-                  <span>شخص جدید</span>
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>+ شخص جدید</span>
                 </button>
-              </label>
-              <div className="flex items-center gap-1.5 min-w-0 w-full max-w-full overflow-hidden">
-                <select
+              </div>
+              <div className="flex items-center gap-2">
+                <Select
                   value={txPartyId}
                   onChange={(e) => setTxPartyId(Number(e.target.value))}
-                  className="flex-1 min-w-0 w-0 max-w-full truncate px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-xs font-semibold text-slate-800 focus:bg-white focus:ring-2 focus:ring-emerald-500/20"
                 >
                   {parties.map((p) => {
-                    const rawName = p.fullName || (p as any).nameFa || 'بدون نام';
-                    const displayName = rawName.length > 35 ? rawName.slice(0, 35) + '…' : rawName;
-                    const code = p.partyCode || (p as any).code || 'کد ' + p.id;
+                    const rawName = p.fullName || (p as { nameFa?: string }).nameFa || 'بدون نام';
+                    const code = p.partyCode || (p as { code?: string }).code || 'کد ' + p.id;
                     return (
                       <option key={p.id} value={p.id}>
-                        {displayName} ({code}) {p.mobile ? `· ${p.mobile}` : ''}
+                        {rawName} ({code}) {p.mobile ? `· ${p.mobile}` : ''}
                       </option>
                     );
                   })}
-                </select>
+                </Select>
                 <QuickAddButton
                   onClick={() => {
                     setQuickMasterPartyRole(txType === 'RECEIPT' ? 'CUSTOMER' : 'SUPPLIER');
@@ -1524,390 +2256,583 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
                 />
               </div>
             </div>
+          )}
 
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                  مبلغ (تومان):
-                </label>
-                <PriceInput
-                  value={txAmountTomans}
-                  onChange={(val) => setTxAmountTomans(val)}
-                  className="w-full font-extrabold text-emerald-800"
-                  unit="تومان"
-                  required
-                />
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                  روش پرداخت:
-                </label>
-                <select
-                  value={txPaymentMethod}
-                  onChange={(e) => setTxPaymentMethod(e.target.value as 'CASH' | 'BANK_TRANSFER' | 'POS' | 'CHEQUE')}
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-xs font-medium"
-                >
-                  <option value="POS">کارتخوان (POS)</option>
-                  <option value="CASH">نقدی</option>
-                  <option value="BANK_TRANSFER">حواله پایا / ساتنا</option>
-                  <option value="CHEQUE">چک صیادی</option>
-                </select>
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-[11px] font-bold text-slate-700 mb-1 flex items-center justify-between">
-                <span>حساب مبدا / مقصد:</span>
+          {/* Amount & Presets */}
+          <div className="space-y-2">
+            <label className="block text-xs font-extrabold text-slate-800 dark:text-slate-200">
+              مبلغ تراکنش (تومان): <span className="text-rose-500">*</span>
+            </label>
+            <PriceInput
+              value={txAmountTomans}
+              onChange={(val) => setTxAmountTomans(val)}
+              className="w-full font-black text-base text-slate-900 dark:text-slate-100"
+              unit="تومان"
+              required
+            />
+            {/* Quick Amount Presets */}
+            <div className="flex flex-wrap items-center gap-1.5 pt-1">
+              {[500000, 1000000, 2000000, 5000000, 10000000, 50000000].map((preset) => (
                 <button
+                  key={preset}
                   type="button"
-                  onClick={() => setQuickMasterType(txSourceAccountType === 'BANK' ? 'BANK_ACCOUNT' : 'CASH_BOX')}
-                  className="text-[10px] text-blue-600 hover:text-blue-800 font-bold flex items-center gap-0.5 cursor-pointer"
-                  title="افزودن سریع حساب یا صندوق جدید"
+                  onClick={() => setTxAmountTomans(preset)}
+                  className="px-2 py-1 rounded-lg text-[10px] font-mono font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors"
                 >
-                  <Plus className="w-3 h-3" />
-                  <span>{txSourceAccountType === 'BANK' ? 'بانک جدید' : 'صندوق جدید'}</span>
+                  {(preset / 1000).toLocaleString('fa-IR')} هزار
                 </button>
-              </label>
-              <div className="flex items-center gap-1.5">
-                <select
-                  value={txSourceAccountType}
-                  onChange={(e) => setTxSourceAccountType(e.target.value as 'CASH' | 'BANK')}
-                  className="w-32 px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-xs"
-                >
-                  <option value="BANK">حساب بانکی</option>
-                  <option value="CASH">صندوق نقدی</option>
-                </select>
-
-                <select
-                  value={txSourceAccountId}
-                  onChange={(e) => setTxSourceAccountId(Number(e.target.value))}
-                  className="flex-1 px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-xs"
-                >
-                  {txSourceAccountType === 'BANK'
-                    ? bankAccounts.map((b) => (
-                        <option key={b.id} value={b.id}>
-                          {b.bankNameFa} (مانده: {(b.balanceIrr / 10).toLocaleString()} تومان)
-                        </option>
-                      ))
-                    : cashBoxes.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.titleFa} (مانده: {(c.balanceIrr / 10).toLocaleString()} تومان)
-                        </option>
-                      ))}
-                </select>
-
-                <QuickAddButton
-                  onClick={() => setQuickMasterType(txSourceAccountType === 'BANK' ? 'BANK_ACCOUNT' : 'CASH_BOX')}
-                  title="افزودن سریع حساب یا صندوق جدید"
-                />
-              </div>
+              ))}
             </div>
+          </div>
 
-            <div>
-              <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                توضیحات و بابت:
-              </label>
-              <input
-                type="text"
-                placeholder="مثلاً: بابت تسویه فاکتور فروش یا واریز پیش‌پرداخت"
-                value={txNotes}
-                onChange={(e) => setTxNotes(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-xs"
-              />
-            </div>
-
-            <div className="flex gap-2 pt-2">
-              <button
-                type="submit"
-                className="flex-1 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-lg"
-              >
-                ثبت نهایی تراکنش
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowNewTxModal(false)}
-                className="px-4 py-2 bg-slate-100 text-slate-600 hover:bg-slate-200 font-semibold text-xs rounded-lg"
-              >
-                انصراف
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
-
-      {/* MODAL 4: CREATE CHEQUE */}
-      {showNewChequeModal && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
-          <form
-            onSubmit={handleCreateCheque}
-            className="bg-white rounded-xl border border-slate-200 shadow-xl max-w-lg w-full p-5 space-y-4"
-          >
-            <h3 className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-              <CreditCard className="w-4 h-4 text-indigo-600" />
-              ثبت چک صیادی دریافتی / پرداختی جدید
-            </h3>
-
-            <div className="grid grid-cols-2 gap-2 p-1 bg-slate-100 rounded-lg">
-              <button
-                type="button"
-                onClick={() => setChequeType('INBOUND')}
-                className={`py-1.5 text-xs font-bold rounded-md transition-all ${
-                  chequeType === 'INBOUND' ? 'bg-blue-600 text-white shadow-xs' : 'text-slate-700'
-                }`}
-              >
-                چک دریافتی (از مشتری)
-              </button>
-              <button
-                type="button"
-                onClick={() => setChequeType('OUTBOUND')}
-                className={`py-1.5 text-xs font-bold rounded-md transition-all ${
-                  chequeType === 'OUTBOUND' ? 'bg-amber-600 text-white shadow-xs' : 'text-slate-700'
-                }`}
-              >
-                چک پرداختی (به تامین‌کننده)
-              </button>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                  شماره ۱۶ رقمی صیادی:
-                </label>
-                <input
-                  type="text"
-                  placeholder="CHQ-1405-..."
-                  value={chequeNo}
-                  onChange={(e) => setChequeNo(e.target.value)}
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-xs font-mono"
-                  required
-                />
+          {/* Account Selection logic */}
+          {txType === 'TRANSFER' ? (
+            /* TRANSFER: SOURCE TO TARGET */
+            <div className="p-3.5 bg-blue-50/60 dark:bg-blue-950/20 border border-blue-200/80 dark:border-blue-900/60 rounded-2xl space-y-4">
+              <div className="flex items-center gap-2 text-xs font-bold text-blue-900 dark:text-blue-300">
+                <ArrowRightLeft className="w-4 h-4 text-blue-600" />
+                مشخصات حساب مبدا و مقصد انتقال
               </div>
 
-              <div>
-                <label className="block text-[11px] font-bold text-slate-700 mb-1 flex items-center justify-between">
-                  <span>طرف حساب:</span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setQuickMasterPartyRole(chequeType === 'INBOUND' ? 'CUSTOMER' : 'SUPPLIER');
-                      setQuickMasterType('PARTY');
-                    }}
-                    className="text-[10px] text-emerald-600 hover:text-emerald-800 font-bold flex items-center gap-0.5 cursor-pointer"
-                  >
-                    <Plus className="w-3 h-3" />
-                    <span>شخص جدید</span>
-                  </button>
+              {/* Source Account */}
+              <div className="space-y-1.5">
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
+                  حساب یا صندوق مبدا (کسر وجه):
                 </label>
-                <div className="flex items-center gap-1.5 min-w-0 w-full max-w-full overflow-hidden">
-                  <select
-                    value={chequePartyId}
-                    onChange={(e) => setChequePartyId(Number(e.target.value))}
-                    className="flex-1 min-w-0 w-0 max-w-full truncate px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-xs font-semibold text-slate-800 focus:bg-white"
+                <div className="grid grid-cols-3 gap-2">
+                  <Select
+                    value={txSourceAccountType}
+                    onChange={(e) => setTxSourceAccountType(e.target.value as 'CASH' | 'BANK')}
                   >
-                    {parties.map((p) => {
-                      const rawName = p.fullName || (p as any).nameFa || 'بدون نام';
-                      const displayName = rawName.length > 35 ? rawName.slice(0, 35) + '…' : rawName;
-                      const code = p.partyCode || (p as any).code || 'کد ' + p.id;
-                      return (
-                        <option key={p.id} value={p.id}>
-                          {displayName} ({code}) {p.mobile ? `· ${p.mobile}` : ''}
-                        </option>
-                      );
-                    })}
-                  </select>
-                  <QuickAddButton
-                    onClick={() => {
-                      setQuickMasterPartyRole(chequeType === 'INBOUND' ? 'CUSTOMER' : 'SUPPLIER');
-                      setQuickMasterType('PARTY');
-                    }}
-                    title="افزودن سریع طرف حساب چک"
-                  />
+                    <option value="BANK">بانک</option>
+                    <option value="CASH">صندوق</option>
+                  </Select>
+
+                  <div className="col-span-2">
+                    <Select
+                      value={txSourceAccountId}
+                      onChange={(e) => setTxSourceAccountId(Number(e.target.value))}
+                    >
+                      {txSourceAccountType === 'BANK'
+                        ? bankAccounts.map((b) => (
+                            <option key={b.id} value={b.id}>
+                              {b.bankNameFa} (مانده: {(b.balanceIrr / 10).toLocaleString('fa-IR')} تومان)
+                            </option>
+                          ))
+                        : cashBoxes.map((c) => (
+                            <option key={c.id} value={c.id}>
+                              {c.titleFa} (مانده: {(c.balanceIrr / 10).toLocaleString('fa-IR')} تومان)
+                            </option>
+                          ))}
+                    </Select>
+                  </div>
+                </div>
+              </div>
+
+              {/* Visual Flow Arrow */}
+              <div className="flex items-center justify-center text-blue-600 py-0.5">
+                <ArrowDownLeft className="w-5 h-5 animate-bounce" />
+              </div>
+
+              {/* Target Account */}
+              <div className="space-y-1.5">
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
+                  حساب یا صندوق مقصد (واریز وجه):
+                </label>
+                <div className="grid grid-cols-3 gap-2">
+                  <Select
+                    value={txTargetAccountType}
+                    onChange={(e) => setTxTargetAccountType(e.target.value as 'CASH' | 'BANK')}
+                  >
+                    <option value="BANK">بانک</option>
+                    <option value="CASH">صندوق</option>
+                  </Select>
+
+                  <div className="col-span-2">
+                    <Select
+                      value={txTargetAccountId}
+                      onChange={(e) => setTxTargetAccountId(Number(e.target.value))}
+                    >
+                      {txTargetAccountType === 'BANK'
+                        ? bankAccounts.map((b) => (
+                            <option key={b.id} value={b.id}>
+                              {b.bankNameFa} (مانده: {(b.balanceIrr / 10).toLocaleString('fa-IR')} تومان)
+                            </option>
+                          ))
+                        : cashBoxes.map((c) => (
+                            <option key={c.id} value={c.id}>
+                              {c.titleFa} (مانده: {(c.balanceIrr / 10).toLocaleString('fa-IR')} تومان)
+                            </option>
+                          ))}
+                    </Select>
+                  </div>
                 </div>
               </div>
             </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                  بانک عامل:
+          ) : (
+            /* RECEIPT / PAYMENT: SINGLE ACCOUNT SELECTION */
+            <div>
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="text-xs font-extrabold text-slate-800 dark:text-slate-200">
+                  {txType === 'RECEIPT' ? 'واریز به حساب / صندوق مقصد:' : 'برداشت از حساب / صندوق مبدا:'}
                 </label>
-                <input
-                  type="text"
-                  value={chequeBankName}
-                  onChange={(e) => setChequeBankName(e.target.value)}
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-xs"
-                  required
-                />
+                <button
+                  type="button"
+                  onClick={() =>
+                    setQuickMasterType(txSourceAccountType === 'BANK' ? 'BANK_ACCOUNT' : 'CASH_BOX')
+                  }
+                  className="text-xs text-blue-600 dark:text-blue-400 hover:underline font-bold flex items-center gap-1 cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>{txSourceAccountType === 'BANK' ? '+ بانک جدید' : '+ صندوق جدید'}</span>
+                </button>
               </div>
 
-              <div>
-                <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                  مبلغ چک (تومان):
-                </label>
-                <PriceInput
-                  value={chequeAmountTomans}
-                  onChange={(val) => setChequeAmountTomans(val)}
-                  className="w-full font-extrabold text-indigo-900"
-                  unit="تومان"
-                  required
-                />
-              </div>
-            </div>
+              <div className="grid grid-cols-3 gap-2">
+                <Select
+                  value={txSourceAccountType}
+                  onChange={(e) => setTxSourceAccountType(e.target.value as 'CASH' | 'BANK')}
+                >
+                  <option value="BANK">حساب بانکی</option>
+                  <option value="CASH">صندوق نقدی</option>
+                </Select>
 
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                  تاریخ صدور:
-                </label>
-                <input
-                  type="text"
-                  value={chequeIssueDate}
-                  onChange={(e) => setChequeIssueDate(e.target.value)}
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-xs font-mono"
-                  required
-                />
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                  تاریخ سررسید:
-                </label>
-                <input
-                  type="text"
-                  value={chequeDueDate}
-                  onChange={(e) => setChequeDueDate(e.target.value)}
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-xs font-mono font-bold"
-                  required
-                />
+                <div className="col-span-2">
+                  <Select
+                    value={txSourceAccountId}
+                    onChange={(e) => setTxSourceAccountId(Number(e.target.value))}
+                  >
+                    {txSourceAccountType === 'BANK'
+                      ? bankAccounts.map((b) => (
+                          <option key={b.id} value={b.id}>
+                            {b.bankNameFa} (مانده: {(b.balanceIrr / 10).toLocaleString('fa-IR')} تومان)
+                          </option>
+                        ))
+                      : cashBoxes.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.titleFa} (مانده: {(c.balanceIrr / 10).toLocaleString('fa-IR')} تومان)
+                          </option>
+                        ))}
+                  </Select>
+                </div>
               </div>
             </div>
+          )}
+
+          {/* Payment Method & Notes */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <Select
+              label="روش پرداخت / تسویه:"
+              value={txPaymentMethod}
+              onChange={(e) =>
+                setTxPaymentMethod(e.target.value as 'CASH' | 'BANK_TRANSFER' | 'POS' | 'CHEQUE')
+              }
+            >
+              <option value="POS">کارتخوان بانکی (POS)</option>
+              <option value="CASH">نقدی</option>
+              <option value="BANK_TRANSFER">حواله پایا / ساتنا / کارت به کارت</option>
+              <option value="CHEQUE">چک صیادی</option>
+            </Select>
+
+            <Input
+              label="توضیحات و بابت رویداد:"
+              placeholder="مثلاً: تسویه فاکتور فروش یا واریز پیش‌پرداخت"
+              value={txNotes}
+              onChange={(e) => setTxNotes(e.target.value)}
+            />
+          </div>
+
+          <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-100 dark:border-slate-800">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setShowNewTxModal(false)}
+            >
+              انصراف
+            </Button>
+            <Button
+              type="submit"
+              variant={txType === 'RECEIPT' ? 'success' : txType === 'PAYMENT' ? 'danger' : 'primary'}
+              size="sm"
+              isLoading={isSubmittingTx}
+            >
+              {txType === 'RECEIPT'
+                ? 'ثبت دریافت وجه'
+                : txType === 'PAYMENT'
+                ? 'ثبت پرداخت وجه'
+                : 'ثبت نهایی انتقال وجه'}
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* --------------------------------------------------------------------- */}
+      {/* MODAL 4: CREATE CHEQUE                                                */}
+      {/* --------------------------------------------------------------------- */}
+      <Modal
+        isOpen={showNewChequeModal}
+        onClose={() => setShowNewChequeModal(false)}
+        size="lg"
+        title={
+          <span className="flex items-center gap-2">
+            <CreditCard className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
+            ثبت چک صیادی دریافتی / پرداختی جدید
+          </span>
+        }
+        subtitle="ثبت اسناد تجاری با شماره صیادی ۱۶ رقمی و سررسید مشخص"
+      >
+        <form onSubmit={handleCreateCheque} className="space-y-4">
+          {/* Cheque Type Toggle */}
+          <div className="grid grid-cols-2 gap-2 p-1.5 bg-slate-100 dark:bg-slate-800 rounded-2xl">
+            <Button
+              type="button"
+              variant={chequeType === 'INBOUND' ? 'primary' : 'ghost'}
+              size="sm"
+              onClick={() => setChequeType('INBOUND')}
+            >
+              چک دریافتی (از مشتری)
+            </Button>
+            <Button
+              type="button"
+              variant={chequeType === 'OUTBOUND' ? 'warning' : 'ghost'}
+              size="sm"
+              onClick={() => setChequeType('OUTBOUND')}
+            >
+              چک پرداختی (به تأمین‌کننده)
+            </Button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <Input
+              label="شماره ۱۶ رقمی صیادی:"
+              placeholder="مثال: 1234567890123456"
+              value={chequeNo}
+              onChange={(e) => setChequeNo(e.target.value)}
+              className="font-mono text-center tracking-widest"
+              required
+            />
 
             <div>
-              <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                توضیحات و بابت:
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="text-xs font-extrabold text-slate-800 dark:text-slate-200">
+                  طرف حساب:
+                </label>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQuickMasterPartyRole(chequeType === 'INBOUND' ? 'CUSTOMER' : 'SUPPLIER');
+                    setQuickMasterType('PARTY');
+                  }}
+                  className="text-xs text-emerald-600 dark:text-emerald-400 font-bold"
+                >
+                  + شخص جدید
+                </button>
+              </div>
+              <Select
+                value={chequePartyId}
+                onChange={(e) => setChequePartyId(Number(e.target.value))}
+              >
+                {parties.map((p) => {
+                  const rawName = p.fullName || (p as { nameFa?: string }).nameFa || 'بدون نام';
+                  const code = p.partyCode || (p as { code?: string }).code || 'کد ' + p.id;
+                  return (
+                    <option key={p.id} value={p.id}>
+                      {rawName} ({code})
+                    </option>
+                  );
+                })}
+              </Select>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <Input
+              label="نام بانک صادرکننده:"
+              value={chequeBankName}
+              onChange={(e) => setChequeBankName(e.target.value)}
+              required
+            />
+
+            <div>
+              <label className="block text-xs font-extrabold text-slate-800 dark:text-slate-200 mb-1.5">
+                مبلغ چک (تومان):
               </label>
-              <input
-                type="text"
-                value={chequeNotes}
-                onChange={(e) => setChequeNotes(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-xs"
+              <PriceInput
+                value={chequeAmountTomans}
+                onChange={(val) => setChequeAmountTomans(val)}
+                className="w-full font-black text-indigo-900 dark:text-indigo-300"
+                unit="تومان"
+                required
               />
             </div>
+          </div>
 
-            <div className="flex gap-2 pt-2">
-              <button
-                type="submit"
-                className="flex-1 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs rounded-lg"
-              >
-                ثبت چک در دفتر
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowNewChequeModal(false)}
-                className="px-4 py-2 bg-slate-100 text-slate-600 hover:bg-slate-200 font-semibold text-xs rounded-lg"
-              >
-                انصراف
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <Input
+              label="تاریخ صدور (شمسی):"
+              value={chequeIssueDate}
+              onChange={(e) => setChequeIssueDate(e.target.value)}
+              className="font-mono text-center"
+              required
+            />
 
-      {/* MODAL 5: CREATE OPERATIONAL EXPENSE */}
-      {showNewExpenseModal && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
-          <form
-            onSubmit={handleCreateExpense}
-            className="bg-white rounded-xl border border-slate-200 shadow-xl max-w-md w-full p-5 space-y-4"
+            <Input
+              label="تاریخ سررسید (شمسی):"
+              value={chequeDueDate}
+              onChange={(e) => setChequeDueDate(e.target.value)}
+              className="font-mono text-center font-bold"
+              required
+            />
+          </div>
+
+          <Input
+            label="توضیحات و بابت چک:"
+            placeholder="مثلاً: بابت تسویه فاکتور خرید یا تضمین قرارداد"
+            value={chequeNotes}
+            onChange={(e) => setChequeNotes(e.target.value)}
+          />
+
+          <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-100 dark:border-slate-800">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setShowNewChequeModal(false)}
+            >
+              انصراف
+            </Button>
+            <Button
+              type="submit"
+              variant="primary"
+              size="sm"
+              isLoading={isSubmittingCheque}
+            >
+              ثبت نهایی چک در دفتر
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* --------------------------------------------------------------------- */}
+      {/* MODAL 5: CREATE OPERATIONAL EXPENSE                                   */}
+      {/* --------------------------------------------------------------------- */}
+      <Modal
+        isOpen={showNewExpenseModal}
+        onClose={() => setShowNewExpenseModal(false)}
+        title={
+          <span className="flex items-center gap-2">
+            <Tag className="w-5 h-5 text-amber-600 dark:text-amber-400" />
+            ثبت هزینه عملیاتی / جاری جدید
+          </span>
+        }
+        subtitle="ثبت هزینه‌های دوره‌ای و کسر آنی از موجودی صندوق یا حساب"
+      >
+        <form onSubmit={handleCreateExpense} className="space-y-4">
+          <Select
+            label="سرفصل هزینه:"
+            value={expenseCategory}
+            onChange={(e) => setExpenseCategory(e.target.value)}
           >
-            <h3 className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-              <Tag className="w-4 h-4 text-amber-600" />
-              ثبت هزینه عملیاتی / جاری جدید
-            </h3>
+            <option value="اجاره">اجاره دفتر و فروشگاه</option>
+            <option value="قبوض">قبوض آب، برق، گاز و اینترنت</option>
+            <option value="حقوق و دستمزد">حقوق، مزایا و دستمزد پرسنل</option>
+            <option value="بازاریابی">بازاریابی و تبلیغات</option>
+            <option value="ملزومات">ملزومات اداری و مصرفی</option>
+            <option value="سایر">سایر هزینه‌های متفرقه</option>
+          </Select>
 
-            <div>
-              <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                سرفصل هزینه:
-              </label>
-              <select
-                value={expenseCategory}
-                onChange={(e) => setExpenseCategory(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-xs font-bold text-amber-900"
-              >
-                <option value="اجاره">اجاره دفتر و فروشگاه</option>
-                <option value="قبوض">قبوض آب، برق، گاز و اینترنت</option>
-                <option value="حقوق و دستمزد">حقوق، مزایا و دستمزد پرسنل</option>
-                <option value="بازاریابی">بازاریابی و تبلیغات</option>
-                <option value="ملزومات">ملزومات اداری و مصرفی</option>
-                <option value="سایر">سایر هزینه‌های متفرقه</option>
-              </select>
-            </div>
+          <Input
+            label="عنوان و شرح کامل هزینه:"
+            placeholder="مثلاً: اجاره فروردین‌ماه دفتر مرکزی"
+            value={expenseTitle}
+            onChange={(e) => setExpenseTitle(e.target.value)}
+            required
+          />
 
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                عنوان و شرح هزینه:
+              <label className="block text-xs font-extrabold text-slate-800 dark:text-slate-200 mb-1.5">
+                مبلغ هزینه (تومان):
               </label>
-              <input
-                type="text"
-                placeholder="مثلاً: اجاره فروردین‌ماه دفتر مرکزی"
-                value={expenseTitle}
-                onChange={(e) => setExpenseTitle(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-xs"
+              <PriceInput
+                value={expenseAmountTomans}
+                onChange={(val) => setExpenseAmountTomans(val)}
+                className="w-full font-black text-amber-900 dark:text-amber-400"
+                unit="تومان"
                 required
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                  مبلغ (تومان):
-                </label>
-                <PriceInput
-                  value={expenseAmountTomans}
-                  onChange={(val) => setExpenseAmountTomans(val)}
-                  className="w-full font-extrabold text-amber-900"
-                  unit="تومان"
-                  required
-                />
-              </div>
+            <Select
+              label="روش پرداخت / منبع کسر:"
+              value={expensePaymentMethod}
+              onChange={(e) =>
+                setExpensePaymentMethod(e.target.value as 'CASH' | 'BANK_TRANSFER' | 'POS')
+              }
+            >
+              <option value="CASH">نقدی از صندوق</option>
+              <option value="BANK_TRANSFER">حواله پایا / کارت به کارت</option>
+              <option value="POS">کارتخوان متصل به بانک</option>
+            </Select>
+          </div>
 
-              <div>
-                <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                  روش پرداخت:
-                </label>
-                <select
-                  value={expensePaymentMethod}
-                  onChange={(e) => setExpensePaymentMethod(e.target.value as 'CASH' | 'BANK_TRANSFER' | 'POS')}
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-xs font-medium"
-                >
-                  <option value="CASH">نقدی از صندوق</option>
-                  <option value="BANK_TRANSFER">حواله پایا / کارت به کارت</option>
-                  <option value="POS">کارتخوان</option>
-                </select>
-              </div>
+          <Input
+            label="توضیحات تکمیلی:"
+            placeholder="یادداشت‌های اضافی بابت این سند هزینه"
+            value={expenseNotes}
+            onChange={(e) => setExpenseNotes(e.target.value)}
+          />
+
+          <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-100 dark:border-slate-800">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setShowNewExpenseModal(false)}
+            >
+              انصراف
+            </Button>
+            <Button
+              type="submit"
+              variant="warning"
+              size="sm"
+              isLoading={isSubmittingExpense}
+            >
+              ثبت هزینه و کسر از خزانه
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* --------------------------------------------------------------------- */}
+      {/* MODAL 6: EDIT TRANSACTION MODAL                                       */}
+      {/* --------------------------------------------------------------------- */}
+      <Modal
+        isOpen={editingTransaction !== null}
+        onClose={() => setEditingTransaction(null)}
+        title={
+          <span className="flex items-center gap-2">
+            <Pencil className="w-5 h-5 text-blue-600 dark:text-blue-400" />
+            ویرایش تراکنش مالی {editingTransaction?.txNumber}
+          </span>
+        }
+        subtitle="اصلاح مبالغ، طرف حساب و توضیحات رویداد مالی ثبت‌شده"
+      >
+        <form onSubmit={handleUpdateTransaction} className="space-y-4">
+          {editingTransaction && (
+            <div className="p-3 bg-slate-100 dark:bg-slate-800 rounded-xl flex items-center justify-between text-xs">
+              <span className="text-slate-600 dark:text-slate-400 font-semibold">نوع رویداد مالی:</span>
+              <Badge
+                variant={
+                  editingTransaction.txType === 'RECEIPT'
+                    ? 'success'
+                    : editingTransaction.txType === 'PAYMENT' || editingTransaction.txType === 'EXPENSE'
+                    ? 'danger'
+                    : 'info'
+                }
+                size="sm"
+              >
+                {editingTransaction.txType === 'RECEIPT'
+                  ? 'دریافت وجه (افزایش خزانه)'
+                  : editingTransaction.txType === 'PAYMENT'
+                  ? 'پرداخت وجه (کاهش خزانه)'
+                  : editingTransaction.txType === 'EXPENSE'
+                  ? 'هزینه عملیاتی'
+                  : 'انتقال بین‌حسابی'}
+              </Badge>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-extrabold text-slate-800 dark:text-slate-200 mb-1.5">
+                مبلغ اصلاح‌شده (تومان): <span className="text-rose-500">*</span>
+              </label>
+              <PriceInput
+                value={editAmountToman}
+                onChange={(val) => setEditAmountToman(val)}
+                className="w-full font-bold"
+                unit="تومان"
+                required
+                min={1}
+              />
             </div>
 
-            <div className="flex gap-2 pt-2">
-              <button
-                type="submit"
-                className="flex-1 py-2 bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs rounded-lg"
-              >
-                ثبت هزینه و کسر از خزانه
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowNewExpenseModal(false)}
-                className="px-4 py-2 bg-slate-100 text-slate-600 hover:bg-slate-200 font-semibold text-xs rounded-lg"
-              >
-                انصراف
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
+            <Input
+              label="تاریخ ثبت (شمسی):"
+              value={editDateJalali}
+              onChange={(e) => setEditDateJalali(e.target.value)}
+              className="font-mono text-center"
+              required
+            />
+          </div>
 
-      {/* QUICK MASTER CREATION MODAL */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <Select
+              label="طرف حساب مرتبط:"
+              value={editPartyId || ''}
+              onChange={(e) => setEditPartyId(e.target.value ? Number(e.target.value) : undefined)}
+            >
+              <option value="">بدون طرف حساب (عمومی / متفرقه)</option>
+              {parties.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.fullName || (p as { nameFa?: string }).nameFa} ({p.partyCode || (p as { code?: string }).code || 'کد ' + p.id})
+                </option>
+              ))}
+            </Select>
+
+            <Select
+              label="روش پرداخت / تسویه:"
+              value={editPaymentMethod}
+              onChange={(e) =>
+                setEditPaymentMethod(e.target.value as 'CASH' | 'BANK_TRANSFER' | 'POS' | 'CHEQUE')
+              }
+            >
+              <option value="POS">کارتخوان متصل به بانک</option>
+              <option value="CASH">نقدی (صندوق)</option>
+              <option value="BANK_TRANSFER">حواله پایا / کارت به کارت / ساتنا</option>
+              <option value="CHEQUE">چک صیادی</option>
+            </Select>
+          </div>
+
+          <div>
+            <label className="block text-xs font-extrabold text-slate-800 dark:text-slate-200 mb-1.5">
+              توضیحات و بابت:
+            </label>
+            <textarea
+              rows={3}
+              value={editNotesFa}
+              onChange={(e) => setEditNotesFa(e.target.value)}
+              placeholder="شرح کامل علت اصلاح یا جزئیات تراکنش..."
+              className="w-full px-3.5 py-2.5 bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-700/80 rounded-xl text-xs focus-ring"
+            />
+          </div>
+
+          <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-100 dark:border-slate-800">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setEditingTransaction(null)}
+            >
+              انصراف
+            </Button>
+            <Button
+              type="submit"
+              variant="primary"
+              size="sm"
+              isLoading={isUpdatingTx}
+            >
+              ذخیره و ثبت اصلاحات
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* --------------------------------------------------------------------- */}
+      {/* QUICK MASTER CREATION MODAL                                           */}
+      {/* --------------------------------------------------------------------- */}
       <QuickMasterModal
         isOpen={quickMasterType !== null}
         onClose={() => setQuickMasterType(null)}
@@ -1933,143 +2858,9 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
         onRefresh={onRefresh}
       />
 
-      {/* EDIT TRANSACTION MODAL */}
-      {editingTransaction && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <form
-            onSubmit={handleUpdateTransaction}
-            className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-lg w-full p-6 space-y-4 relative animate-in fade-in zoom-in-95 duration-150"
-          >
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <h3 className="text-sm font-bold text-slate-800 flex items-center gap-2">
-                <Pencil className="w-4 h-4 text-blue-600" />
-                ویرایش و اصلاح تراکنش مالی شماره {editingTransaction.txNumber}
-              </h3>
-              <button
-                type="button"
-                onClick={() => setEditingTransaction(null)}
-                className="text-slate-400 hover:text-slate-600 p-1 rounded-lg hover:bg-slate-100"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="bg-slate-50 p-3 rounded-xl border border-slate-200/80 flex items-center justify-between text-xs">
-              <span className="text-slate-600 font-medium">نوع رویداد مالی:</span>
-              <span
-                className={`font-bold px-2.5 py-1 rounded-md text-[11px] ${
-                  editingTransaction.txType === 'RECEIPT'
-                    ? 'bg-emerald-100 text-emerald-800'
-                    : editingTransaction.txType === 'PAYMENT' || editingTransaction.txType === 'EXPENSE'
-                    ? 'bg-rose-100 text-rose-800'
-                    : 'bg-blue-100 text-blue-800'
-                }`}
-              >
-                {editingTransaction.txType === 'RECEIPT'
-                  ? 'دریافت وجه (افزایش خزانه)'
-                  : editingTransaction.txType === 'PAYMENT'
-                  ? 'پرداخت وجه (کاهش خزانه)'
-                  : editingTransaction.txType === 'EXPENSE'
-                  ? 'هزینه عملیاتی'
-                  : 'انتقال بین‌حسابی'}
-              </span>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">
-                  مبلغ اصلاح‌شده (تومان) <span className="text-rose-500">*</span>
-                </label>
-                <PriceInput
-                  value={editAmountToman}
-                  onChange={(val) => setEditAmountToman(val)}
-                  placeholder="مثال: ۵۰۰۰۰۰"
-                  className="w-full font-bold text-slate-900"
-                  unit="تومان"
-                  required
-                  min={1}
-                />
-              </div>
-
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">
-                  تاریخ ثبت (شمسی) <span className="text-rose-500">*</span>
-                </label>
-                <input
-                  type="text"
-                  value={editDateJalali}
-                  onChange={(e) => setEditDateJalali(e.target.value)}
-                  placeholder="1405/01/25"
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg font-mono text-center"
-                  required
-                />
-              </div>
-
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">طرف حساب مرتبط:</label>
-                <select
-                  value={editPartyId || ''}
-                  onChange={(e) => setEditPartyId(e.target.value ? Number(e.target.value) : undefined)}
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg font-medium text-slate-800"
-                >
-                  <option value="">بدون طرف حساب (عمومی / متفرقه)</option>
-                  {parties.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.fullName || (p as any).nameFa} ({p.partyCode || (p as any).code || 'کد ' + p.id})
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">روش پرداخت / تسویه:</label>
-                <select
-                  value={editPaymentMethod}
-                  onChange={(e) =>
-                    setEditPaymentMethod(e.target.value as 'CASH' | 'BANK_TRANSFER' | 'POS' | 'CHEQUE')
-                  }
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg font-medium text-slate-800"
-                >
-                  <option value="POS">کارتخوان متصل به بانک</option>
-                  <option value="CASH">نقدی (صندوق)</option>
-                  <option value="BANK_TRANSFER">حواله پایا / کارت به کارت / ساتنا</option>
-                  <option value="CHEQUE">چک صیادی</option>
-                </select>
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">توضیحات و بابت:</label>
-              <textarea
-                rows={3}
-                value={editNotesFa}
-                onChange={(e) => setEditNotesFa(e.target.value)}
-                placeholder="شرح کامل علت اصلاح یا جزئیات تراکنش..."
-                className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-xs"
-              />
-            </div>
-
-            <div className="flex gap-2 pt-2">
-              <button
-                type="submit"
-                disabled={isUpdatingTx}
-                className="flex-1 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl shadow-xs transition-all disabled:opacity-50"
-              >
-                {isUpdatingTx ? 'در حال ذخیره اصلاحات...' : 'ذخیره و ثبت اصلاحات تراکنش'}
-              </button>
-              <button
-                type="button"
-                onClick={() => setEditingTransaction(null)}
-                className="px-4 py-2.5 bg-slate-100 text-slate-600 hover:bg-slate-200 font-bold text-xs rounded-xl transition-all"
-              >
-                انصراف
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
-
-      {/* CONFIRM DELETE MODAL */}
+      {/* --------------------------------------------------------------------- */}
+      {/* CONFIRM DELETE MODAL                                                  */}
+      {/* --------------------------------------------------------------------- */}
       <ConfirmDeleteModal
         isOpen={deleteTarget !== null}
         title={deleteTarget?.title || 'تایید حذف'}

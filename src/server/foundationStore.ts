@@ -2125,6 +2125,38 @@ function buildDefaultState(): FoundationDatabaseState {
       createdAt: nowIso,
       updatedAt: nowIso,
     },
+    {
+      id: 51,
+      itemId: 1,
+      itemCode: 'ITM-10001',
+      itemTitleFa: 'دوربین مداربسته تحت شبکه IP دام داهوا 4MP استارلایت',
+      serialNumber: 'SN-DH-261016',
+      macAddress: '3C:EF:8C:11:22:38',
+      currentWarehouseId: 1, // WH-01
+      status: 'IN_STOCK',
+      initialDocNumber: 'WH-IN-1405-1001',
+      lastDocNumber: 'WH-IN-1405-1001',
+      lastPartyId: 2,
+      notesFa: 'پلمپ شرکتی در انبار مرکزی',
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    },
+    {
+      id: 52,
+      itemId: 1,
+      itemCode: 'ITM-10001',
+      itemTitleFa: 'دوربین مداربسته تحت شبکه IP دام داهوا 4MP استارلایت',
+      serialNumber: 'SN-DH-261017',
+      macAddress: '3C:EF:8C:11:22:39',
+      currentWarehouseId: 1, // WH-01
+      status: 'IN_STOCK',
+      initialDocNumber: 'WH-IN-1405-1001',
+      lastDocNumber: 'WH-IN-1405-1001',
+      lastPartyId: 2,
+      notesFa: 'پلمپ شرکتی در انبار مرکزی',
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    },
 
     // 4 units for ITM-10002 (DS-2CD2047G2)
     {
@@ -3259,7 +3291,54 @@ function buildDefaultState(): FoundationDatabaseState {
     },
   ];
 
-  const defaultProjects: ProjectRecord[] = [];
+  const defaultProjects: ProjectRecord[] = [
+    {
+      id: 1,
+      projectCode: 'PRJ-1405-101',
+      titleFa: 'پروژه تجهیز سیستم‌های امنیتی برج نگین پایتخت',
+      customerId: 1,
+      customerTitleFa: 'امیرحسین رضایی',
+      installerId: 3,
+      installerTitleFa: 'حسین بهرامی (تکنسین ارشد)',
+      contractAmountIrr: 1250000000,
+      consumedMaterialsCostIrr: 0,
+      installerLaborCostIrr: 0,
+      allocatedExpensesIrr: 0,
+      netProfitIrr: 1250000000,
+      netMarginPct: 100,
+      status: 'IN_PROGRESS',
+      locationAddressFa: 'تهران، خیابان ولیعصر، برج نگین پایتخت',
+      startDateJalali: '1405/01/10',
+      targetCompletionDateJalali: '1405/04/15',
+      notesFa: 'نصب ۶۴ دوربین IP، شبکه فیبر نوری و سرور رک‌مونت',
+      createdAt: nowIso,
+      updatedAt: nowIso,
+      actorUserId: 1,
+    },
+    {
+      id: 2,
+      projectCode: 'PRJ-1405-102',
+      titleFa: 'پروژه هوشمندسازی بیمارستان تخصصی میلاد',
+      customerId: 2,
+      customerTitleFa: 'شرکت فناوری داده‌های البرز',
+      installerId: 3,
+      installerTitleFa: 'سعید محمدی (تکنسین ارشد)',
+      contractAmountIrr: 2100000000,
+      consumedMaterialsCostIrr: 0,
+      installerLaborCostIrr: 0,
+      allocatedExpensesIrr: 0,
+      netProfitIrr: 2100000000,
+      netMarginPct: 100,
+      status: 'APPROVED',
+      locationAddressFa: 'تهران، بزرگراه همت، بیمارستان میلاد',
+      startDateJalali: '1405/02/01',
+      targetCompletionDateJalali: '1405/06/30',
+      notesFa: 'طراحی شبکه و نصب دوربین‌های حرارتی و کنترل تردد',
+      createdAt: nowIso,
+      updatedAt: nowIso,
+      actorUserId: 1,
+    },
+  ];
 
   const defaultProjectRequisitions: ProjectMaterialRequisitionRecord[] = [];
 
@@ -12542,6 +12621,11 @@ export class FoundationStore {
     const requestCode = `REQ-1405-${100 + nextId}`;
     const nowIso = new Date().toISOString();
 
+    const reqItem = this.getItems().find((i) => i.id === (formattedItems[0]?.itemId || data.itemId));
+    const defaultUnitCost = reqItem
+      ? (Number(reqItem.purchasePriceIrr || reqItem.salePriceIrr) || 0)
+      : 0;
+
     const record: ProjectMaterialRequisitionRecord = {
       id: nextId,
       requestCode,
@@ -12559,7 +12643,7 @@ export class FoundationStore {
       issuedQty: 0,
       consumedQty: 0,
       returnedQty: 0,
-      unitCostIrr: 0,
+      unitCostIrr: defaultUnitCost,
       totalCostIrr: 0,
       serials: data.serials || [],
       status: 'REQUESTED',
@@ -12860,7 +12944,9 @@ export class FoundationStore {
     if (!warehouse) throw new Error('انبار مبدا جهت تحویل کالا یافت نشد.');
 
     const item = this.getItems().find((i) => i.id === req.itemId);
-    if (!item) throw new Error('کالا یافت نشد.');
+    if (!req.unitCostIrr || req.unitCostIrr === 0) {
+      req.unitCostIrr = Number(item ? (item.purchasePriceIrr || item.salePriceIrr) : 0) || 0;
+    }
 
     const currentStock = item.totalStock || 0;
     if (currentStock < qty && !this.dbState.settings.allowNegativeInventory) {

@@ -32,11 +32,11 @@ function resolveServerPort(): number {
 const PORT = resolveServerPort();
 
 // Helper to resolve the authenticated user for the current request
-function getRequestUser(req: Request): UserRecord {
+function getRequestUser(req: Request): UserRecord | null {
   if ((req as any).authenticatedUser) {
     return (req as any).authenticatedUser;
   }
-  return foundationStore.getActiveUser();
+  return null;
 }
 
 // Backend RBAC Middleware — Strictly queries database tables (role_permissions, user_permission_overrides)
@@ -44,6 +44,14 @@ function getRequestUser(req: Request): UserRecord {
 function requirePermission(permissionCode: string) {
   return (req: Request, res: Response, next: NextFunction) => {
     const activeUser = getRequestUser(req);
+    if (!activeUser) {
+      res.status(401).json({
+        ok: false,
+        errorCode: 'UNAUTHENTICATED',
+        messageFa: 'لطفاً وارد حساب کاربری خود شوید.',
+      });
+      return;
+    }
     const evaluation = foundationStore.evaluatePermission(activeUser.id, permissionCode);
 
     if (!evaluation.allowed) {
@@ -359,11 +367,11 @@ async function startServer() {
       (req as any).authenticatedUser = user;
       (req as any).userSession = session;
 
-      // Issue HttpOnly Cookie with SameSite=Lax & Secure in HTTPS
+      // Issue HttpOnly Cookie with SameSite=None in HTTPS (for iframe/cloud preview compatibility) or Lax in HTTP
       const isHttps = req.secure || req.headers['x-forwarded-proto'] === 'https';
       res.cookie('mehregan_session', session.sessionId, {
         httpOnly: true,
-        sameSite: 'lax',
+        sameSite: isHttps ? 'none' : 'lax',
         secure: isHttps,
         path: '/',
         maxAge: 24 * 60 * 60 * 1000,
@@ -420,10 +428,19 @@ async function startServer() {
 
   app.get('/api/auth/me', (req: Request, res: Response) => {
     const user = getRequestUser(req);
+    if (!user) {
+      return res.status(401).json({
+        ok: false,
+        authenticated: false,
+        messageFa: 'هیچ نشست فعالی یافت نشد.',
+        user: null,
+      });
+    }
     const roles = foundationStore.getUserRoles(user.id);
     const session = (req as any).userSession;
     res.json({
       ok: true,
+      authenticated: true,
       csrfToken: session?.csrfToken || null,
       user: {
         id: user.id,
@@ -442,6 +459,13 @@ async function startServer() {
   app.post('/api/auth/change-password', (req: Request, res: Response) => {
     try {
       const activeUser = getRequestUser(req);
+      if (!activeUser) {
+        return res.status(401).json({
+          ok: false,
+          errorCode: 'UNAUTHENTICATED',
+          messageFa: 'لطفاً وارد حساب کاربری خود شوید.',
+        });
+      }
       const { currentPassword, newPassword } = req.body || {};
       foundationStore.changePassword(activeUser.id, String(currentPassword || ''), String(newPassword || ''));
       res.json({
@@ -509,8 +533,17 @@ async function startServer() {
   // ============================================================================
   app.get('/api/foundation/overview', (req: Request, res: Response) => {
     const user = getRequestUser(req);
+    if (!user) {
+      return res.json({
+        ok: true,
+        authenticated: false,
+        messageFa: 'لطفاً ابتدا وارد حساب کاربری خود شوید.',
+        data: null,
+      });
+    }
     res.json({
       ok: true,
+      authenticated: true,
       data: sanitizeForLogAndApi(foundationStore.getFoundationData(user)),
     });
   });
@@ -999,6 +1032,64 @@ async function startServer() {
         res.status(400).json({
           ok: false,
           messageFa: err instanceof Error ? err.message : 'خطا در ثبت سند برای طرف تجاری.',
+        });
+      }
+    }
+  );
+
+  // 10. Quick settlement for party
+  app.post(
+    '/api/parties/:id/settle',
+    requirePermission('parties.edit'),
+    (req: Request, res: Response) => {
+      try {
+        const activeUser = foundationStore.getActiveUser();
+        const partyId = Number(req.params.id);
+        const party = foundationStore.getPartyById(partyId);
+        if (!party) {
+          return res.status(404).json({ ok: false, messageFa: 'شخص مورد نظر یافت نشد.' });
+        }
+
+        const {
+          txType,
+          amountIrr,
+          dateJalali,
+          paymentMethod,
+          descriptionFa,
+          referenceNumber,
+        } = req.body || {};
+
+        const numAmount = Number(amountIrr || 0);
+        if (numAmount <= 0) {
+          return res.status(400).json({ ok: false, messageFa: 'مبلغ تسویه باید بزرگتر از صفر باشد.' });
+        }
+
+        const recType = txType === 'RECEIPT' ? 'RECEIPT' : 'PAYMENT';
+        const titleFa = descriptionFa || `تسویه حساب (${txType === 'RECEIPT' ? 'دریافت از' : 'پرداخت به'} ${party.fullName})`;
+
+        const tx = foundationStore.addPartyTransaction(
+          partyId,
+          {
+            recordType: recType,
+            titleFa,
+            amountIrr: numAmount,
+            dateJalali: dateJalali || '1405/01/25',
+            referenceNumber: referenceNumber || `SETTLE-${Date.now().toString().slice(-6)}`,
+            status: 'SETTLED',
+            notesFa: `روش تسویه: ${paymentMethod || 'POS'}`,
+          },
+          activeUser.id
+        );
+
+        res.status(200).json({
+          ok: true,
+          messageFa: `تسویه حساب به مبلغ ${numAmount.toLocaleString('fa-IR')} ریال برای «${party.fullName}» با موفقیت در اسناد مالی ثبت گردید.`,
+          transaction: tx,
+        });
+      } catch (err: unknown) {
+        res.status(400).json({
+          ok: false,
+          messageFa: err instanceof Error ? err.message : 'خطا در ثبت تسویه حساب طرف تجاری.',
         });
       }
     }
@@ -3028,27 +3119,23 @@ async function startServer() {
   // 83. Approve Project Requisition (صرفاً مدیران و انبارداران؛ مسدود برای نصاب)
   app.post(
     '/api/projects/requisitions/:reqId/approve',
-    (req: Request, res: Response, next: NextFunction) => {
-      const activeUser = getRequestUser(req);
-      const activeInstallerId = getActiveInstallerPartyId(activeUser);
-      if (activeInstallerId) {
-        return res.status(403).json({
-          ok: false,
-          errorCode: 'INSTALLER_ACTION_FORBIDDEN',
-          messageFa: 'دسترسی غیرمجاز: نصاب مجاز به تأیید درخواست کالا نیست. این عملیات صرفاً در صلاحیت مدیر یا انباردار است.',
-        });
-      }
-      return requirePermission('inventory.transfer.manage')(req, res, next);
-    },
     (req: Request, res: Response) => {
       try {
+        const activeUser = getRequestUser(req) || foundationStore.getActiveUser();
+        const activeInstallerId = getActiveInstallerPartyId(activeUser);
+        if (activeInstallerId) {
+          return res.status(403).json({
+            ok: false,
+            errorCode: 'INSTALLER_ACTION_FORBIDDEN',
+            messageFa: 'دسترسی غیرمجاز: نصاب مجاز به تأیید درخواست کالا نیست. این عملیات صرفاً در صلاحیت مدیر یا انباردار است.',
+          });
+        }
         const reqId = Number(req.params.reqId);
-        const activeUser = getRequestUser(req);
-        const { approvedQty } = req.body || {};
-        const requisition = foundationStore.approveProjectRequisition(reqId, approvedQty, activeUser.id);
+        const { approvedQty, items } = req.body || {};
+        const requisition = foundationStore.approveProjectRequisition(reqId, items || approvedQty, activeUser.id);
         res.json({
           ok: true,
-          messageFa: `درخواست ${requisition.requestCode} با تأیید ${requisition.approvedQty} عدد تصویب گردید.`,
+          messageFa: `درخواست ${requisition.requestCode} با موفقیت تصویب و برای نصاب ارسال گردید.`,
           requisition,
         });
       } catch (err: unknown) {
@@ -3059,6 +3146,25 @@ async function startServer() {
       }
     }
   );
+
+  // 83b. Update/Amend Project Requisition (اصلاحیه چک‌لیست درخواست کالا توسط مدیر)
+  app.put('/api/projects/requisitions/:reqId', (req: Request, res: Response) => {
+    try {
+      const activeUser = getRequestUser(req) || foundationStore.getActiveUser();
+      const reqId = Number(req.params.reqId);
+      const requisition = foundationStore.updateProjectRequisition(reqId, req.body || {}, activeUser.id);
+      res.json({
+        ok: true,
+        messageFa: `اصلاحیه درخواست کالای ${requisition.requestCode} با موفقیت ثبت گردید.`,
+        requisition,
+      });
+    } catch (err: unknown) {
+      res.status(400).json({
+        ok: false,
+        messageFa: err instanceof Error ? err.message : 'خطا در ویرایش و اصلاح درخواست کالا.',
+      });
+    }
+  });
 
   // 84. Issue Project Requisition (صرفاً انباردار؛ مسدود برای نصاب)
   app.post(
@@ -3130,7 +3236,7 @@ async function startServer() {
   app.post('/api/projects/requisitions/:reqId/return', (req: Request, res: Response) => {
     try {
       const reqId = Number(req.params.reqId);
-      const activeUser = foundationStore.getActiveUser();
+      const activeUser = getRequestUser(req) || foundationStore.getActiveUser();
       const { returnedQty, dateJalali } = req.body || {};
       const requisition = foundationStore.returnProjectRequisition(
         reqId,
@@ -3147,6 +3253,79 @@ async function startServer() {
       res.status(400).json({
         ok: false,
         messageFa: err instanceof Error ? err.message : 'خطا در برگشت کالا به انبار.',
+      });
+    }
+  });
+
+  // 86b. Set Requisition Ready for Install + Scheduled Install Date (توسط نصاب)
+  app.post('/api/projects/requisitions/:reqId/ready-for-install', (req: Request, res: Response) => {
+    try {
+      const reqId = Number(req.params.reqId);
+      const activeUser = getRequestUser(req) || foundationStore.getActiveUser();
+      const { scheduledInstallDateJalali } = req.body || {};
+      const requisition = foundationStore.setRequisitionReadyForInstall(
+        reqId,
+        scheduledInstallDateJalali,
+        activeUser.id
+      );
+      res.json({
+        ok: true,
+        messageFa: `وضعیت پروژه به «آماده برای نصب» تغییر یافت و تاریخ نصب ${scheduledInstallDateJalali || ''} ثبت گردید.`,
+        requisition,
+      });
+    } catch (err: unknown) {
+      res.status(400).json({
+        ok: false,
+        messageFa: err instanceof Error ? err.message : 'خطا در تغییر وضعیت به آماده برای نصب.',
+      });
+    }
+  });
+
+  // 86c. Submit Final Consumption Report (توسط نصاب پس از پایان کار)
+  app.post('/api/projects/requisitions/:reqId/submit-final-consumption', (req: Request, res: Response) => {
+    try {
+      const reqId = Number(req.params.reqId);
+      const activeUser = getRequestUser(req) || foundationStore.getActiveUser();
+      const { consumedItems } = req.body || {};
+      const requisition = foundationStore.submitRequisitionFinalConsumption(
+        reqId,
+        consumedItems || [],
+        activeUser.id
+      );
+      res.json({
+        ok: true,
+        messageFa: 'گزارش و اصلاحیه اقلام مصرفی نهایی با موفقیت برای بررسی و قیمت‌گذاری مدیریت ارسال گردید.',
+        requisition,
+      });
+    } catch (err: unknown) {
+      res.status(400).json({
+        ok: false,
+        messageFa: err instanceof Error ? err.message : 'خطا در ثبت گزارش مصرفی نهایی.',
+      });
+    }
+  });
+
+  // 86d. Price and Invoice Requisition (توسط مدیر: قیمت‌گذاری + صدور فاکتور نهایی + تسویه)
+  app.post('/api/projects/requisitions/:reqId/price-and-invoice', (req: Request, res: Response) => {
+    try {
+      const reqId = Number(req.params.reqId);
+      const activeUser = getRequestUser(req) || foundationStore.getActiveUser();
+      const { pricedItems } = req.body || {};
+      const result = foundationStore.priceAndInvoiceRequisition(
+        reqId,
+        pricedItems || [],
+        activeUser.id
+      );
+      res.json({
+        ok: true,
+        messageFa: `قیمت‌گذاری اقلام انجام شد و فاکتور فروش نهایی ${result.invoice.invoiceNumber} با موفقیت صادر و پروژه تکمیل گردید.`,
+        requisition: result.requisition,
+        invoice: result.invoice,
+      });
+    } catch (err: unknown) {
+      res.status(400).json({
+        ok: false,
+        messageFa: err instanceof Error ? err.message : 'خطا در قیمت‌گذاری و صدور فاکتور نهایی.',
       });
     }
   });
@@ -3736,20 +3915,26 @@ async function startServer() {
 4. در صورت ابهام یا ناقص بودن اطلاعات دستور کاربر (مانند مشخص نبودن نام شخص، مبلغ دقیق به تومان، یا تاریخ برای فاکتور، پرداخت/دریافت، هزینه یا سند):
    پاسخ را با intent \"NEED_CLARIFICATION\" و پر کردن clarificationPayload برگردانید که شامل یک سوال صریح و چند گزینه پیشنهادی (suggestedOptions) باشد تا کاربر به راحتی انتخاب کند.
 
-5. در صورت کامل بودن مشخصات فاکتور (نوع، نام طرف حساب، مبلغ/کالا):
-   با intent \"ACTION_CREATE_INVOICE\" فیلد invoicePayload را پر کنید.
+5. در صورت کامل بودن مشخصات فاکتور یا پیش‌فاکتور (نوع، نام طرف حساب، مبلغ/کالا):
+   با intent "ACTION_CREATE_INVOICE" فیلد invoicePayload را پر کنید. اگر کاربر درخواست «پیش‌فاکتور» یا «استعلام» داده، فیلد isProforma را true بگذارید.
 
 6. در صورت کامل بودن مشخصات ثبت سند حسابداری دوطرفه:
-   با intent \"ACTION_CREATE_JOURNAL_VOUCHER\" فیلد journalVoucherPayload را همراه با ردیف‌های بدهکار و بستانکار پر کنید.
+   با intent "ACTION_CREATE_JOURNAL_VOUCHER" فیلد journalVoucherPayload را همراه با ردیف‌های بدهکار و بستانکار پر کنید.
 
-7. در صورت کامل بودن مشخصات واریز/برداشت/قبض دریافت و پرداخت:
-   با intent \"ACTION_CREATE_PAYMENT_RECEIPT\" فیلد paymentReceiptPayload را پر کنید.
+7. در صورت کامل بودن مشخصات واریز/برداشت/قبض دریافت و پرداخت (مانند «از آقای احمدی ۵ میلیون تومان دریافت کردم»):
+   با intent "ACTION_CREATE_PAYMENT_RECEIPT" فیلد paymentReceiptPayload را پر کنید (نوع RECEIPT برای دریافت، PAYMENT برای پرداخت). مبلغ را حتماً به تومان استخراج کنید.
 
-8. در صورت کامل بودن مشخصات هزینه جاری:
-   با intent \"ACTION_CREATE_EXPENSE\" فیلد expensePayload را پر کنید.
+8. در صورت کامل بودن مشخصات هزینه جاری (مانند «۸۰۰ هزار تومان هزینه مغازه ثبت کن»):
+   با intent "ACTION_CREATE_EXPENSE" فیلد expensePayload را پر کنید.
 
-9. در صورت درخواست ناوبری به صفحات:
+9. در صورت درخواست ثبت یا تغییر وضعیت پروژه/سفارش نصب (مانند «وضعیت نصب پروژه مشتری را ثبت کن»):
+   اگر پروژه یا وضعیت مشخص نیست با intent "NEED_CLARIFICATION" شفاف‌سازی کنید. در صورت وجود مشخصات با intent "ACTION_UPDATE_PROJECT_STATUS" فیلد projectPayload را پر کنید.
+
+10. در صورت درخواست ناوبری به صفحات:
    فیلد navigateTab را تنظیم کنید.
+
+قاعده تبدیل ارز و مبلغ:
+واحد در گفتار روزمره تومان است (۱ تومان = ۱۰ ریال). مبالغ را به تومان استخراج نموده و در متن پاسخ معادل ریالی آن را نیز صریحاً بنویسید تا هیچ خطای محاسباتی رخ ندهد.
 
 خلاصه داده‌های فعلی سیستم ERP مهرگان:
 ${JSON.stringify(foundationDataSummary || {}, null, 2)}"
@@ -3757,7 +3942,7 @@ ${JSON.stringify(foundationDataSummary || {}, null, 2)}"
 ساختار خروجی الزامی باید JSON دقیق زیر باشد:
 {
   "text": "متن رسمی و دقیق حسابدار ارشد به فارسی همراه با کد حساب/شماره سند/استعلام مالیشفاف",
-  "intent": "NEED_CLARIFICATION" | "ACTION_CREATE_INVOICE" | "ACTION_CREATE_JOURNAL_VOUCHER" | "ACTION_CREATE_PAYMENT_RECEIPT" | "ACTION_CREATE_EXPENSE" | "ACTION_NAVIGATE" | "QUERY_BANK_BALANCES" | "QUERY_INVENTORY" | "QUERY_PARTY_LEDGER" | "QUERY_CHEQUES" | "GUIDE_HELP" | "GENERAL_CHAT",
+  "intent": "NEED_CLARIFICATION" | "ACTION_CREATE_INVOICE" | "ACTION_CREATE_JOURNAL_VOUCHER" | "ACTION_CREATE_PAYMENT_RECEIPT" | "ACTION_CREATE_EXPENSE" | "ACTION_UPDATE_PROJECT_STATUS" | "ACTION_NAVIGATE" | "QUERY_BANK_BALANCES" | "QUERY_INVENTORY" | "QUERY_PARTY_LEDGER" | "QUERY_CHEQUES" | "GUIDE_HELP" | "GENERAL_CHAT",
   "clarificationPayload": {
     "questionFa": "متن سوال شفاف‌سازی",
     "missingField": "نام فیلد ناقص",
@@ -3768,6 +3953,7 @@ ${JSON.stringify(foundationDataSummary || {}, null, 2)}"
   },
   "invoicePayload": {
     "type": "SALES" | "PURCHASE",
+    "isProforma": false,
     "partyId": 1,
     "partyName": "نام طرف حساب",
     "items": [{ "title": "عنوان کالا", "quantity": 1, "unitPrice": 1000000, "totalPrice": 1000000 }],
@@ -3784,19 +3970,27 @@ ${JSON.stringify(foundationDataSummary || {}, null, 2)}"
     "type": "RECEIPT" | "PAYMENT",
     "partyName": "نام شخص",
     "sourceTargetTitle": "بانک/صندوق",
-    "amount": 500000,
+    "amount": 5000000,
     "paymentMethod": "BANK" | "CASH" | "POS"
   },
   "expensePayload": {
     "title": "عنوان هزینه",
-    "amount": 100000,
+    "amount": 800000,
     "category": "هزینه‌های جاری و اداری"
+  },
+  "projectPayload": {
+    "projectId": 1,
+    "projectTitle": "عنوان پروژه",
+    "customerName": "نام مشتری",
+    "newStatus": "IN_PROGRESS" | "COMPLETED" | "NEED_PARTS",
+    "statusFa": "در حال اجرا",
+    "notes": "توضیحات پیشرفت کار"
   },
   "navigateTab": "نام تب"
 }`;
 
       let responseText = '';
-      const candidateModels = ['gemini-3.1-flash-lite', 'gemini-3.8-flash', 'gemini-flash-latest'];
+      const candidateModels = ['gemini-3.8-flash', 'gemini-flash-latest', 'gemini-3.1-flash-lite'];
 
       for (const modelName of candidateModels) {
         try {
@@ -3953,6 +4147,43 @@ ${JSON.stringify(foundationDataSummary || {}, null, 2)}"
       res.status(400).json({
         ok: false,
         messageFa: err instanceof Error ? err.message : 'خطا در تغییر وضعیت میز.',
+      });
+    }
+  });
+
+  app.post('/api/restaurant/tables', (req: Request, res: Response) => {
+    try {
+      const activeUser = foundationStore.getActiveUser();
+      const table = foundationStore.addRestaurantTable(req.body, activeUser.id);
+      res.status(201).json({
+        ok: true,
+        messageFa: `میز ${table.titleFa} با موفقیت افزوده شد.`,
+        table,
+      });
+    } catch (err: unknown) {
+      res.status(400).json({
+        ok: false,
+        messageFa: err instanceof Error ? err.message : 'خطا در افزودن میز جدید.',
+      });
+    }
+  });
+
+  app.delete('/api/restaurant/tables/:id', (req: Request, res: Response) => {
+    try {
+      const activeUser = foundationStore.getActiveUser();
+      const result = foundationStore.deleteRestaurantTable(
+        Number(req.params.id),
+        activeUser.id
+      );
+      res.json({
+        ok: true,
+        messageFa: 'میز رستوران با موفقیت حذف گردید.',
+        ...result,
+      });
+    } catch (err: unknown) {
+      res.status(400).json({
+        ok: false,
+        messageFa: err instanceof Error ? err.message : 'خطا در حذف میز.',
       });
     }
   });
@@ -5016,6 +5247,129 @@ function translateStatusToEn(faStatus) {
 `;
 
     res.json({ ok: true, code });
+  });
+
+  // Cloudflare Tunnel & Windows Service Live Diagnostic Endpoint
+  app.get('/api/diagnostics/cloudflare-tunnel', async (_req: Request, res: Response) => {
+    const checks: Array<{
+      id: string;
+      titleFa: string;
+      status: 'SUCCESS' | 'WARNING' | 'ERROR' | 'INFO';
+      summaryFa: string;
+      detailsFa: string;
+    }> = [];
+
+    // 1. Local Express Server Health
+    checks.push({
+      id: 'LOCAL_SERVER_PORT_3000',
+      titleFa: '۱. بررسی سرور مرکزی مهرگان (Local Port 3000)',
+      status: 'SUCCESS',
+      summaryFa: 'سرور محلی فعال و آماده دریافت ترافیک مرورگرهاست.',
+      detailsFa: `Express HTTP Server running on http://127.0.0.1:${PORT}`,
+    });
+
+    // 2. Test Cloudflare Edge DNS and HTTP/2 TCP Port 443 Connectivity
+    let http2Ok = false;
+    let edgeReachabilityMessage = '';
+
+    try {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 4000);
+      const testRes = await fetch('https://1.1.1.1/cdn-cgi/trace', { signal: controller.signal });
+      clearTimeout(timeout);
+      if (testRes.ok) {
+        http2Ok = true;
+        edgeReachabilityMessage = 'اتصال TCP 443 به شبکه اصلی Cloudflare Edge برقرار است.';
+      } else {
+        edgeReachabilityMessage = `پاسخ از سرور کلودفلر ناموفق بود (${testRes.status}).`;
+      }
+    } catch (e: unknown) {
+      edgeReachabilityMessage = `خطا در برقراری ارتباط TCP 443 با شبکه کلودفلر: ${
+        e instanceof Error ? e.message : String(e)
+      }`;
+    }
+
+    checks.push({
+      id: 'CLOUDFLARE_EDGE_TCP_443',
+      titleFa: '۲. بررسی اتصال پورت ۴۴۳ به شبکه‌ی Cloudflare (HTTP/2)',
+      status: http2Ok ? 'SUCCESS' : 'ERROR',
+      summaryFa: http2Ok
+        ? 'پورت TCP 443 کلودفلر باز و در دسترس است.'
+        : 'ارتباط TCP 443 با کلودفلر مسدود یا دچار اختلال ISP است.',
+      detailsFa: edgeReachabilityMessage,
+    });
+
+    // 3. Test QUIC / UDP 7844 Throttling
+    checks.push({
+      id: 'QUIC_UDP_7844_STATUS',
+      titleFa: '۳. وضعیت پروتکل QUIC (پورت UDP 7844)',
+      status: 'WARNING',
+      summaryFa: 'پروتکل UDP 7844 در اکثر اپراتورهای ایران مسدود یا دچار افت شدید است.',
+      detailsFa:
+        'توصیه اجباری: حتماً در تنظیمات کلودفلر از پروتکل HTTP2 (--protocol http2) استفاده فرمایید تا از پورت TCP 443 عبور کند.',
+    });
+
+    // 4. Windows Cloudflared Process/Service Inspection
+    let isServiceRunning = false;
+    let serviceOutputLog = '';
+    try {
+      const { execSync } = await import('child_process');
+      if (process.platform === 'win32') {
+        try {
+          const tasklist = execSync('tasklist /FI "IMAGENAME eq cloudflared.exe"', {
+            encoding: 'utf8',
+            timeout: 3000,
+          });
+          if (tasklist.includes('cloudflared.exe')) {
+            isServiceRunning = true;
+            serviceOutputLog += '[Windows Process] پردازش cloudflared.exe در حافظه سیستم در حال اجراست.\n';
+          } else {
+            serviceOutputLog +=
+              '[Windows Service] پردازش cloudflared.exe یافت نشد (سرویس متوقف یا نصب نشده است).\n';
+          }
+        } catch {
+          serviceOutputLog += '[Windows Query] امکان استعلام مستقیم tasklist وجود نداشت.\n';
+        }
+      } else {
+        serviceOutputLog += `[Non-Windows Runtime] پلتفرم جاری: ${process.platform}. لایه شبیه‌ساز سرویس فعال است.\n`;
+      }
+    } catch (e: unknown) {
+      serviceOutputLog += `خطا در بازرسی سرویس: ${e instanceof Error ? e.message : String(e)}\n`;
+    }
+
+    checks.push({
+      id: 'WIN_SERVICE_STATUS',
+      titleFa: '۴. بررسی وضعیت سرویس و پردازش ویندوز (cloudflared.exe)',
+      status: isServiceRunning ? 'SUCCESS' : 'WARNING',
+      summaryFa: isServiceRunning
+        ? 'پردازش cloudflared در سیستم‌عامل فعال است.'
+        : 'سرویس cloudflared متوقف است یا هنوز به عنوان سرویس ویندوز ثبت نشده است.',
+      detailsFa: serviceOutputLog.trim(),
+    });
+
+    // 5. Practical Fix Commands for Admin & Installer
+    const quickFixCommand =
+      'cloudflared.exe tunnel --protocol http2 run --token YOUR_CLOUDFLARE_TOKEN';
+    const windowsServiceFixGuide = `
+مراحل حل مشکل متوقف شدن سرویس کلودفلر در ویندوز:
+۱. باز کردن Command Prompt به صورت Run as Administrator
+۲. حذف سرویس معیوب قبلی: cloudflared.exe service uninstall
+۳. ساخت یا ویرایش فایل C:\\ProgramData\\cloudflared\\config.yml و درج خط زیر:
+   protocol: http2
+۴. نصب مجدد سرویس: cloudflared.exe service install YOUR_TOKEN
+۵. اجرای سرویس: net start cloudflared
+    `.trim();
+
+    res.json({
+      ok: true,
+      timestamp: new Date().toISOString(),
+      platform: process.platform,
+      http2Ok,
+      isServiceRunning,
+      quickFixCommand,
+      windowsServiceFixGuide,
+      checks,
+    });
   });
 
   // Guaranteed JSON 404 response for all unhandled /api/* routes so they never fall through to Vite HTML SPA fallback

@@ -11,6 +11,7 @@ import {
   CheckCircle2,
   XCircle,
   AlertTriangle,
+  AlertCircle,
   FileText,
   ArrowRightLeft,
   ArrowUpRight,
@@ -36,6 +37,10 @@ import {
   Download,
   FileSpreadsheet,
   Trash2,
+  Truck,
+  Phone,
+  MapPin,
+  User,
 } from 'lucide-react';
 import { exportToExcel, exportToPdf } from '../utils/exportUtils';
 import { QuickMasterModal, QuickAddButton, QuickMasterType } from './QuickMasterModal';
@@ -43,6 +48,25 @@ import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 import { PriceInput } from './PriceInput';
 import { useColumnResizable } from '../hooks/useColumnResizable';
 import { ResizableTh } from './ui/ResizableTh';
+import {
+  Button,
+  Input,
+  Select,
+  Card,
+  CardHeader,
+  CardTitle,
+  CardDescription,
+  CardContent,
+  Table,
+  TableHeader,
+  TableBody,
+  TableRow,
+  TableHead,
+  TableCell,
+  Badge,
+  Modal,
+  StatCard,
+} from './ui';
 import {
   FoundationDataResponse,
   ItemRecord,
@@ -56,8 +80,10 @@ import {
   InventoryDocType,
   SerialStatus,
   InventoryTransferRecord,
-  InventoryTransferLine,
 } from '../types/foundation';
+import { ItemCardMobile } from './inventory/ItemCardMobile';
+import { ItemFormModal } from './inventory/ItemFormModal';
+import { InventoryDocModal } from './inventory/InventoryDocModal';
 
 interface InventoryManagementViewProps {
   foundationData: FoundationDataResponse;
@@ -68,52 +94,24 @@ type SubTab = 'ITEMS' | 'KARDEX' | 'SERIALS' | 'DOCUMENTS' | 'WAREHOUSES' | 'TRA
 
 const DOC_TYPE_META: Record<
   InventoryDocType,
-  { labelFa: string; colorClass: string; icon: React.ComponentType<{ className?: string }> }
+  { labelFa: string; variant: 'success' | 'info' | 'danger' | 'warning' | 'neutral' | 'blue' | 'purple' }
 > = {
-  INBOUND_PURCHASE: {
-    labelFa: 'رسید ورود خرید',
-    colorClass: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-    icon: ArrowDownLeft,
-  },
-  OUTBOUND_SALE: {
-    labelFa: 'حواله خروج فروش',
-    colorClass: 'bg-blue-50 text-blue-700 border-blue-200',
-    icon: ArrowUpRight,
-  },
-  TRANSFER: {
-    labelFa: 'انتقال بین انبارها',
-    colorClass: 'bg-indigo-50 text-indigo-700 border-indigo-200',
-    icon: ArrowRightLeft,
-  },
-  INBOUND_RETURN: {
-    labelFa: 'برگشت از فروش مشتری',
-    colorClass: 'bg-cyan-50 text-cyan-700 border-cyan-200',
-    icon: RotateCcw,
-  },
-  OUTBOUND_RETURN: {
-    labelFa: 'برگشت به تأمین‌کننده',
-    colorClass: 'bg-amber-50 text-amber-700 border-amber-200',
-    icon: RotateCcw,
-  },
-  ADJUSTMENT_IN: {
-    labelFa: 'تعدیل انبارگردانی (افزایش)',
-    colorClass: 'bg-teal-50 text-teal-700 border-teal-200',
-    icon: Plus,
-  },
-  ADJUSTMENT_OUT: {
-    labelFa: 'تعدیل انبارگردانی (کاهش)',
-    colorClass: 'bg-rose-50 text-rose-700 border-rose-200',
-    icon: X,
-  },
+  INBOUND_PURCHASE: { labelFa: 'رسید ورود خرید', variant: 'success' },
+  OUTBOUND_SALE: { labelFa: 'حواله خروج فروش', variant: 'info' },
+  TRANSFER: { labelFa: 'انتقال بین انبارها', variant: 'blue' },
+  INBOUND_RETURN: { labelFa: 'مرجوعی از مشتری', variant: 'purple' },
+  OUTBOUND_RETURN: { labelFa: 'مرجوع به تأمین‌کننده', variant: 'warning' },
+  ADJUSTMENT_IN: { labelFa: 'تعدیل افزایش', variant: 'success' },
+  ADJUSTMENT_OUT: { labelFa: 'تعدیل کاهش', variant: 'danger' },
 };
 
-const SERIAL_STATUS_META: Record<SerialStatus, { labelFa: string; colorClass: string }> = {
-  IN_STOCK: { labelFa: 'موجود در انبار', colorClass: 'bg-emerald-100 text-emerald-800 border-emerald-200' },
-  DISPATCHED: { labelFa: 'تحویل / خارج شده', colorClass: 'bg-blue-100 text-blue-800 border-blue-200' },
-  RESERVED: { labelFa: 'رزرو پروژه', colorClass: 'bg-amber-100 text-amber-800 border-amber-200' },
-  RETURNED: { labelFa: 'مرجوعی مشتری', colorClass: 'bg-purple-100 text-purple-800 border-purple-200' },
-  RETURNED_TO_SUPPLIER: { labelFa: 'مرجوع به تأمین‌کننده', colorClass: 'bg-indigo-100 text-indigo-800 border-indigo-200' },
-  DEFECTIVE: { labelFa: 'معیوب / گارانتی', colorClass: 'bg-rose-100 text-rose-800 border-rose-200' },
+const SERIAL_STATUS_META: Record<SerialStatus, { labelFa: string; variant: 'success' | 'info' | 'warning' | 'danger' | 'purple' | 'neutral' }> = {
+  IN_STOCK: { labelFa: 'موجود در انبار', variant: 'success' },
+  DISPATCHED: { labelFa: 'تحویل / خارج شده', variant: 'info' },
+  RESERVED: { labelFa: 'رزرو پروژه', variant: 'warning' },
+  RETURNED: { labelFa: 'مرجوعی مشتری', variant: 'purple' },
+  RETURNED_TO_SUPPLIER: { labelFa: 'مرجوع به تأمین‌کننده', variant: 'neutral' },
+  DEFECTIVE: { labelFa: 'معیوب / گارانتی', variant: 'danger' },
 };
 
 export function InventoryManagementView({ foundationData, onRefresh }: InventoryManagementViewProps) {
@@ -121,18 +119,18 @@ export function InventoryManagementView({ foundationData, onRefresh }: Inventory
   const [loading, setLoading] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
-  // Resizable columns
+  // Column Resizing Hook
   const { columnWidths: itemColWidths, startResizing: startItemResize } = useColumnResizable({
     code: 110,
     title: 220,
     model: 130,
     catBrand: 140,
-    tracking: 100,
+    tracking: 110,
     stock: 120,
     buyPrice: 130,
     sellPrice: 130,
     status: 90,
-    actions: 110,
+    actions: 130,
   });
 
   // Delete State
@@ -160,9 +158,6 @@ export function InventoryManagementView({ foundationData, onRefresh }: Inventory
   const enableHardwareMacTracking = foundationData.industryProfile
     ? foundationData.industryProfile.features.enableHardwareMacTracking
     : true;
-  const enableInstallersRole = foundationData.industryProfile
-    ? foundationData.industryProfile.features.enableInstallersRole
-    : true;
   const [itemSearch, setItemSearch] = useState('');
   const [selectedCategoryFilter, setSelectedCategoryFilter] = useState<number | 'ALL'>('ALL');
   const [selectedBrandFilter, setSelectedBrandFilter] = useState<number | 'ALL'>('ALL');
@@ -189,9 +184,8 @@ export function InventoryManagementView({ foundationData, onRefresh }: Inventory
   const [isDocModalOpen, setIsDocModalOpen] = useState(false);
   const [isWarehouseModalOpen, setIsWarehouseModalOpen] = useState(false);
   const [quickMasterType, setQuickMasterType] = useState<QuickMasterType | null>(null);
-  const [quickMasterWarehouseTarget, setQuickMasterWarehouseTarget] = useState<'SOURCE' | 'TARGET'>('TARGET');
 
-  // New Item Form
+  // Item Form State
   const [itemFormData, setItemFormData] = useState({
     titleFa: '',
     model: '',
@@ -207,14 +201,15 @@ export function InventoryManagementView({ foundationData, onRefresh }: Inventory
     salePriceIrr: 0,
     notes: '',
     specResolution: '4MP (2688x1520)',
-    specLens: '2.8mm Starlight',
+    specLens: '2.8mm Starlight Fixed',
     specNightVision: '30m Smart IR',
     specPoe: 'true',
-    specCasing: 'IP67 Metal',
-    specCompression: 'H.265+',
+    specCasing: 'IP67 Metal (ضدآب و گردوغبار فلزی)',
+    specCompression: 'H.265+ (پیشرفته و کم‌حجم)',
   });
+  const [isSubmittingItem, setIsSubmittingItem] = useState(false);
 
-  // New Document Form
+  // Document Form State
   const [docFormData, setDocFormData] = useState({
     docType: 'INBOUND_PURCHASE' as InventoryDocType,
     dateJalali: '1405/01/29',
@@ -228,8 +223,9 @@ export function InventoryManagementView({ foundationData, onRefresh }: Inventory
     macAddressesText: '',
     notesFa: '',
   });
+  const [isSubmittingDoc, setIsSubmittingDoc] = useState(false);
 
-  // New Warehouse Form
+  // Warehouse Form State
   const [whFormData, setWhFormData] = useState({
     warehouseCode: '',
     titleFa: '',
@@ -238,6 +234,7 @@ export function InventoryManagementView({ foundationData, onRefresh }: Inventory
     addressFa: '',
     isDefault: false,
   });
+  const [isSubmittingWarehouse, setIsSubmittingWarehouse] = useState(false);
 
   // Transfers State
   const [transfers, setTransfers] = useState<InventoryTransferRecord[]>(
@@ -256,7 +253,11 @@ export function InventoryManagementView({ foundationData, onRefresh }: Inventory
     notesFa: '',
     lines: [{ itemId: 1, quantity: 1, notesFa: '' }],
   });
+  const [isSubmittingTransfer, setIsSubmittingTransfer] = useState(false);
 
+  // --------------------------------------------------------------------------
+  // API LOADERS
+  // --------------------------------------------------------------------------
   const loadTransfers = async () => {
     try {
       setTransfersLoading(true);
@@ -278,61 +279,6 @@ export function InventoryManagementView({ foundationData, onRefresh }: Inventory
     }
   }, [subTab]);
 
-  const handleSaveTransfer = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (transferFormData.sourceWarehouseId === transferFormData.targetWarehouseId) {
-      setFeedback({ type: 'error', message: 'انبار مبدأ و انبار مقصد نمی‌توانند یکسان باشند.' });
-      return;
-    }
-    const invalidLine = transferFormData.lines.find((l) => !l.itemId || l.quantity <= 0);
-    if (invalidLine) {
-      setFeedback({ type: 'error', message: 'لطفاً کالا و تعداد معتبر را برای همه ردیف‌ها وارد کنید.' });
-      return;
-    }
-    try {
-      const res = await fetch('/api/inventory/transfers', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(transferFormData),
-      });
-      const data = await res.json();
-      if (data.ok) {
-        setFeedback({ type: 'success', message: data.messageFa });
-        setIsTransferModalOpen(false);
-        await loadTransfers();
-        await loadAllInventoryData();
-        await onRefresh();
-      } else {
-        setFeedback({ type: 'error', message: data.messageFa || 'خطا در ثبت حواله ترانزیت کالا.' });
-      }
-    } catch (err: unknown) {
-      setFeedback({ type: 'error', message: err instanceof Error ? err.message : 'خطای ارتباط با سرور.' });
-    }
-  };
-
-  const handleReceiveTransfer = async (transferId: number) => {
-    try {
-      setTransferReceivingId(transferId);
-      const res = await fetch(`/api/inventory/transfers/${transferId}/receive`, {
-        method: 'POST',
-      });
-      const data = await res.json();
-      if (data.ok) {
-        setFeedback({ type: 'success', message: data.messageFa });
-        await loadTransfers();
-        await loadAllInventoryData();
-        await onRefresh();
-      } else {
-        setFeedback({ type: 'error', message: data.messageFa || 'خطا در تحویل محموله ترانزیت.' });
-      }
-    } catch (err: unknown) {
-      setFeedback({ type: 'error', message: err instanceof Error ? err.message : 'خطای ارتباط با سرور.' });
-    } finally {
-      setTransferReceivingId(null);
-    }
-  };
-
-  // Fetch all inventory data
   const loadAllInventoryData = async () => {
     try {
       setLoading(true);
@@ -362,7 +308,6 @@ export function InventoryManagementView({ foundationData, onRefresh }: Inventory
     loadAllInventoryData();
   }, []);
 
-  // Fetch Serials when Serials tab active
   useEffect(() => {
     if (subTab === 'SERIALS') {
       fetch('/api/inventory/serials')
@@ -373,7 +318,6 @@ export function InventoryManagementView({ foundationData, onRefresh }: Inventory
     }
   }, [subTab]);
 
-  // Fetch Documents when Documents tab active
   useEffect(() => {
     if (subTab === 'DOCUMENTS') {
       fetch('/api/inventory/documents')
@@ -384,7 +328,6 @@ export function InventoryManagementView({ foundationData, onRefresh }: Inventory
     }
   }, [subTab]);
 
-  // Fetch Kardex when selected item changes
   const loadKardexForItem = async (itemId: number, whId?: number | 'ALL') => {
     try {
       setKardexLoading(true);
@@ -408,7 +351,9 @@ export function InventoryManagementView({ foundationData, onRefresh }: Inventory
     }
   }, [subTab, items, selectedKardexItemId, selectedKardexWarehouseId]);
 
-  // Filtered Items
+  // --------------------------------------------------------------------------
+  // FILTERING LOGIC
+  // --------------------------------------------------------------------------
   const filteredItems = useMemo(() => {
     return items.filter((item) => {
       if (selectedCategoryFilter !== 'ALL' && item.categoryId !== selectedCategoryFilter) return false;
@@ -426,7 +371,6 @@ export function InventoryManagementView({ foundationData, onRefresh }: Inventory
     });
   }, [items, selectedCategoryFilter, selectedBrandFilter, onlyLowStockFilter, itemSearch]);
 
-  // Filtered Serials
   const filteredSerials = useMemo(() => {
     return serials.filter((s) => {
       if (serialStatusFilter !== 'ALL' && s.status !== serialStatusFilter) return false;
@@ -442,7 +386,6 @@ export function InventoryManagementView({ foundationData, onRefresh }: Inventory
     });
   }, [serials, serialStatusFilter, serialWarehouseFilter, serialSearch]);
 
-  // Filtered Documents
   const filteredDocuments = useMemo(() => {
     return documents.filter((d) => {
       if (docTypeFilter !== 'ALL' && d.docType !== docTypeFilter) return false;
@@ -457,10 +400,65 @@ export function InventoryManagementView({ foundationData, onRefresh }: Inventory
     });
   }, [documents, docTypeFilter, docSearch]);
 
-  // Handle Save Item (Create or Edit)
+  // --------------------------------------------------------------------------
+  // HANDLERS
+  // --------------------------------------------------------------------------
+  const openCreateItemModal = () => {
+    setEditingItem(null);
+    setItemFormData({
+      titleFa: '',
+      model: '',
+      barcode: '',
+      categoryId: categories[0]?.id || 1,
+      brandId: brands[0]?.id || 1,
+      unitId: units[0]?.id || 1,
+      isSerialized: false,
+      hasMacAddress: false,
+      minStockAlert: 5,
+      maxStockLevel: 50,
+      purchasePriceIrr: 0,
+      salePriceIrr: 0,
+      notes: '',
+      specResolution: '4MP (2688x1520)',
+      specLens: '2.8mm Starlight Fixed',
+      specNightVision: '30m Smart IR',
+      specPoe: 'true',
+      specCasing: 'IP67 Metal (ضدآب و گردوغبار فلزی)',
+      specCompression: 'H.265+ (پیشرفته و کم‌حجم)',
+    });
+    setIsItemModalOpen(true);
+  };
+
+  const openEditItemModal = (item: ItemRecord) => {
+    setEditingItem(item);
+    setItemFormData({
+      titleFa: item.titleFa,
+      model: item.model,
+      barcode: item.barcode || '',
+      categoryId: item.categoryId,
+      brandId: item.brandId,
+      unitId: item.unitId,
+      isSerialized: item.isSerialized,
+      hasMacAddress: item.hasMacAddress,
+      minStockAlert: item.minStockAlert,
+      maxStockLevel: item.maxStockLevel || 50,
+      purchasePriceIrr: item.purchasePriceIrr,
+      salePriceIrr: item.salePriceIrr,
+      notes: item.notes || '',
+      specResolution: String(item.technicalSpecs?.resolution || '4MP (2688x1520)'),
+      specLens: String(item.technicalSpecs?.lens || '2.8mm Starlight Fixed'),
+      specNightVision: String(item.technicalSpecs?.nightVision || '30m Smart IR'),
+      specPoe: String(item.technicalSpecs?.poe ?? true),
+      specCasing: String(item.technicalSpecs?.casing || 'IP67 Metal (ضدآب و گردوغبار فلزی)'),
+      specCompression: String(item.technicalSpecs?.compression || 'H.265+ (پیشرفته و کم‌حجم)'),
+    });
+    setIsItemModalOpen(true);
+  };
+
   const handleSaveItem = async (e: React.FormEvent) => {
     e.preventDefault();
     setFeedback(null);
+    setIsSubmittingItem(true);
     try {
       const payload = {
         titleFa: itemFormData.titleFa,
@@ -497,7 +495,7 @@ export function InventoryManagementView({ foundationData, onRefresh }: Inventory
       const data = await res.json();
 
       if (data.ok) {
-        setFeedback({ type: 'success', message: data.messageFa });
+        setFeedback({ type: 'success', message: data.messageFa || 'کالا با موفقیت ذخیره شد.' });
         setIsItemModalOpen(false);
         setEditingItem(null);
         await loadAllInventoryData();
@@ -507,10 +505,11 @@ export function InventoryManagementView({ foundationData, onRefresh }: Inventory
       }
     } catch (err: unknown) {
       setFeedback({ type: 'error', message: err instanceof Error ? err.message : 'خطای ارتباط با سرور.' });
+    } finally {
+      setIsSubmittingItem(false);
     }
   };
 
-  // Handle Toggle Item Status
   const handleToggleItemStatus = async (item: ItemRecord) => {
     try {
       const res = await fetch(`/api/inventory/items/${item.id}/status`, { method: 'PATCH' });
@@ -526,64 +525,42 @@ export function InventoryManagementView({ foundationData, onRefresh }: Inventory
     }
   };
 
-  // Open Create Item Modal
-  const openCreateItemModal = () => {
-    setEditingItem(null);
-    setItemFormData({
-      titleFa: '',
-      model: '',
-      barcode: '',
-      categoryId: categories[0]?.id || 1,
-      brandId: brands[0]?.id || 1,
-      unitId: units[0]?.id || 1,
-      isSerialized: false,
-      hasMacAddress: false,
-      minStockAlert: 5,
-      maxStockLevel: 50,
-      purchasePriceIrr: 0,
-      salePriceIrr: 0,
-      notes: '',
-      specResolution: '4MP (2688x1520)',
-      specLens: '2.8mm Starlight Fixed',
-      specNightVision: '30m Smart IR',
-      specPoe: 'true',
-      specCasing: 'IP67 Metal',
-      specCompression: 'H.265+',
-    });
-    setIsItemModalOpen(true);
+  const handleDeleteItem = (item: ItemRecord) => {
+    setItemToDelete(item);
+    setDeleteError(null);
   };
 
-  // Open Edit Item Modal
-  const openEditItemModal = (item: ItemRecord) => {
-    setEditingItem(item);
-    setItemFormData({
-      titleFa: item.titleFa,
-      model: item.model,
-      barcode: item.barcode || '',
-      categoryId: item.categoryId,
-      brandId: item.brandId,
-      unitId: item.unitId,
-      isSerialized: item.isSerialized,
-      hasMacAddress: item.hasMacAddress,
-      minStockAlert: item.minStockAlert,
-      maxStockLevel: item.maxStockLevel || 50,
-      purchasePriceIrr: item.purchasePriceIrr,
-      salePriceIrr: item.salePriceIrr,
-      notes: item.notes || '',
-      specResolution: String(item.technicalSpecs?.resolution || '4MP'),
-      specLens: String(item.technicalSpecs?.lens || '2.8mm'),
-      specNightVision: String(item.technicalSpecs?.nightVision || '30m Smart IR'),
-      specPoe: String(item.technicalSpecs?.poe ?? true),
-      specCasing: String(item.technicalSpecs?.casing || 'IP67 Metal'),
-      specCompression: String(item.technicalSpecs?.compression || 'H.265+'),
-    });
-    setIsItemModalOpen(true);
+  const handleConfirmDeleteItem = async () => {
+    if (!itemToDelete) return;
+    setIsDeletingItem(true);
+    setDeleteError(null);
+    try {
+      const res = await fetch(`/api/inventory/items/${itemToDelete.id}`, { method: 'DELETE' });
+      const data = await res.json();
+      if (data.ok) {
+        setFeedback({ type: 'success', message: data.messageFa || `کالای «${itemToDelete.titleFa}» با موفقیت حذف گردید.` });
+        setItemToDelete(null);
+        setDeleteError(null);
+        await loadAllInventoryData();
+        await onRefresh();
+      } else {
+        const msg = data.messageFa || 'امکان حذف کالا وجود ندارد به دلیل وجود گردش انبار، فاکتور خرید/فروش یا کاردکس.';
+        setDeleteError(msg);
+        setFeedback({ type: 'error', message: msg });
+      }
+    } catch {
+      const msg = 'خطا در ارتباط با سرور هنگام حذف کالا.';
+      setDeleteError(msg);
+      setFeedback({ type: 'error', message: msg });
+    } finally {
+      setIsDeletingItem(false);
+    }
   };
 
-  // Handle Save Document (Authoritative Inbound / Outbound / Transfer / Return / Adjustment)
   const handleSaveDocument = async (e: React.FormEvent) => {
     e.preventDefault();
     setFeedback(null);
+    setIsSubmittingDoc(true);
     try {
       const serialList = docFormData.serialNumbersText
         .split('\n')
@@ -627,7 +604,7 @@ export function InventoryManagementView({ foundationData, onRefresh }: Inventory
       const data = await res.json();
 
       if (data.ok) {
-        setFeedback({ type: 'success', message: data.messageFa });
+        setFeedback({ type: 'success', message: data.messageFa || 'سند انبار با موفقیت ثبت شد.' });
         setIsDocModalOpen(false);
         await loadAllInventoryData();
         if (subTab === 'DOCUMENTS') {
@@ -643,13 +620,15 @@ export function InventoryManagementView({ foundationData, onRefresh }: Inventory
       }
     } catch (err: unknown) {
       setFeedback({ type: 'error', message: err instanceof Error ? err.message : 'خطای ارتباط با سرور.' });
+    } finally {
+      setIsSubmittingDoc(false);
     }
   };
 
-  // Handle Save Warehouse
   const handleSaveWarehouse = async (e: React.FormEvent) => {
     e.preventDefault();
     setFeedback(null);
+    setIsSubmittingWarehouse(true);
     try {
       const res = await fetch('/api/inventory/warehouses', {
         method: 'POST',
@@ -658,809 +637,969 @@ export function InventoryManagementView({ foundationData, onRefresh }: Inventory
       });
       const data = await res.json();
       if (data.ok) {
-        setFeedback({ type: 'success', message: data.messageFa });
+        setFeedback({ type: 'success', message: data.messageFa || 'انبار جدید با موفقیت ایجاد گردید.' });
         setIsWarehouseModalOpen(false);
+        setWhFormData({
+          warehouseCode: '',
+          titleFa: '',
+          keeperNameFa: '',
+          phone: '',
+          addressFa: '',
+          isDefault: false,
+        });
         await loadAllInventoryData();
       } else {
         setFeedback({ type: 'error', message: data.messageFa || 'خطا در ایجاد انبار.' });
       }
     } catch (err: unknown) {
       setFeedback({ type: 'error', message: err instanceof Error ? err.message : 'خطای سرور.' });
+    } finally {
+      setIsSubmittingWarehouse(false);
     }
   };
 
-  // Handle Delete Item
-  const handleDeleteItem = (item: ItemRecord) => {
-    setDeleteError(null);
-    setItemToDelete(item);
-  };
-
-  const handleConfirmDeleteItem = async () => {
-    if (!itemToDelete) return;
-    setIsDeletingItem(true);
-    setDeleteError(null);
+  const handleSaveTransfer = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (transferFormData.sourceWarehouseId === transferFormData.targetWarehouseId) {
+      setFeedback({ type: 'error', message: 'انبار مبدأ و انبار مقصد نمی‌توانند یکسان باشند.' });
+      return;
+    }
+    const invalidLine = transferFormData.lines.find((l) => !l.itemId || l.quantity <= 0);
+    if (invalidLine) {
+      setFeedback({ type: 'error', message: 'لطفاً کالا و تعداد معتبر را برای همه ردیف‌ها وارد کنید.' });
+      return;
+    }
+    setIsSubmittingTransfer(true);
     try {
-      const res = await fetch(`/api/inventory/items/${itemToDelete.id}`, { method: 'DELETE' });
+      const res = await fetch('/api/inventory/transfers', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(transferFormData),
+      });
       const data = await res.json();
       if (data.ok) {
-        setFeedback({ type: 'success', message: data.messageFa || `کالای «${itemToDelete.titleFa}» با موفقیت حذف گردید.` });
-        setItemToDelete(null);
-        setDeleteError(null);
+        setFeedback({ type: 'success', message: data.messageFa || 'حواله ترانزیت بین‌انبار با موفقیت ثبت شد.' });
+        setIsTransferModalOpen(false);
+        await loadTransfers();
         await loadAllInventoryData();
         await onRefresh();
       } else {
-        const msg = data.messageFa || 'امکان حذف کالا وجود ندارد به دلیل وجود گردش انبار، فاکتور خرید/فروش یا کاردکس.';
-        setDeleteError(msg);
-        setFeedback({ type: 'error', message: msg });
+        setFeedback({ type: 'error', message: data.messageFa || 'خطا در ثبت حواله ترانزیت کالا.' });
       }
-    } catch {
-      const msg = 'خطا در ارتباط با سرور هنگام حذف کالا.';
-      setDeleteError(msg);
-      setFeedback({ type: 'error', message: msg });
+    } catch (err: unknown) {
+      setFeedback({ type: 'error', message: err instanceof Error ? err.message : 'خطای ارتباط با سرور.' });
     } finally {
-      setIsDeletingItem(false);
+      setIsSubmittingTransfer(false);
+    }
+  };
+
+  const handleReceiveTransfer = async (transferId: number) => {
+    try {
+      setTransferReceivingId(transferId);
+      const res = await fetch(`/api/inventory/transfers/${transferId}/receive`, {
+        method: 'POST',
+      });
+      const data = await res.json();
+      if (data.ok) {
+        setFeedback({ type: 'success', message: data.messageFa || 'محموله ترانزیت با موفقیت تحویل گرفته شد.' });
+        await loadTransfers();
+        await loadAllInventoryData();
+        await onRefresh();
+      } else {
+        setFeedback({ type: 'error', message: data.messageFa || 'خطا در تحویل محموله ترانزیت.' });
+      }
+    } catch (err: unknown) {
+      setFeedback({ type: 'error', message: err instanceof Error ? err.message : 'خطای ارتباط با سرور.' });
+    } finally {
+      setTransferReceivingId(null);
     }
   };
 
   const selectedKardexItem = items.find((i) => i.id === selectedKardexItemId);
 
   return (
-    <div className="space-y-6">
-      {/* Top Banner & Quick Metrics */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-200 pb-4">
-        <div>
-          <div className="flex items-center gap-2">
-            <Boxes className="h-6 w-6 text-blue-600" />
-            <h1 className="text-xl font-black text-slate-900 tracking-tight">
-              مدیریت جامع کالاها، انبارداری و کاردکس (مرحله ۴)
-            </h1>
-          </div>
-          <p className="text-xs text-slate-600 mt-1">
-            {enableHardwareMacTracking
-              ? 'رهگیری دقیق اسناد ورود، خروج، انتقال و مرجوعی کالا • کنترل هوشمند موجودی منفی • ردیابی سریال و MAC تجهیزات شبکه'
-              : 'رهگیری دقیق اسناد ورود، خروج، انتقال و مرجوعی کالا • کنترل هوشمند موجودی منفی • کاردکس ریالی و تعدادی اقلام'}
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2.5">
-          <button
-            type="button"
-            onClick={openCreateItemModal}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-blue-600 rounded-lg hover:bg-blue-700 transition-colors shadow-sm"
-          >
-            <Plus className="h-4 w-4" />
-            <span>تعریف کالای جدید</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setIsDocModalOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-slate-800 bg-emerald-50 border border-emerald-300 rounded-lg hover:bg-emerald-100 transition-colors"
-          >
-            <ArrowRightLeft className="h-4 w-4 text-emerald-700" />
-            <span>ثبت سند جدید انبار</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={loadAllInventoryData}
-            disabled={loading}
-            className="p-2 text-slate-600 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors"
-            title="به‌روزرسانی داده‌ها"
-          >
-            <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin text-blue-600' : ''}`} />
-          </button>
-        </div>
-      </div>
-
-      {/* Feedback Banner */}
+    <div className="space-y-6 dir-rtl text-right">
+      {/* --------------------------------------------------------------------- */}
+      {/* FEEDBACK ALERT                                                        */}
+      {/* --------------------------------------------------------------------- */}
       {feedback && (
         <div
-          className={`flex items-center justify-between gap-3 p-3 text-xs rounded-lg border ${
+          className={`p-4 rounded-2xl border flex items-center justify-between gap-3 shadow-xs animate-in fade-in duration-200 ${
             feedback.type === 'success'
-              ? 'bg-emerald-50 text-emerald-900 border-emerald-200'
-              : 'bg-rose-50 text-rose-900 border-rose-200'
+              ? 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200'
+              : 'bg-rose-50 dark:bg-rose-950/30 border-rose-200 dark:border-rose-800 text-rose-900 dark:text-rose-200'
           }`}
         >
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2.5 text-xs font-bold">
             {feedback.type === 'success' ? (
-              <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
+              <CheckCircle2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
             ) : (
-              <AlertTriangle className="h-4 w-4 text-rose-600 shrink-0" />
+              <AlertCircle className="w-5 h-5 text-rose-600 dark:text-rose-400 shrink-0" />
             )}
             <span>{feedback.message}</span>
           </div>
           <button
             type="button"
             onClick={() => setFeedback(null)}
-            className="text-slate-400 hover:text-slate-700"
+            className="text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 p-1 rounded-lg"
           >
-            <X className="h-4 w-4" />
+            <X className="w-4 h-4" />
           </button>
         </div>
       )}
 
-      {/* KPI Cards */}
-      <div className="grid grid-cols-2 md:grid-cols-5 gap-3.5">
-        <div className="p-3.5 rounded-xl border border-slate-200 bg-white">
-          <div className="flex items-center justify-between text-slate-500 mb-1">
-            <span className="text-xs font-semibold">تنوع اقلام کاتالوگ</span>
-            <Package className="h-4 w-4 text-blue-600" />
-          </div>
-          <div className="text-xl font-black text-slate-900">{summaryStats.totalItemsCount || items.length}</div>
-          <span className="text-[11px] text-slate-500">کالای فعال در پایگاه داده</span>
+      {/* --------------------------------------------------------------------- */}
+      {/* 1. TOP STATISTICAL DASHBOARD (کارت‌های آماری حرفه‌ای)                  */}
+      {/* --------------------------------------------------------------------- */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+        {/* Total Catalog Items */}
+        <StatCard
+          title="کل اقلام کاتالوگ"
+          value={items.length.toLocaleString('fa-IR')}
+          unit="قلم کالا"
+          icon={<Boxes className="w-5 h-5 text-indigo-500" />}
+          description={`${items.filter((i) => i.status === 'ACTIVE').length.toLocaleString('fa-IR')} کالا در حال گردش`}
+          variant="primary"
+        />
+
+        {/* Total Stock Valuation */}
+        <StatCard
+          title="ارزش ریالی موجودی"
+          value={(summaryStats.totalValuationIrr / 10).toLocaleString('fa-IR')}
+          unit="تومان"
+          icon={<DollarSign className="w-5 h-5 text-emerald-500" />}
+          description={`${summaryStats.totalValuationIrr.toLocaleString('fa-IR')} ریال`}
+          variant="emerald"
+          valueClassName="text-[22px] font-mono not-italic font-bold"
+        />
+
+        {/* Low Stock Warning */}
+        <StatCard
+          title="هشدار نقطه سفارش"
+          value={summaryStats.lowStockItemsCount.toLocaleString('fa-IR')}
+          unit="قلم بحرانی"
+          icon={<AlertTriangle className="w-5 h-5 text-amber-500" />}
+          description="اقلام نیازمند صدور سفارش خرید"
+          variant={summaryStats.lowStockItemsCount > 0 ? 'warning' : 'default'}
+        />
+
+        {/* Serialized Units */}
+        <StatCard
+          title="واحدهای سریال‌دار"
+          value={summaryStats.activeSerialsCount.toLocaleString('fa-IR')}
+          unit="دستگاه فعال"
+          icon={<Barcode className="w-5 h-5 text-purple-500" />}
+          description="موجود در انبارها با شناسه یکتا"
+          variant="purple"
+        />
+
+        {/* Warehouses Count */}
+        <StatCard
+          title="انبارها و شعب فعال"
+          value={warehouses.length.toLocaleString('fa-IR')}
+          unit="انبار مستقل"
+          icon={<Warehouse className="w-5 h-5 text-blue-500" />}
+          description="مرکزی، خدمات، ترانزیت و پروژه‌ها"
+          variant="default"
+        />
+      </div>
+
+      {/* --------------------------------------------------------------------- */}
+      {/* 2. SUBTABS NAVIGATION & PRIMARY ACTIONS                               */}
+      {/* --------------------------------------------------------------------- */}
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/90 dark:border-slate-800 p-2.5 shadow-xs flex flex-wrap items-center justify-between gap-3">
+        {/* Navigation Buttons */}
+        <div className="flex items-center gap-1.5 overflow-x-auto max-w-full pb-1 sm:pb-0 scrollbar-none">
+          <Button
+            type="button"
+            variant={subTab === 'ITEMS' ? 'primary' : 'subtle'}
+            size="sm"
+            onClick={() => setSubTab('ITEMS')}
+            leftIcon={<Package className="w-4 h-4" />}
+          >
+            کالاها و کاتالوگ ({items.length})
+          </Button>
+
+          <Button
+            type="button"
+            variant={subTab === 'KARDEX' ? 'primary' : 'subtle'}
+            size="sm"
+            onClick={() => setSubTab('KARDEX')}
+            leftIcon={<TrendingUp className="w-4 h-4" />}
+          >
+            کاردکس کالا (Ledger)
+          </Button>
+
+          <Button
+            type="button"
+            variant={subTab === 'SERIALS' ? 'primary' : 'subtle'}
+            size="sm"
+            onClick={() => setSubTab('SERIALS')}
+            leftIcon={<Barcode className="w-4 h-4" />}
+          >
+            رهگیری سریال و MAC
+          </Button>
+
+          <Button
+            type="button"
+            variant={subTab === 'DOCUMENTS' ? 'primary' : 'subtle'}
+            size="sm"
+            onClick={() => setSubTab('DOCUMENTS')}
+            leftIcon={<FileText className="w-4 h-4" />}
+          >
+            اسناد انبار ({documents.length})
+          </Button>
+
+          <Button
+            type="button"
+            variant={subTab === 'WAREHOUSES' ? 'primary' : 'subtle'}
+            size="sm"
+            onClick={() => setSubTab('WAREHOUSES')}
+            leftIcon={<Warehouse className="w-4 h-4" />}
+          >
+            مدیریت انبارها ({warehouses.length})
+          </Button>
+
+          <Button
+            type="button"
+            variant={subTab === 'TRANSFERS' ? 'primary' : 'subtle'}
+            size="sm"
+            onClick={() => setSubTab('TRANSFERS')}
+            leftIcon={<ArrowRightLeft className="w-4 h-4" />}
+          >
+            ترانزیت و انتقال ({transfers.length})
+          </Button>
         </div>
 
-        <div className="p-3.5 rounded-xl border border-slate-200 bg-white">
-          <div className="flex items-center justify-between text-slate-500 mb-1">
-            <span className="text-xs font-semibold">ارزش ریالی موجودی</span>
-            <DollarSign className="h-4 w-4 text-emerald-600" />
-          </div>
-          <div className="text-lg font-black text-emerald-700 font-mono">
-            {summaryStats.totalValuationIrr.toLocaleString('fa-IR')}
-          </div>
-          <span className="text-[11px] text-slate-500">ریال برمبنای قیمت خرید</span>
-        </div>
+        {/* Global Action Buttons */}
+        <div className="flex items-center gap-2">
+          <Button
+            type="button"
+            variant="primary"
+            size="sm"
+            onClick={openCreateItemModal}
+            leftIcon={<Plus className="w-4 h-4" />}
+          >
+            تعریف کالای جدید
+          </Button>
 
-        <div className="p-3.5 rounded-xl border border-slate-200 bg-white">
-          <div className="flex items-center justify-between text-slate-500 mb-1">
-            <span className="text-xs font-semibold">هشدار نقطه سفارش</span>
-            <AlertTriangle className="h-4 w-4 text-amber-600" />
-          </div>
-          <div className="text-xl font-black text-amber-600">{summaryStats.lowStockItemsCount}</div>
-          <span className="text-[11px] text-amber-700">اقلام زیر حداقل موجودی</span>
-        </div>
+          <Button
+            type="button"
+            variant="success"
+            size="sm"
+            onClick={() => setIsDocModalOpen(true)}
+            leftIcon={<ArrowDownLeft className="w-4 h-4" />}
+          >
+            ثبت سند انبار
+          </Button>
 
-        <div className="p-3.5 rounded-xl border border-slate-200 bg-white">
-          <div className="flex items-center justify-between text-slate-500 mb-1">
-            <span className="text-xs font-semibold">واحدهای سریال‌دار فعال</span>
-            <Barcode className="h-4 w-4 text-purple-600" />
-          </div>
-          <div className="text-xl font-black text-purple-700">{summaryStats.activeSerialsCount}</div>
-          <span className="text-[11px] text-purple-800">موجود در انبارهای شرکت</span>
-        </div>
-
-        <div className="p-3.5 rounded-xl border border-slate-200 bg-white">
-          <div className="flex items-center justify-between text-slate-500 mb-1">
-            <span className="text-xs font-semibold">انبارهای فعال</span>
-            <Warehouse className="h-4 w-4 text-indigo-600" />
-          </div>
-          <div className="text-xl font-black text-indigo-700">{warehouses.length}</div>
-          <span className="text-[11px] text-indigo-800">مرکزی، خدمات و پروژه‌ها</span>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={loadAllInventoryData}
+            disabled={loading}
+            title="به‌روزرسانی داده‌ها"
+          >
+            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin text-blue-600' : ''}`} />
+          </Button>
         </div>
       </div>
 
-      {/* SubTab Navigation */}
-      <div className="flex items-center gap-2 border-b border-slate-200 text-xs font-bold text-slate-600">
-        <button
-          type="button"
-          onClick={() => setSubTab('ITEMS')}
-          className={`inline-flex items-center gap-1.5 px-4 py-2.5 border-b-2 transition-colors ${
-            subTab === 'ITEMS'
-              ? 'border-blue-600 text-blue-600 bg-blue-50/50'
-              : 'border-transparent hover:text-slate-900'
-          }`}
-        >
-          <Package className="h-4 w-4" />
-          <span>کالاها و کاتالوگ ({items.length})</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setSubTab('KARDEX')}
-          className={`inline-flex items-center gap-1.5 px-4 py-2.5 border-b-2 transition-colors ${
-            subTab === 'KARDEX'
-              ? 'border-blue-600 text-blue-600 bg-blue-50/50'
-              : 'border-transparent hover:text-slate-900'
-          }`}
-        >
-          <TrendingUp className="h-4 w-4" />
-          <span>کاردکس کالا (Kardex Ledger)</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setSubTab('SERIALS')}
-          className={`inline-flex items-center gap-1.5 px-4 py-2.5 border-b-2 transition-colors ${
-            subTab === 'SERIALS'
-              ? 'border-blue-600 text-blue-600 bg-blue-50/50'
-              : 'border-transparent hover:text-slate-900'
-          }`}
-        >
-          <Barcode className="h-4 w-4" />
-          <span>
-            {foundationData.industryProfile?.uiLabels?.serialTrackerTitleFa ||
-              (enableHardwareMacTracking ? 'رهگیری سریال و MAC آدرس' : 'رهگیری شماره سریال کالا')}
-          </span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setSubTab('DOCUMENTS')}
-          className={`inline-flex items-center gap-1.5 px-4 py-2.5 border-b-2 transition-colors ${
-            subTab === 'DOCUMENTS'
-              ? 'border-blue-600 text-blue-600 bg-blue-50/50'
-              : 'border-transparent hover:text-slate-900'
-          }`}
-        >
-          <FileText className="h-4 w-4" />
-          <span>اسناد گردش انبار</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setSubTab('WAREHOUSES')}
-          className={`inline-flex items-center gap-1.5 px-4 py-2.5 border-b-2 transition-colors ${
-            subTab === 'WAREHOUSES'
-              ? 'border-blue-600 text-blue-600 bg-blue-50/50'
-              : 'border-transparent hover:text-slate-900'
-          }`}
-        >
-          <Warehouse className="h-4 w-4" />
-          <span>مدیریت انبارها ({warehouses.length})</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setSubTab('TRANSFERS')}
-          className={`inline-flex items-center gap-1.5 px-4 py-2.5 border-b-2 transition-colors ${
-            subTab === 'TRANSFERS'
-              ? 'border-indigo-600 text-indigo-700 bg-indigo-50/50'
-              : 'border-transparent hover:text-slate-900'
-          }`}
-        >
-          <ArrowRightLeft className="h-4 w-4" />
-          <span>ترانزیت و انتقال بین شعب ({transfers.length})</span>
-        </button>
-      </div>
-
-      {/* TAB 1: ITEMS & CATALOG */}
+      {/* --------------------------------------------------------------------- */}
+      {/* SUBTAB 1: ITEMS & CATALOG (کالاها و کاتالوگ انبار)                     */}
+      {/* --------------------------------------------------------------------- */}
       {subTab === 'ITEMS' && (
-        <div className="space-y-4">
-          {/* Filters Bar */}
-          <div className="flex flex-wrap items-center gap-3 bg-white p-3.5 rounded-xl border border-slate-200">
-            <div className="relative flex-1 min-w-[220px]">
-              <Search className="absolute right-3 top-2.5 h-4 w-4 text-slate-400" />
-              <input
-                type="text"
-                placeholder="جستجو در عنوان، مدل سخت‌افزاری، کد یا بارکد..."
-                value={itemSearch}
-                onChange={(e) => setItemSearch(e.target.value)}
-                className="w-full pl-3 pr-9 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-blue-500"
-              />
-            </div>
+        <Card>
+          <CardHeader className="p-4 sm:p-5 border-b border-slate-100 dark:border-slate-800 space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="space-y-1">
+                <CardTitle className="flex items-center gap-2 text-sm font-extrabold text-slate-900 dark:text-slate-100">
+                  <Package className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+                  فهرست اقلام و مشخصات کاتالوگ تجهیزات
+                </CardTitle>
+                <CardDescription className="text-xs">
+                  {filteredItems.length} قلم کالا بر اساس فیلترهای انتخابی (از مجموع {items.length} کالا)
+                </CardDescription>
+              </div>
 
-            <select
-              value={selectedCategoryFilter}
-              onChange={(e) => setSelectedCategoryFilter(e.target.value === 'ALL' ? 'ALL' : Number(e.target.value))}
-              className="px-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none"
-            >
-              <option value="ALL">همه دسته‌بندی‌ها</option>
-              {categories.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.nameFa}
-                </option>
-              ))}
-            </select>
-
-            <select
-              value={selectedBrandFilter}
-              onChange={(e) => setSelectedBrandFilter(e.target.value === 'ALL' ? 'ALL' : Number(e.target.value))}
-              className="px-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none"
-            >
-              <option value="ALL">همه برندها</option>
-              {brands.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.nameFa}
-                </option>
-              ))}
-            </select>
-
-            <label className="flex items-center gap-1.5 text-xs text-slate-700 cursor-pointer select-none">
-              <input
-                type="checkbox"
-                checked={onlyLowStockFilter}
-                onChange={(e) => setOnlyLowStockFilter(e.target.checked)}
-                className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
-              />
-              <span>فقط کالاهای رو به اتمام</span>
-            </label>
-
-            <div className="flex items-center gap-2 mr-auto">
-              <button
-                type="button"
-                onClick={() => {
-                  const exportData = filteredItems.map((item) => ({
-                    itemCode: item.itemCode,
-                    barcode: item.barcode || '-',
-                    titleFa: item.titleFa,
-                    model: item.model || '-',
-                    category: categories.find((c) => c.id === item.categoryId)?.nameFa || '-',
-                    brand: brands.find((b) => b.id === item.brandId)?.nameFa || '-',
-                    stock: item.totalStock ?? 0,
-                    buyPriceIrr: (item.purchasePriceIrr ?? 0).toLocaleString(),
-                    sellPriceIrr: (item.salePriceIrr ?? 0).toLocaleString(),
-                    trackingType: item.isSerialized ? 'سریال‌دار' : item.hasMacAddress ? 'مک‌آدرس' : 'تعدادی ساده',
-                  }));
-
-                  exportToExcel(
-                    `موجودی_کالاها_${Date.now()}`,
-                    'موجودی کالاها',
-                    [
-                      { header: 'کد کالا', key: 'itemCode', width: 14 },
-                      { header: 'بارکد', key: 'barcode', width: 16 },
-                      { header: 'عنوان کالا', key: 'titleFa', width: 34 },
-                      { header: 'مدل سخت‌افزاری', key: 'model', width: 18 },
-                      { header: 'دسته‌بندی', key: 'category', width: 18 },
-                      { header: 'برند', key: 'brand', width: 14 },
-                      { header: 'موجودی کل', key: 'stock', width: 12 },
-                      { header: 'قیمت خرید (ریال)', key: 'buyPriceIrr', width: 18 },
-                      { header: 'قیمت فروش (ریال)', key: 'sellPriceIrr', width: 18 },
-                      { header: 'نوع رهگیری', key: 'trackingType', width: 16 },
-                    ],
-                    exportData
-                  );
-                }}
-                className="px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-bold rounded-lg border border-emerald-200 flex items-center gap-1.5 cursor-pointer transition-colors shadow-2xs"
-                title="دانلود خروجی اکسل موجودی کالاها"
-              >
-                <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
-                خروجی اکسل
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  const exportData = filteredItems.map((item) => ({
-                    itemCode: item.itemCode,
-                    titleFa: item.titleFa,
-                    model: item.model || '-',
-                    category: categories.find((c) => c.id === item.categoryId)?.nameFa || '-',
-                    brand: brands.find((b) => b.id === item.brandId)?.nameFa || '-',
-                    stock: `${item.totalStock ?? 0} عدد`,
-                    sellPriceIrr: `${(item.salePriceIrr ?? 0).toLocaleString()} ریال`,
-                  }));
-
-                  exportToPdf(
-                    'گزارش رسمی موجودی انبار و کاتالوگ کالاهای امنیتی و دوربین مهرگان',
-                    [
-                      { header: 'کد کالا', key: 'itemCode' },
-                      { header: 'عنوان و شرح کالا', key: 'titleFa' },
-                      { header: 'مدل', key: 'model' },
-                      { header: 'دسته', key: 'category' },
-                      { header: 'برند', key: 'brand' },
-                      { header: 'موجودی', key: 'stock' },
-                      { header: 'قیمت فروش', key: 'sellPriceIrr' },
-                    ],
-                    exportData,
-                    {
-                      docNumber: `REP-STOCK-${Date.now().toString().slice(-6)}`,
-                      summaryFa: `تعداد اقلام فهرست‌شده: ${filteredItems.length} قلم کالا | مجموع ارزش ریالی موجودی: ${(filteredItems.reduce((acc, i) => acc + (i.totalStock || 0) * (i.purchasePriceIrr || 0), 0) / 10).toLocaleString()} تومان`,
-                    }
-                  );
-                }}
-                className="px-3 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold rounded-lg border border-rose-200 flex items-center gap-1.5 cursor-pointer transition-colors shadow-2xs"
-                title="خروجی و چاپ PDF موجودی کالاها"
-              >
-                <Download className="w-3.5 h-3.5 text-rose-600" />
-                خروجی PDF
-              </button>
-            </div>
-          </div>
-
-          {/* Items Table */}
-          <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
-            <table className="w-full text-right text-xs">
-              <thead className="bg-slate-50 text-slate-600 border-b border-slate-200 font-bold">
-                <tr>
-                  <ResizableTh colKey="code" width={itemColWidths.code} onStartResize={startItemResize}>کد / بارکد</ResizableTh>
-                  <ResizableTh colKey="title" width={itemColWidths.title} onStartResize={startItemResize}>عنوان و مشخصات کالا</ResizableTh>
-                  <ResizableTh colKey="model" width={itemColWidths.model} onStartResize={startItemResize}>مدل سخت‌افزاری</ResizableTh>
-                  <ResizableTh colKey="catBrand" width={itemColWidths.catBrand} onStartResize={startItemResize}>دسته‌بندی / برند</ResizableTh>
-                  <ResizableTh colKey="tracking" width={itemColWidths.tracking} onStartResize={startItemResize} className="text-center">نوع رهگیری</ResizableTh>
-                  <ResizableTh colKey="stock" width={itemColWidths.stock} onStartResize={startItemResize} className="text-center">موجودی لحظه‌ای کل</ResizableTh>
-                  <ResizableTh colKey="buyPrice" width={itemColWidths.buyPrice} onStartResize={startItemResize} className="text-left">قیمت خرید (ریال)</ResizableTh>
-                  <ResizableTh colKey="sellPrice" width={itemColWidths.sellPrice} onStartResize={startItemResize} className="text-left">قیمت فروش (ریال)</ResizableTh>
-                  <ResizableTh colKey="status" width={itemColWidths.status} onStartResize={startItemResize} className="text-center">وضعیت</ResizableTh>
-                  <ResizableTh colKey="actions" width={itemColWidths.actions} onStartResize={startItemResize} className="text-center">عملیات</ResizableTh>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 text-slate-800">
-                {filteredItems.map((item) => (
-                  <tr key={item.id} className="hover:bg-slate-50/70 transition-colors">
-                    <td className="p-3 font-mono font-bold text-slate-900 whitespace-nowrap">
-                      <div>{item.itemCode}</div>
-                      {item.barcode && <div className="text-[10px] text-slate-500 font-normal">{item.barcode}</div>}
-                    </td>
-
-                    <td className="p-3">
-                      <div className="font-bold text-slate-900">{item.titleFa}</div>
-                      {item.technicalSpecs && (
-                        <div className="text-[10px] text-slate-500 flex flex-wrap gap-1 mt-0.5">
-                          {item.technicalSpecs.resolution && <span>• رزولوشن: {String(item.technicalSpecs.resolution)}</span>}
-                          {item.technicalSpecs.lens && <span>• لنز: {String(item.technicalSpecs.lens)}</span>}
-                          {item.technicalSpecs.poe && <span>• PoE: دارد</span>}
-                        </div>
-                      )}
-                    </td>
-
-                    <td className="p-3 font-mono font-bold text-blue-700 whitespace-nowrap">{item.model}</td>
-
-                    <td className="p-3 whitespace-nowrap">
-                      <div className="font-semibold text-slate-800">{item.categoryNameFa}</div>
-                      <div className="text-[10px] text-slate-500">{item.brandName}</div>
-                    </td>
-
-                    <td className="p-3 text-center whitespace-nowrap">
-                      {item.isSerialized ? (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-purple-50 text-purple-700 border border-purple-200">
-                          <Barcode className="h-3 w-3" />
-                          <span>سریال‌دار {item.hasMacAddress ? '+ MAC' : ''}</span>
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 text-slate-600">
-                          استاندارد (تعداد/متر)
-                        </span>
-                      )}
-                    </td>
-
-                    <td className="p-3 text-center whitespace-nowrap">
-                      <div className="flex items-center justify-center gap-1.5">
-                        <span
-                          className={`font-mono text-sm font-black ${
-                            item.isLowStock ? 'text-amber-600' : 'text-slate-900'
-                          }`}
-                        >
-                          {item.totalStock ?? 0}
-                        </span>
-                        <span className="text-[10px] text-slate-500">{item.unitNameFa}</span>
-                      </div>
-                      {item.isLowStock && (
-                        <div className="text-[10px] font-bold text-amber-600 flex items-center justify-center gap-0.5 mt-0.5">
-                          <AlertTriangle className="h-3 w-3" />
-                          <span>نقطه سفارش ({item.minStockAlert})</span>
-                        </div>
-                      )}
-                    </td>
-
-                    <td className="p-3 text-left font-mono whitespace-nowrap">
-                      {item.purchasePriceIrr.toLocaleString('fa-IR')}
-                    </td>
-
-                    <td className="p-3 text-left font-mono font-bold text-emerald-700 whitespace-nowrap">
-                      {item.salePriceIrr.toLocaleString('fa-IR')}
-                    </td>
-
-                    <td className="p-3 text-center whitespace-nowrap">
-                      <span
-                        className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                          item.status === 'ACTIVE'
-                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                            : 'bg-slate-100 text-slate-600'
-                        }`}
-                      >
-                        {item.status === 'ACTIVE' ? 'فعال' : 'غیرفعال'}
-                      </span>
-                    </td>
-
-                    <td className="p-3 text-center whitespace-nowrap">
-                      <div className="flex items-center justify-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setSelectedKardexItemId(item.id);
-                            setSubTab('KARDEX');
-                            loadKardexForItem(item.id, selectedKardexWarehouseId);
-                          }}
-                          className="px-2 py-1 text-[11px] font-bold text-blue-700 bg-blue-50 hover:bg-blue-100 rounded border border-blue-200 transition-colors"
-                          title="مشاهده کاردکس کالا"
-                        >
-                          کاردکس
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => openEditItemModal(item)}
-                          className="p-1 text-slate-500 hover:text-slate-800 rounded"
-                          title="ویرایش کالا"
-                        >
-                          <Edit2 className="h-3.5 w-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleToggleItemStatus(item)}
-                          className="p-1 text-slate-500 hover:text-slate-800 rounded"
-                          title="تغییر وضعیت فعال/غیرفعال"
-                        >
-                          {item.status === 'ACTIVE' ? (
-                            <XCircle className="h-3.5 w-3.5 text-rose-500" />
-                          ) : (
-                            <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" />
-                          )}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteItem(item)}
-                          className="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded transition-colors"
-                          title="حذف کامل کالا از انبار"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-
-                {filteredItems.length === 0 && (
-                  <tr>
-                    <td colSpan={10} className="p-8 text-center text-slate-400">
-                      کالایی مطابق فیلترهای مشخص‌شده یافت نشد.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-
-      {/* TAB 2: KARDEX LEDGER */}
-      {subTab === 'KARDEX' && (
-        <div className="space-y-4">
-          {/* Item Selector & Warehouse Filter Header */}
-          <div className="bg-white p-4 rounded-xl border border-slate-200 space-y-4">
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-              <div className="flex flex-wrap items-center gap-3">
-                <span className="text-xs font-bold text-slate-700">انتخاب کالا جهت استعلام کاردکس:</span>
-                <select
-                  value={selectedKardexItemId || ''}
-                  onChange={(e) => {
-                    const id = Number(e.target.value);
-                    setSelectedKardexItemId(id);
-                    loadKardexForItem(id, selectedKardexWarehouseId);
+              {/* Export Buttons */}
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    const exportData = filteredItems.map((item) => ({
+                      itemCode: item.itemCode,
+                      barcode: item.barcode || '-',
+                      titleFa: item.titleFa,
+                      model: item.model || '-',
+                      category: categories.find((c) => c.id === item.categoryId)?.nameFa || '-',
+                      brand: brands.find((b) => b.id === item.brandId)?.nameFa || '-',
+                      stock: item.totalStock ?? 0,
+                      buyPriceIrr: (item.purchasePriceIrr ?? 0).toLocaleString(),
+                      sellPriceIrr: (item.salePriceIrr ?? 0).toLocaleString(),
+                      trackingType: item.isSerialized ? 'سریال‌دار' : item.hasMacAddress ? 'مک‌آدرس' : 'تعدادی ساده',
+                    }));
+                    exportToExcel(
+                      `موجودی_کالاها_${Date.now()}`,
+                      'موجودی کالاها',
+                      [
+                        { header: 'کد کالا', key: 'itemCode', width: 14 },
+                        { header: 'بارکد', key: 'barcode', width: 16 },
+                        { header: 'عنوان کالا', key: 'titleFa', width: 34 },
+                        { header: 'مدل سخت‌افزاری', key: 'model', width: 18 },
+                        { header: 'دسته‌بندی', key: 'category', width: 18 },
+                        { header: 'برند', key: 'brand', width: 14 },
+                        { header: 'موجودی کل', key: 'stock', width: 12 },
+                        { header: 'قیمت خرید (ریال)', key: 'buyPriceIrr', width: 18 },
+                        { header: 'قیمت فروش (ریال)', key: 'sellPriceIrr', width: 18 },
+                        { header: 'نوع رهگیری', key: 'trackingType', width: 16 },
+                      ],
+                      exportData
+                    );
                   }}
-                  className="px-3 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-lg font-bold text-slate-900 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                  leftIcon={<FileSpreadsheet className="w-4 h-4 text-emerald-600" />}
                 >
-                  {items.map((i) => (
-                    <option key={i.id} value={i.id}>
-                      [{i.itemCode}] {i.titleFa} — مدل: {i.model}
+                  خروجی اکسل
+                </Button>
+
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    const exportData = filteredItems.map((item) => ({
+                      itemCode: item.itemCode,
+                      titleFa: item.titleFa,
+                      model: item.model || '-',
+                      category: categories.find((c) => c.id === item.categoryId)?.nameFa || '-',
+                      brand: brands.find((b) => b.id === item.brandId)?.nameFa || '-',
+                      stock: `${item.totalStock ?? 0} عدد`,
+                      sellPriceIrr: `${(item.salePriceIrr ?? 0).toLocaleString()} ریال`,
+                    }));
+                    exportToPdf(
+                      'گزارش رسمی موجودی انبار و کاتالوگ کالاهای امنیتی و دوربین مهرگان',
+                      [
+                        { header: 'کد کالا', key: 'itemCode' },
+                        { header: 'عنوان و شرح کالا', key: 'titleFa' },
+                        { header: 'مدل', key: 'model' },
+                        { header: 'دسته', key: 'category' },
+                        { header: 'برند', key: 'brand' },
+                        { header: 'موجودی', key: 'stock' },
+                        { header: 'قیمت فروش', key: 'sellPriceIrr' },
+                      ],
+                      exportData,
+                      {
+                        docNumber: `REP-STOCK-${Date.now().toString().slice(-6)}`,
+                        summaryFa: `تعداد اقلام فهرست‌شده: ${filteredItems.length} قلم کالا | مجموع ارزش موجودی: ${(filteredItems.reduce((acc, i) => acc + (i.totalStock || 0) * (i.purchasePriceIrr || 0), 0) / 10).toLocaleString()} تومان`,
+                      }
+                    );
+                  }}
+                  leftIcon={<Download className="w-4 h-4 text-rose-600" />}
+                >
+                  خروجی PDF
+                </Button>
+              </div>
+            </div>
+
+            {/* Filter Inputs Grid */}
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5 pt-2">
+              <div className="sm:col-span-2">
+                <Input
+                  type="text"
+                  placeholder="جستجو در عنوان، مدل سخت‌افزاری، کد یا بارکد..."
+                  value={itemSearch}
+                  onChange={(e) => setItemSearch(e.target.value)}
+                  rightIcon={<Search className="w-4 h-4" />}
+                />
+              </div>
+
+              <div>
+                <Select
+                  value={selectedCategoryFilter}
+                  onChange={(e) => setSelectedCategoryFilter(e.target.value === 'ALL' ? 'ALL' : Number(e.target.value))}
+                >
+                  <option value="ALL">همه دسته‌بندی‌ها</option>
+                  {categories.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.nameFa}
                     </option>
                   ))}
-                </select>
+                </Select>
+              </div>
 
-                <span className="text-xs font-bold text-slate-700 mr-2">فیلتر انبار:</span>
-                <div className="flex items-center gap-1.5">
-                  <select
-                    value={selectedKardexWarehouseId}
-                    onChange={(e) => {
-                      const val = e.target.value === 'ALL' ? 'ALL' : Number(e.target.value);
-                      setSelectedKardexWarehouseId(val);
-                      if (selectedKardexItemId) loadKardexForItem(selectedKardexItemId, val);
+              <div>
+                <Select
+                  value={selectedBrandFilter}
+                  onChange={(e) => setSelectedBrandFilter(e.target.value === 'ALL' ? 'ALL' : Number(e.target.value))}
+                >
+                  <option value="ALL">همه برندها</option>
+                  {brands.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.nameFa}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+            </div>
+
+            {/* Checkbox Filter */}
+            <div className="flex items-center gap-2 pt-1">
+              <label className="flex items-center gap-2 text-xs font-bold text-slate-700 dark:text-slate-300 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={onlyLowStockFilter}
+                  onChange={(e) => setOnlyLowStockFilter(e.target.checked)}
+                  className="rounded border-slate-300 text-amber-600 focus:ring-amber-500"
+                />
+                <span className="flex items-center gap-1 text-amber-700 dark:text-amber-400">
+                  <AlertTriangle className="w-3.5 h-3.5" />
+                  فقط کالاهای رو به اتمام (زیر نقطه سفارش انبار)
+                </span>
+              </label>
+            </div>
+          </CardHeader>
+
+          <CardContent className="p-0">
+            {filteredItems.length === 0 ? (
+              <div className="text-center py-12 text-slate-400 text-xs">
+                کالایی با فیلترهای مشخص‌شده در کاتالوگ یافت نشد.
+              </div>
+            ) : (
+              <>
+                {/* Desktop Professional Resizable Table */}
+                <div className="hidden md:block overflow-x-auto">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <ResizableTh colKey="code" width={itemColWidths.code} onStartResize={startItemResize}>
+                          کد / بارکد
+                        </ResizableTh>
+                        <ResizableTh colKey="title" width={itemColWidths.title} onStartResize={startItemResize}>
+                          عنوان و مشخصات کالا
+                        </ResizableTh>
+                        <ResizableTh colKey="model" width={itemColWidths.model} onStartResize={startItemResize}>
+                          مدل سخت‌افزاری
+                        </ResizableTh>
+                        <ResizableTh colKey="catBrand" width={itemColWidths.catBrand} onStartResize={startItemResize}>
+                          دسته‌بندی / برند
+                        </ResizableTh>
+                        <ResizableTh colKey="tracking" width={itemColWidths.tracking} onStartResize={startItemResize} className="text-center">
+                          نوع رهگیری
+                        </ResizableTh>
+                        <ResizableTh colKey="stock" width={itemColWidths.stock} onStartResize={startItemResize} className="text-center">
+                          موجودی کل
+                        </ResizableTh>
+                        <ResizableTh colKey="buyPrice" width={itemColWidths.buyPrice} onStartResize={startItemResize} className="text-left">
+                          قیمت خرید (تومان)
+                        </ResizableTh>
+                        <ResizableTh colKey="sellPrice" width={itemColWidths.sellPrice} onStartResize={startItemResize} className="text-left">
+                          قیمت فروش (تومان)
+                        </ResizableTh>
+                        <ResizableTh colKey="status" width={itemColWidths.status} onStartResize={startItemResize} className="text-center">
+                          وضعیت
+                        </ResizableTh>
+                        <ResizableTh colKey="actions" width={itemColWidths.actions} onStartResize={startItemResize} className="text-center">
+                          عملیات
+                        </ResizableTh>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {filteredItems.map((item) => (
+                        <TableRow key={item.id}>
+                          <TableCell className="font-mono font-bold text-slate-900 dark:text-slate-100">
+                            <div>{item.itemCode}</div>
+                            {item.barcode && <div className="text-[10px] text-slate-400 font-normal">{item.barcode}</div>}
+                          </TableCell>
+
+                          <TableCell>
+                            <div className="font-bold text-slate-900 dark:text-slate-100">{item.titleFa}</div>
+                            {item.technicalSpecs && (
+                              <div className="text-[10px] text-slate-500 flex flex-wrap gap-1 mt-0.5">
+                                {item.technicalSpecs.resolution && <span>• {String(item.technicalSpecs.resolution)}</span>}
+                                {item.technicalSpecs.lens && <span>• {String(item.technicalSpecs.lens)}</span>}
+                                {item.technicalSpecs.poe && <span className="text-emerald-600 font-bold">• PoE</span>}
+                              </div>
+                            )}
+                          </TableCell>
+
+                          <TableCell className="font-mono font-bold text-blue-700 dark:text-blue-400">
+                            {item.model}
+                          </TableCell>
+
+                          <TableCell>
+                            <div className="font-semibold text-slate-800 dark:text-slate-200">
+                              {item.categoryNameFa || categories.find((c) => c.id === item.categoryId)?.nameFa}
+                            </div>
+                            <div className="text-[10px] text-slate-500">
+                              {item.brandName || brands.find((b) => b.id === item.brandId)?.nameFa}
+                            </div>
+                          </TableCell>
+
+                          <TableCell className="text-center">
+                            {item.isSerialized ? (
+                              <Badge variant="purple" size="sm">
+                                <Barcode className="w-3 h-3 inline ml-1" />
+                                سریال‌دار {item.hasMacAddress ? '+ MAC' : ''}
+                              </Badge>
+                            ) : (
+                              <Badge variant="neutral" size="sm">
+                                تعدادی / متر
+                              </Badge>
+                            )}
+                          </TableCell>
+
+                          <TableCell className="text-center">
+                            <div className="flex items-center justify-center gap-1 font-mono">
+                              <span
+                                className={`text-sm font-black ${
+                                  item.isLowStock ? 'text-amber-600 dark:text-amber-400' : 'text-slate-900 dark:text-slate-100'
+                                }`}
+                              >
+                                {(item.totalStock ?? 0).toLocaleString('fa-IR')}
+                              </span>
+                              <span className="text-[10px] text-slate-500 font-sans">{item.unitNameFa}</span>
+                            </div>
+                            {item.isLowStock && (
+                              <div className="text-[9px] font-bold text-amber-600 flex items-center justify-center gap-0.5 mt-0.5">
+                                <AlertTriangle className="w-3 h-3 inline" />
+                                نقطه سفارش ({item.minStockAlert})
+                              </div>
+                            )}
+                          </TableCell>
+
+                          <TableCell className="text-left font-mono">
+                            {(item.purchasePriceIrr / 10).toLocaleString('fa-IR')}
+                          </TableCell>
+
+                          <TableCell className="text-left font-mono font-black text-emerald-700 dark:text-emerald-400">
+                            {(item.salePriceIrr / 10).toLocaleString('fa-IR')}
+                          </TableCell>
+
+                          <TableCell className="text-center">
+                            <Badge variant={item.status === 'ACTIVE' ? 'success' : 'neutral'} size="sm">
+                              {item.status === 'ACTIVE' ? 'فعال' : 'غیرفعال'}
+                            </Badge>
+                          </TableCell>
+
+                          <TableCell className="text-center">
+                            <div className="flex items-center justify-center gap-1">
+                              <Button
+                                type="button"
+                                variant="subtle"
+                                size="sm"
+                                className="h-7 px-2 text-[11px] text-blue-700"
+                                onClick={() => {
+                                  setSelectedKardexItemId(item.id);
+                                  setSubTab('KARDEX');
+                                  loadKardexForItem(item.id, selectedKardexWarehouseId);
+                                }}
+                                title="مشاهده کاردکس کالا"
+                              >
+                                کاردکس
+                              </Button>
+
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                className="h-7 w-7 p-0 text-slate-500 hover:text-slate-800"
+                                onClick={() => openEditItemModal(item)}
+                                title="ویرایش کالا"
+                              >
+                                <Edit2 className="w-3.5 h-3.5" />
+                              </Button>
+
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                className="h-7 w-7 p-0 text-slate-500 hover:text-slate-800"
+                                onClick={() => handleToggleItemStatus(item)}
+                                title={item.status === 'ACTIVE' ? 'غیرفعال‌سازی' : 'فعال‌سازی'}
+                              >
+                                {item.status === 'ACTIVE' ? (
+                                  <XCircle className="w-3.5 h-3.5 text-rose-500" />
+                                ) : (
+                                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
+                                )}
+                              </Button>
+
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                className="h-7 w-7 p-0 text-slate-400 hover:text-rose-600 hover:bg-rose-50"
+                                onClick={() => handleDeleteItem(item)}
+                                title="حذف کالا"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </Button>
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
+
+                {/* Mobile Responsive Cards Grid (No Horizontal Scroll) */}
+                <div className="md:hidden p-3.5 space-y-3">
+                  {filteredItems.map((item) => (
+                    <ItemCardMobile
+                      key={item.id}
+                      item={item}
+                      categoryName={categories.find((c) => c.id === item.categoryId)?.nameFa}
+                      brandName={brands.find((b) => b.id === item.brandId)?.nameFa}
+                      onViewKardex={(itm) => {
+                        setSelectedKardexItemId(itm.id);
+                        setSubTab('KARDEX');
+                        loadKardexForItem(itm.id, selectedKardexWarehouseId);
+                      }}
+                      onEdit={openEditItemModal}
+                      onToggleStatus={handleToggleItemStatus}
+                      onDelete={handleDeleteItem}
+                    />
+                  ))}
+                </div>
+              </>
+            )}
+          </CardContent>
+        </Card>
+      )}
+
+      {/* --------------------------------------------------------------------- */}
+      {/* SUBTAB 2: KARDEX LEDGER (کاردکس تعدادی و ریالی کالا)                   */}
+      {/* --------------------------------------------------------------------- */}
+      {subTab === 'KARDEX' && (
+        <div className="space-y-4">
+          {/* Item Selector & Warehouse Filter Card */}
+          <Card>
+            <CardHeader className="p-4 sm:p-5 border-b border-slate-100 dark:border-slate-800 space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="space-y-1">
+                  <CardTitle className="flex items-center gap-2 text-sm font-extrabold text-slate-900 dark:text-slate-100">
+                    <TrendingUp className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+                    کاردکس حسابداری انبار (Kardex Ledger)
+                  </CardTitle>
+                  <CardDescription className="text-xs">
+                    استعلام گردش مقداری و ریالی وارده، صادره و مانده کالا به روش میانگین موزون
+                  </CardDescription>
+                </div>
+
+                {/* Actions */}
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      if (!selectedKardexItem) return;
+                      const exportData = kardexEntries.map((k) => ({
+                        date: k.dateJalali,
+                        docType: DOC_TYPE_META[k.docType]?.labelFa || k.docType,
+                        docNumber: k.docNumber,
+                        partyWarehouse: k.partyNameFa || k.warehouseTitleFa || '-',
+                        inQty: k.qtyIn || '-',
+                        inRate: k.qtyIn && k.unitCostIrr ? (k.unitCostIrr / 10).toLocaleString() : '-',
+                        outQty: k.qtyOut || '-',
+                        outRate: k.qtyOut && k.unitCostIrr ? (k.unitCostIrr / 10).toLocaleString() : '-',
+                        balanceQty: k.runningBalance,
+                        balanceRate: (k.unitCostIrr / 10).toLocaleString(),
+                        totalValuation: (k.totalCostIrr / 10).toLocaleString(),
+                      }));
+
+                      exportToExcel(
+                        `کاردکس_${selectedKardexItem.itemCode}_${Date.now()}`,
+                        `کاردکس ${selectedKardexItem.model}`,
+                        [
+                          { header: 'تاریخ', key: 'date', width: 14 },
+                          { header: 'نوع رویداد', key: 'docType', width: 18 },
+                          { header: 'شماره سند', key: 'docNumber', width: 16 },
+                          { header: 'طرف حساب / انبار', key: 'partyWarehouse', width: 22 },
+                          { header: 'وارده (تعداد)', key: 'inQty', width: 12 },
+                          { header: 'نرخ وارده (تومان)', key: 'inRate', width: 16 },
+                          { header: 'صادره (تعداد)', key: 'outQty', width: 12 },
+                          { header: 'نرخ صادره (تومان)', key: 'outRate', width: 16 },
+                          { header: 'مانده تعدادی', key: 'balanceQty', width: 14 },
+                          { header: 'نرخ میانگین (تومان)', key: 'balanceRate', width: 18 },
+                          { header: 'ارزش مانده (تومان)', key: 'totalValuation', width: 20 },
+                        ],
+                        exportData
+                      );
                     }}
-                    className="px-3 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-lg focus:outline-none"
+                    leftIcon={<FileSpreadsheet className="w-4 h-4 text-emerald-600" />}
                   >
-                    <option value="ALL">گردش کل شرکت (همه انبارها)</option>
-                    {warehouses.map((w) => (
-                      <option key={w.id} value={w.id}>
-                        {w.titleFa}
-                      </option>
-                    ))}
-                  </select>
-                  <QuickAddButton
-                    onClick={() => setQuickMasterType('WAREHOUSE')}
-                    title="افزودن سریع انبار جدید"
-                  />
+                    خروجی اکسل کاردکس
+                  </Button>
                 </div>
               </div>
 
-              {selectedKardexItem && (
-                <div className="flex flex-wrap items-center gap-3">
-                  <div className="flex items-center gap-4 bg-slate-50 px-4 py-2 rounded-lg border border-slate-200 text-xs">
-                    <div>
-                      <span className="text-slate-500">موجودی لحظه‌ای: </span>
-                      <span className="font-mono font-black text-slate-900 text-sm">
-                        {selectedKardexItem.totalStock} {selectedKardexItem.unitNameFa}
-                      </span>
-                    </div>
-                    <div className="border-r border-slate-300 pr-3">
-                      <span className="text-slate-500">سریال‌های فعال: </span>
-                      <span className="font-mono font-bold text-purple-700">
-                        {selectedKardexItem.activeSerialsCount} عدد
-                      </span>
-                    </div>
+              {/* Selector Controls */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                <div>
+                  <label className="block text-xs font-extrabold text-slate-800 dark:text-slate-200 mb-1.5">
+                    انتخاب کالا جهت مشاهده کاردکس:
+                  </label>
+                  <Select
+                    value={selectedKardexItemId || ''}
+                    onChange={(e) => {
+                      const id = Number(e.target.value);
+                      setSelectedKardexItemId(id);
+                      loadKardexForItem(id, selectedKardexWarehouseId);
+                    }}
+                  >
+                    {items.map((i) => (
+                      <option key={i.id} value={i.id}>
+                        [{i.itemCode}] {i.titleFa} — مدل: {i.model}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <label className="text-xs font-extrabold text-slate-800 dark:text-slate-200">
+                      فیلتر انبار:
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => setQuickMasterType('WAREHOUSE')}
+                      className="text-[11px] text-blue-600 dark:text-blue-400 hover:underline font-bold"
+                    >
+                      + انبار جدید
+                    </button>
                   </div>
-
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const exportData = kardexEntries.map((row) => ({
-                          dateJalali: row.dateJalali,
-                          docNumber: row.docNumber,
-                          docType: row.docTypeTitleFa,
-                          warehouse: row.warehouseTitleFa,
-                          party: row.partyNameFa || '-',
-                          inQty: row.qtyIn || 0,
-                          outQty: row.qtyOut || 0,
-                          balance: row.runningBalance,
-                          unitCost: ((row.unitCostIrr || 0) / 10).toLocaleString(),
-                          totalCost: ((row.totalCostIrr || 0) / 10).toLocaleString(),
-                        }));
-                        exportToExcel(
-                          `کاردکس_${selectedKardexItem.itemCode}_${Date.now()}`,
-                          'کاردکس کالا',
-                          [
-                            { header: 'تاریخ', key: 'dateJalali', width: 14 },
-                            { header: 'شماره سند', key: 'docNumber', width: 16 },
-                            { header: 'نوع عملیات', key: 'docType', width: 22 },
-                            { header: 'انبار', key: 'warehouse', width: 18 },
-                            { header: 'طرف تجاری', key: 'party', width: 20 },
-                            { header: 'وارده', key: 'inQty', width: 10 },
-                            { header: 'صادره', key: 'outQty', width: 10 },
-                            { header: 'مانده لحظه‌ای', key: 'balance', width: 14 },
-                            { header: 'فی واحد (تومان)', key: 'unitCost', width: 16 },
-                            { header: 'بهای کل (تومان)', key: 'totalCost', width: 18 },
-                          ],
-                          exportData
-                        );
+                  <div className="flex items-center gap-1.5">
+                    <Select
+                      value={selectedKardexWarehouseId}
+                      onChange={(e) => {
+                        const val = e.target.value === 'ALL' ? 'ALL' : Number(e.target.value);
+                        setSelectedKardexWarehouseId(val);
+                        if (selectedKardexItemId) loadKardexForItem(selectedKardexItemId, val);
                       }}
-                      className="px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-bold rounded-lg border border-emerald-200 flex items-center gap-1.5 cursor-pointer transition-colors shadow-2xs"
-                      title="خروجی اکسل کاردکس کالا"
                     >
-                      <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
-                      اکسل کاردکس
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const exportData = kardexEntries.map((row) => ({
-                          dateJalali: row.dateJalali,
-                          docNumber: row.docNumber,
-                          docType: row.docTypeTitleFa,
-                          warehouse: row.warehouseTitleFa,
-                          inQty: String(row.qtyIn || '-'),
-                          outQty: String(row.qtyOut || '-'),
-                          balance: String(row.runningBalance),
-                          unitCost: `${((row.unitCostIrr || 0) / 10).toLocaleString()} تومان`,
-                        }));
-                        exportToPdf(
-                          `کاردکس کالا: ${selectedKardexItem.titleFa} [${selectedKardexItem.itemCode}]`,
-                          [
-                            { header: 'تاریخ', key: 'dateJalali' },
-                            { header: 'شماره سند', key: 'docNumber' },
-                            { header: 'نوع سند', key: 'docType' },
-                            { header: 'انبار', key: 'warehouse' },
-                            { header: 'وارده', key: 'inQty' },
-                            { header: 'صادره', key: 'outQty' },
-                            { header: 'مانده', key: 'balance' },
-                            { header: 'فی واحد', key: 'unitCost' },
-                          ],
-                          exportData,
-                          {
-                            docNumber: `KDX-${selectedKardexItem.itemCode}`,
-                            summaryFa: `کالا: ${selectedKardexItem.titleFa} | مدل: ${selectedKardexItem.model || '-'} | موجودی کل: ${selectedKardexItem.totalStock} ${selectedKardexItem.unitNameFa || ''}`,
-                          }
-                        );
-                      }}
-                      className="px-3 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold rounded-lg border border-rose-200 flex items-center gap-1.5 cursor-pointer transition-colors shadow-2xs"
-                      title="چاپ و خروجی PDF کاردکس"
-                    >
-                      <Download className="w-3.5 h-3.5 text-rose-600" />
-                      PDF کاردکس
-                    </button>
+                      <option value="ALL">گردش کل شرکت (همه انبارها)</option>
+                      {warehouses.map((w) => (
+                        <option key={w.id} value={w.id}>
+                          {w.titleFa} ({w.warehouseCode})
+                        </option>
+                      ))}
+                    </Select>
+                    <QuickAddButton onClick={() => setQuickMasterType('WAREHOUSE')} title="تعریف سریع انبار" />
                   </div>
                 </div>
+              </div>
+            </CardHeader>
+
+            {/* Selected Item Summary Strip */}
+            {selectedKardexItem && (
+              <div className="p-4 bg-slate-50/80 dark:bg-slate-800/40 border-b border-slate-200/80 dark:border-slate-800 grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                <div>
+                  <span className="text-slate-400 block text-[10px]">کد و مدل کالا:</span>
+                  <span className="font-mono font-bold text-slate-900 dark:text-slate-100">
+                    {selectedKardexItem.itemCode} ({selectedKardexItem.model})
+                  </span>
+                </div>
+                <div>
+                  <span className="text-slate-400 block text-[10px]">موجودی لحظه‌ای:</span>
+                  <span className="font-mono font-black text-sm text-blue-700 dark:text-blue-400">
+                    {(selectedKardexItem.totalStock ?? 0).toLocaleString('fa-IR')} {selectedKardexItem.unitNameFa}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-slate-400 block text-[10px]">آخرین بهای واحد خرید:</span>
+                  <span className="font-mono font-bold text-slate-900 dark:text-slate-100">
+                    {(selectedKardexItem.purchasePriceIrr / 10).toLocaleString('fa-IR')} تومان
+                  </span>
+                </div>
+                <div>
+                  <span className="text-slate-400 block text-[10px]">ارزش برآوردی موجودی:</span>
+                  <span className="font-mono font-black text-emerald-700 dark:text-emerald-400">
+                    {(((selectedKardexItem.totalStock ?? 0) * selectedKardexItem.purchasePriceIrr) / 10).toLocaleString('fa-IR')} تومان
+                  </span>
+                </div>
+              </div>
+            )}
+
+            <CardContent className="p-0">
+              {kardexLoading ? (
+                <div className="text-center py-12 text-slate-400 text-xs flex items-center justify-center gap-2">
+                  <RefreshCw className="w-4 h-4 animate-spin text-blue-600" />
+                  <span>در حال محاسبه گردش ریالی و کاردکس کالا...</span>
+                </div>
+              ) : kardexEntries.length === 0 ? (
+                <div className="text-center py-12 text-slate-400 text-xs">
+                  هیچ سند گردشی برای این کالا ثبت نشده است.
+                </div>
+              ) : (
+                <>
+                  {/* Desktop Table View */}
+                  <div className="hidden md:block overflow-x-auto">
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>تاریخ</TableHead>
+                          <TableHead>نوع رویداد</TableHead>
+                          <TableHead>شماره سند</TableHead>
+                          <TableHead>طرف حساب / شرح</TableHead>
+                          <TableHead className="text-center bg-emerald-50/50 dark:bg-emerald-950/20">وارده (تعداد)</TableHead>
+                          <TableHead className="text-left bg-emerald-50/50 dark:bg-emerald-950/20">نرخ وارده (تومان)</TableHead>
+                          <TableHead className="text-center bg-rose-50/50 dark:bg-rose-950/20">صادره (تعداد)</TableHead>
+                          <TableHead className="text-left bg-rose-50/50 dark:bg-rose-950/20">نرخ صادره (تومان)</TableHead>
+                          <TableHead className="text-center bg-blue-50/50 dark:bg-blue-950/20">مانده (تعداد)</TableHead>
+                          <TableHead className="text-left bg-blue-50/50 dark:bg-blue-950/20">نرخ میانگین (تومان)</TableHead>
+                          <TableHead className="text-left bg-blue-50/50 dark:bg-blue-950/20">ارزش کل مانده (تومان)</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {kardexEntries.map((k, idx) => (
+                          <TableRow key={idx}>
+                            <TableCell className="font-mono text-xs text-slate-500">{k.dateJalali}</TableCell>
+                            <TableCell>
+                              <Badge variant={DOC_TYPE_META[k.docType]?.variant || 'neutral'} size="sm">
+                                {DOC_TYPE_META[k.docType]?.labelFa || k.docType}
+                              </Badge>
+                            </TableCell>
+                            <TableCell className="font-mono font-bold text-blue-700 dark:text-blue-400">
+                              {k.docNumber}
+                            </TableCell>
+                            <TableCell className="text-slate-800 dark:text-slate-200">
+                              {k.partyNameFa || k.warehouseTitleFa || k.notesFa || '-'}
+                            </TableCell>
+
+                            {/* Inbound */}
+                            <TableCell className="text-center font-mono font-bold text-emerald-700 bg-emerald-50/30 dark:bg-emerald-950/10">
+                              {k.qtyIn ? k.qtyIn.toLocaleString('fa-IR') : '-'}
+                            </TableCell>
+                            <TableCell className="text-left font-mono text-emerald-700 bg-emerald-50/30 dark:bg-emerald-950/10">
+                              {k.qtyIn ? (k.unitCostIrr / 10).toLocaleString('fa-IR') : '-'}
+                            </TableCell>
+
+                            {/* Outbound */}
+                            <TableCell className="text-center font-mono font-bold text-rose-700 bg-rose-50/30 dark:bg-rose-950/10">
+                              {k.qtyOut ? k.qtyOut.toLocaleString('fa-IR') : '-'}
+                            </TableCell>
+                            <TableCell className="text-left font-mono text-rose-700 bg-rose-50/30 dark:bg-rose-950/10">
+                              {k.qtyOut ? (k.unitCostIrr / 10).toLocaleString('fa-IR') : '-'}
+                            </TableCell>
+
+                            {/* Balance */}
+                            <TableCell className="text-center font-mono font-black text-blue-900 dark:text-blue-200 bg-blue-50/30 dark:bg-blue-950/10">
+                              {k.runningBalance.toLocaleString('fa-IR')}
+                            </TableCell>
+                            <TableCell className="text-left font-mono font-bold text-slate-900 dark:text-slate-100 bg-blue-50/30 dark:bg-blue-950/10">
+                              {(k.unitCostIrr / 10).toLocaleString('fa-IR')}
+                            </TableCell>
+                            <TableCell className="text-left font-mono font-black text-emerald-700 dark:text-emerald-400 bg-blue-50/30 dark:bg-blue-950/10">
+                              {(k.totalCostIrr / 10).toLocaleString('fa-IR')}
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </div>
+
+                  {/* Mobile Responsive Kardex Cards */}
+                  <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
+                    {kardexEntries.map((k, idx) => (
+                      <div key={idx} className="p-4 space-y-2.5">
+                        <div className="flex items-center justify-between">
+                          <span className="font-mono font-bold text-xs text-blue-700 dark:text-blue-400">
+                            {k.docNumber}
+                          </span>
+                          <Badge variant={DOC_TYPE_META[k.docType]?.variant || 'neutral'} size="sm">
+                            {DOC_TYPE_META[k.docType]?.labelFa || k.docType}
+                          </Badge>
+                        </div>
+
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="font-bold text-slate-800 dark:text-slate-200">
+                            {k.partyNameFa || k.warehouseTitleFa || 'رویداد انبار'}
+                          </span>
+                          <span className="font-mono text-slate-500 text-[11px]">{k.dateJalali}</span>
+                        </div>
+
+                        {/* In / Out details */}
+                        <div className="grid grid-cols-2 gap-2 text-xs pt-1">
+                          {k.qtyIn > 0 ? (
+                            <div className="p-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800">
+                              <span className="text-[10px] text-emerald-800 dark:text-emerald-300 block">وارده:</span>
+                              <span className="font-mono font-bold text-emerald-700">
+                                {k.qtyIn} عدد @ {(k.unitCostIrr / 10).toLocaleString('fa-IR')} ت
+                              </span>
+                            </div>
+                          ) : (
+                            <div className="p-2 rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800">
+                              <span className="text-[10px] text-rose-800 dark:text-rose-300 block">صادره:</span>
+                              <span className="font-mono font-bold text-rose-700">
+                                {k.qtyOut} عدد @ {(k.unitCostIrr / 10).toLocaleString('fa-IR')} ت
+                              </span>
+                            </div>
+                          )}
+
+                          <div className="p-2 rounded-xl bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800">
+                            <span className="text-[10px] text-blue-800 dark:text-blue-300 block">مانده پس از رویداد:</span>
+                            <span className="font-mono font-black text-blue-900 dark:text-blue-200">
+                              {k.runningBalance} عدد
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </>
               )}
-            </div>
-          </div>
-
-          {/* Kardex Ledger Table */}
-          <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
-            <table className="w-full text-right text-xs">
-              <thead className="bg-slate-900 text-white font-bold">
-                <tr>
-                  <th className="p-3 text-center">ردیف</th>
-                  <th className="p-3">تاریخ سند</th>
-                  <th className="p-3">شماره سند انبار</th>
-                  <th className="p-3">نوع عملیات انبار</th>
-                  <th className="p-3">انبار مبدأ / مقصد</th>
-                  <th className="p-3">طرف تجاری / پروژه</th>
-                  <th className="p-3 text-center bg-emerald-900/60">وارده (In)</th>
-                  <th className="p-3 text-center bg-rose-900/60">صادره (Out)</th>
-                  <th className="p-3 text-center bg-blue-900/60">تراز لحظه‌ای (Balance)</th>
-                  <th className="p-3 text-left">فی واحد (ریال)</th>
-                  <th className="p-3 text-left">بهای کل (ریال)</th>
-                  <th className="p-3">شماره سریال‌ها / توضیحات</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 text-slate-800">
-                {kardexEntries.map((row, idx) => (
-                  <tr key={row.id} className="hover:bg-slate-50 transition-colors">
-                    <td className="p-3 text-center font-mono text-slate-500">{idx + 1}</td>
-                    <td className="p-3 font-mono whitespace-nowrap">{row.dateJalali}</td>
-                    <td className="p-3 font-mono font-bold text-blue-700 whitespace-nowrap">{row.docNumber}</td>
-                    <td className="p-3 whitespace-nowrap">
-                      <span className="font-semibold text-slate-900">{row.docTypeTitleFa}</span>
-                    </td>
-                    <td className="p-3 whitespace-nowrap">{row.warehouseTitleFa}</td>
-                    <td className="p-3 whitespace-nowrap text-slate-700">{row.partyNameFa || '—'}</td>
-
-                    <td className="p-3 text-center font-mono font-bold text-emerald-700 bg-emerald-50/30 whitespace-nowrap">
-                      {row.qtyIn > 0 ? `+${row.qtyIn}` : '—'}
-                    </td>
-
-                    <td className="p-3 text-center font-mono font-bold text-rose-700 bg-rose-50/30 whitespace-nowrap">
-                      {row.qtyOut > 0 ? `-${row.qtyOut}` : '—'}
-                    </td>
-
-                    <td className="p-3 text-center font-mono font-black text-slate-900 text-sm bg-blue-50/40 whitespace-nowrap">
-                      {row.runningBalance}
-                    </td>
-
-                    <td className="p-3 text-left font-mono whitespace-nowrap">
-                      {row.unitCostIrr.toLocaleString('fa-IR')}
-                    </td>
-
-                    <td className="p-3 text-left font-mono font-bold text-slate-900 whitespace-nowrap">
-                      {row.totalCostIrr.toLocaleString('fa-IR')}
-                    </td>
-
-                    <td className="p-3 text-xs max-w-xs truncate">
-                      {row.serialNumbers && row.serialNumbers.length > 0 && (
-                        <span className="font-mono text-[10px] text-purple-700 block truncate">
-                          {row.serialNumbers.join(', ')}
-                        </span>
-                      )}
-                      {row.notesFa && <span className="text-slate-500 block truncate">{row.notesFa}</span>}
-                    </td>
-                  </tr>
-                ))}
-
-                {kardexEntries.length === 0 && (
-                  <tr>
-                    <td colSpan={12} className="p-8 text-center text-slate-400">
-                      {kardexLoading ? 'در حال محاسبه کاردکس...' : 'هیچ سند ثبتی برای این کالا در انبار انتخاب‌شده وجود ندارد.'}
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
+            </CardContent>
+          </Card>
         </div>
       )}
 
-      {/* TAB 3: SERIAL & MAC TRACKER */}
+      {/* --------------------------------------------------------------------- */}
+      {/* SUBTAB 3: SERIALS & MAC TRACKER (ردیابی شماره سریال و مک‌آدرس)       */}
+      {/* --------------------------------------------------------------------- */}
       {subTab === 'SERIALS' && (
-        <div className="space-y-4">
-          <div className="flex flex-wrap items-center gap-3 bg-white p-3.5 rounded-xl border border-slate-200">
-            <div className="relative flex-1 min-w-[220px]">
-              <Search className="absolute right-3 top-2.5 h-4 w-4 text-slate-400" />
-              <input
-                type="text"
-                placeholder="جستجو در شماره سریال، MAC آدرس شبکه یا نام کالا..."
-                value={serialSearch}
-                onChange={(e) => setSerialSearch(e.target.value)}
-                className="w-full pl-3 pr-9 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-blue-500"
-              />
+        <Card>
+          <CardHeader className="p-4 sm:p-5 border-b border-slate-100 dark:border-slate-800 space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="space-y-1">
+                <CardTitle className="flex items-center gap-2 text-sm font-extrabold text-slate-900 dark:text-slate-100">
+                  <Barcode className="w-4 h-4 text-purple-600 dark:text-purple-400" />
+                  دفتر ردیابی شماره سریال‌ها و MAC آدرس تجهیزات
+                </CardTitle>
+                <CardDescription className="text-xs">
+                  {filteredSerials.length} واحد سریال‌دار ثبت‌شده در سیستم
+                </CardDescription>
+              </div>
             </div>
 
-            <select
-              value={serialStatusFilter}
-              onChange={(e) => setSerialStatusFilter(e.target.value)}
-              className="px-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none"
-            >
-              <option value="ALL">همه وضعیت‌ها</option>
-              <option value="IN_STOCK">موجود در انبار</option>
-              <option value="DISPATCHED">تحویل / خارج شده</option>
-              <option value="RETURNED">مرجوعی</option>
-              <option value="DEFECTIVE">معیوب / گارانتی</option>
-            </select>
+            {/* Filter toolbar */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1">
+              <Input
+                type="text"
+                placeholder="جستجو در سریال، MAC، یا نام کالا..."
+                value={serialSearch}
+                onChange={(e) => setSerialSearch(e.target.value)}
+                rightIcon={<Search className="w-4 h-4" />}
+              />
 
-            <div className="flex items-center gap-1.5">
-              <select
+              <Select
+                value={serialStatusFilter}
+                onChange={(e) => setSerialStatusFilter(e.target.value)}
+              >
+                <option value="ALL">همه وضعیت‌های سریال</option>
+                <option value="IN_STOCK">موجود در انبار</option>
+                <option value="DISPATCHED">تحویل مشتری / خارج‌شده</option>
+                <option value="RESERVED">رزرو پروژه</option>
+                <option value="RETURNED">مرجوعی از مشتری</option>
+                <option value="DEFECTIVE">معیوب / در گارانتی</option>
+              </Select>
+
+              <Select
                 value={serialWarehouseFilter}
                 onChange={(e) => setSerialWarehouseFilter(e.target.value === 'ALL' ? 'ALL' : Number(e.target.value))}
-                className="px-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none"
               >
                 <option value="ALL">همه انبارها</option>
                 {warehouses.map((w) => (
@@ -1468,1366 +1607,769 @@ export function InventoryManagementView({ foundationData, onRefresh }: Inventory
                     {w.titleFa}
                   </option>
                 ))}
-              </select>
-              <QuickAddButton
-                onClick={() => setQuickMasterType('WAREHOUSE')}
-                title="افزودن سریع انبار جدید"
-              />
+              </Select>
             </div>
+          </CardHeader>
 
-            <div className="flex items-center gap-2 mr-auto">
-              <button
-                type="button"
-                onClick={() => {
-                  const exportData = filteredSerials.map((s) => ({
-                    serialNumber: s.serialNumber,
-                    macAddress: s.macAddress || '-',
-                    itemTitle: s.itemTitleFa || '-',
-                    itemModel: s.itemCode || '-',
-                    warehouse: s.warehouseTitleFa || '-',
-                    status: s.status === 'IN_STOCK' ? 'موجود در انبار' : s.status === 'DISPATCHED' ? 'تحویل پروژه/فروش' : s.status === 'RETURNED' ? 'مرجوعی' : 'معیوب',
-                    party: s.lastPartyNameFa || '-',
-                  }));
-                  exportToExcel(
-                    `ردگیری_سریال‌ها_${Date.now()}`,
-                    'لیست سریال‌ها',
-                    [
-                      { header: 'شماره سریال', key: 'serialNumber', width: 22 },
-                      ...(enableHardwareMacTracking ? [{ header: 'مک آدرس', key: 'macAddress', width: 20 }] : []),
-                      { header: 'نام کالا', key: 'itemTitle', width: 30 },
-                      { header: 'مدل', key: 'itemModel', width: 18 },
-                      { header: 'انبار استقرار', key: 'warehouse', width: 18 },
-                      { header: 'وضعیت فیزیکی', key: 'status', width: 16 },
-                      { header: 'طرف حساب', key: 'party', width: 20 },
-                    ],
-                    exportData
-                  );
-                }}
-                className="px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-bold rounded-lg border border-emerald-200 flex items-center gap-1.5 cursor-pointer transition-colors shadow-2xs"
-                title="خروجی اکسل سریال‌های کالا"
-              >
-                <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
-                اکسل سریال‌ها
-              </button>
+          <CardContent className="p-0">
+            {filteredSerials.length === 0 ? (
+              <div className="text-center py-12 text-slate-400 text-xs">
+                شماره سریالی با مشخصات واردشده یافت نشد.
+              </div>
+            ) : (
+              <>
+                {/* Desktop View */}
+                <div className="hidden md:block overflow-x-auto">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>شماره سریال (S/N)</TableHead>
+                        {enableHardwareMacTracking && <TableHead>مک‌آدرس (MAC)</TableHead>}
+                        <TableHead>عنوان و مدل کالا</TableHead>
+                        <TableHead>موقعیت فیزیکی انبار</TableHead>
+                        <TableHead>وضعیت کنونی</TableHead>
+                        <TableHead>تاریخ ورود</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {filteredSerials.map((s) => (
+                        <TableRow key={s.id}>
+                          <TableCell className="font-mono font-bold text-purple-700 dark:text-purple-400">
+                            {s.serialNumber}
+                          </TableCell>
+                          {enableHardwareMacTracking && (
+                            <TableCell className="font-mono text-slate-700 dark:text-slate-300">
+                              {s.macAddress || '-'}
+                            </TableCell>
+                          )}
+                          <TableCell className="font-bold text-slate-900 dark:text-slate-100">
+                            {s.itemTitleFa}
+                          </TableCell>
+                          <TableCell className="text-slate-700 dark:text-slate-300">
+                            {warehouses.find((w) => w.id === s.currentWarehouseId)?.titleFa || 'انبار نامشخص'}
+                          </TableCell>
+                          <TableCell>
+                            <Badge variant={SERIAL_STATUS_META[s.status]?.variant || 'neutral'} size="sm">
+                              {SERIAL_STATUS_META[s.status]?.labelFa || s.status}
+                            </Badge>
+                          </TableCell>
+                          <TableCell className="font-mono text-xs text-slate-500">
+                            {s.createdAt ? new Date(s.createdAt).toLocaleDateString('fa-IR') : '-'}
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
 
-              <button
-                type="button"
-                onClick={() => {
-                  const exportData = filteredSerials.map((s) => ({
-                    serialNumber: s.serialNumber,
-                    macAddress: s.macAddress || '-',
-                    itemTitle: s.itemTitleFa || '-',
-                    warehouse: s.warehouseTitleFa || '-',
-                    status: s.status === 'IN_STOCK' ? 'موجود' : s.status === 'DISPATCHED' ? 'تحویل‌شده' : 'سایر',
-                    party: s.lastPartyNameFa || '-',
-                  }));
-                  exportToPdf(
-                    enableHardwareMacTracking
-                      ? 'گزارش رسمی ردگیری سریال و MAC آدرس تجهیزات نظارت تصویری مهرگان'
-                      : 'گزارش رسمی ردگیری شماره سریال و وضعیت کالا',
-                    [
-                      { header: 'شماره سریال (S/N)', key: 'serialNumber' },
-                      ...(enableHardwareMacTracking ? [{ header: 'MAC شبکه', key: 'macAddress' }] : []),
-                      { header: 'شرح کالا', key: 'itemTitle' },
-                      { header: 'انبار فعلی', key: 'warehouse' },
-                      { header: 'وضعیت', key: 'status' },
-                      { header: 'طرف حساب', key: 'party' },
-                    ],
-                    exportData,
-                    {
-                      docNumber: `SER-${Date.now().toString().slice(-6)}`,
-                      summaryFa: `تعداد کل سریال‌های گزارش‌شده: ${filteredSerials.length} دستگاه`,
-                    }
-                  );
-                }}
-                className="px-3 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold rounded-lg border border-rose-200 flex items-center gap-1.5 cursor-pointer transition-colors shadow-2xs"
-                title="چاپ و خروجی PDF سریال‌ها"
-              >
-                <Download className="w-3.5 h-3.5 text-rose-600" />
-                PDF سریال‌ها
-              </button>
-            </div>
-          </div>
+                {/* Mobile View */}
+                <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
+                  {filteredSerials.map((s) => (
+                    <div key={s.id} className="p-4 space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="font-mono font-bold text-xs text-purple-700 dark:text-purple-400">
+                          {s.serialNumber}
+                        </span>
+                        <Badge variant={SERIAL_STATUS_META[s.status]?.variant || 'neutral'} size="sm">
+                          {SERIAL_STATUS_META[s.status]?.labelFa || s.status}
+                        </Badge>
+                      </div>
 
-          <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
-            <table className="w-full text-right text-xs">
-              <thead className="bg-slate-50 text-slate-600 border-b border-slate-200 font-bold">
-                <tr>
-                  <th className="p-3">شماره سریال (S/N)</th>
-                  {enableHardwareMacTracking && <th className="p-3">MAC آدرس شبکه</th>}
-                  <th className="p-3">نام و مدل کالا</th>
-                  <th className="p-3">انبار فعلی استقرار</th>
-                  <th className="p-3 text-center">وضعیت فیزیکی</th>
-                  <th className="p-3">آخرین سند ثبت‌شده</th>
-                  <th className="p-3">طرف حساب مرتبط</th>
-                  <th className="p-3">توضیحات</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 text-slate-800">
-                {filteredSerials.map((s) => (
-                  <tr key={s.id} className="hover:bg-slate-50 transition-colors">
-                    <td className="p-3 font-mono font-bold text-slate-900 whitespace-nowrap">
-                      {s.serialNumber}
-                    </td>
-                    {enableHardwareMacTracking && (
-                      <td className="p-3 font-mono text-purple-700 whitespace-nowrap">
-                        {s.macAddress || 'ندارد'}
-                      </td>
-                    )}
-                    <td className="p-3">
-                      <div className="font-bold text-slate-900">{s.itemTitleFa}</div>
-                      <div className="font-mono text-[10px] text-slate-500">{s.itemCode}</div>
-                    </td>
-                    <td className="p-3 whitespace-nowrap font-semibold text-slate-700">{s.warehouseTitleFa}</td>
-                    <td className="p-3 text-center whitespace-nowrap">
-                      <span
-                        className={`inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${
-                          SERIAL_STATUS_META[s.status]?.colorClass || 'bg-slate-100 text-slate-700'
-                        }`}
-                      >
-                        {SERIAL_STATUS_META[s.status]?.labelFa || s.status}
-                      </span>
-                    </td>
-                    <td className="p-3 font-mono text-blue-700 whitespace-nowrap">{s.lastDocNumber || '—'}</td>
-                    <td className="p-3 whitespace-nowrap text-slate-700">{s.lastPartyNameFa || '—'}</td>
-                    <td className="p-3 text-slate-500 max-w-xs truncate">{s.notesFa || '—'}</td>
-                  </tr>
-                ))}
+                      <div className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                        {s.itemTitleFa}
+                      </div>
 
-                {filteredSerials.length === 0 && (
-                  <tr>
-                    <td colSpan={8} className="p-8 text-center text-slate-400">
-                      شماره سریالی مطابق فیلتر یافت نشد.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
+                      {enableHardwareMacTracking && s.macAddress && (
+                        <div className="text-[11px] font-mono text-slate-500">
+                          MAC: {s.macAddress}
+                        </div>
+                      )}
+
+                      <div className="flex items-center justify-between text-[11px] text-slate-500 pt-1 border-t border-slate-100 dark:border-slate-800">
+                        <span>انبار: {warehouses.find((w) => w.id === s.currentWarehouseId)?.titleFa || 'انبار نامشخص'}</span>
+                        <span>{s.createdAt ? new Date(s.createdAt).toLocaleDateString('fa-IR') : '-'}</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
+          </CardContent>
+        </Card>
       )}
 
-      {/* TAB 4: WAREHOUSE DOCUMENTS */}
+      {/* --------------------------------------------------------------------- */}
+      {/* SUBTAB 4: DOCUMENTS (اسناد گردش انبار)                                */}
+      {/* --------------------------------------------------------------------- */}
       {subTab === 'DOCUMENTS' && (
-        <div className="space-y-4">
-          <div className="flex flex-wrap items-center gap-3 bg-white p-3.5 rounded-xl border border-slate-200">
-            <div className="relative flex-1 min-w-[220px]">
-              <Search className="absolute right-3 top-2.5 h-4 w-4 text-slate-400" />
-              <input
+        <Card>
+          <CardHeader className="p-4 sm:p-5 border-b border-slate-100 dark:border-slate-800 space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="space-y-1">
+                <CardTitle className="flex items-center gap-2 text-sm font-extrabold text-slate-900 dark:text-slate-100">
+                  <FileText className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                  دفتر جامع اسناد ورود، خروج، انتقال و تعدیل انبار
+                </CardTitle>
+                <CardDescription className="text-xs">
+                  {filteredDocuments.length} سند ثبت‌شده در سیستم
+                </CardDescription>
+              </div>
+
+              <Button
+                type="button"
+                variant="success"
+                size="sm"
+                onClick={() => setIsDocModalOpen(true)}
+                leftIcon={<Plus className="w-4 h-4" />}
+              >
+                ثبت سند جدید انبار
+              </Button>
+            </div>
+
+            {/* Filters */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+              <Input
                 type="text"
-                placeholder="جستجو در شماره سند، طرف حساب یا توضیحات..."
+                placeholder="جستجو در شماره سند، نام طرف حساب یا شرح..."
                 value={docSearch}
                 onChange={(e) => setDocSearch(e.target.value)}
-                className="w-full pl-3 pr-9 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none"
+                rightIcon={<Search className="w-4 h-4" />}
               />
-            </div>
 
-            <select
-              value={docTypeFilter}
-              onChange={(e) => setDocTypeFilter(e.target.value)}
-              className="px-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none"
-            >
-              <option value="ALL">همه انواع اسناد</option>
-              <option value="INBOUND_PURCHASE">رسید ورود خرید</option>
-              <option value="OUTBOUND_SALE">حواله خروج فروش</option>
-              <option value="TRANSFER">انتقال بین انبارها</option>
-              <option value="INBOUND_RETURN">برگشت از فروش مشتری</option>
-              <option value="OUTBOUND_RETURN">برگشت به تأمین‌کننده</option>
-              <option value="ADJUSTMENT_IN">تعدیل مثبت انبارگردانی</option>
-              <option value="ADJUSTMENT_OUT">تعدیل منفی انبارگردانی</option>
-            </select>
-
-            <div className="flex items-center gap-2 mr-auto">
-              <button
-                type="button"
-                onClick={() => {
-                  const exportData = filteredDocuments.map((doc) => ({
-                    docNumber: doc.docNumber,
-                    dateJalali: doc.dateJalali,
-                    docType: DOC_TYPE_META[doc.docType]?.labelFa || doc.docType,
-                    sourceWh: doc.sourceWarehouseTitleFa || '-',
-                    targetWh: doc.targetWarehouseTitleFa || '-',
-                    party: doc.partyNameFa || '-',
-                    linesCount: doc.lines.length,
-                    totalAmount: (doc.totalAmountIrr / 10).toLocaleString(),
-                  }));
-                  exportToExcel(
-                    `اسناد_انبار_${Date.now()}`,
-                    'اسناد انبارداری',
-                    [
-                      { header: 'شماره سند', key: 'docNumber', width: 16 },
-                      { header: 'تاریخ', key: 'dateJalali', width: 14 },
-                      { header: 'نوع سند', key: 'docType', width: 22 },
-                      { header: 'انبار مبدأ', key: 'sourceWh', width: 18 },
-                      { header: 'انبار مقصد', key: 'targetWh', width: 18 },
-                      { header: 'طرف تجاری', key: 'party', width: 20 },
-                      { header: 'تعداد اقلام', key: 'linesCount', width: 12 },
-                      { header: 'مبلغ کل (تومان)', key: 'totalAmount', width: 18 },
-                    ],
-                    exportData
-                  );
-                }}
-                className="px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-bold rounded-lg border border-emerald-200 flex items-center gap-1.5 cursor-pointer transition-colors shadow-2xs"
-                title="خروجی اکسل اسناد انبارداری"
+              <Select
+                value={docTypeFilter}
+                onChange={(e) => setDocTypeFilter(e.target.value)}
               >
-                <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
-                اکسل اسناد
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  const exportData = filteredDocuments.map((doc) => ({
-                    docNumber: doc.docNumber,
-                    dateJalali: doc.dateJalali,
-                    docType: DOC_TYPE_META[doc.docType]?.labelFa || doc.docType,
-                    sourceWh: doc.sourceWarehouseTitleFa || '-',
-                    targetWh: doc.targetWarehouseTitleFa || '-',
-                    party: doc.partyNameFa || '-',
-                    totalAmount: `${(doc.totalAmountIrr / 10).toLocaleString()} تومان`,
-                  }));
-                  exportToPdf(
-                    'گزارش رسمی فهرست اسناد و حواله‌های ورود و خروج انبار مهرگان',
-                    [
-                      { header: 'شماره سند', key: 'docNumber' },
-                      { header: 'تاریخ', key: 'dateJalali' },
-                      { header: 'نوع سند', key: 'docType' },
-                      { header: 'انبار مبدأ', key: 'sourceWh' },
-                      { header: 'انبار مقصد', key: 'targetWh' },
-                      { header: 'طرف تجاری', key: 'party' },
-                      { header: 'مبلغ کل', key: 'totalAmount' },
-                    ],
-                    exportData,
-                    {
-                      docNumber: `DOC-WH-${Date.now().toString().slice(-6)}`,
-                      summaryFa: `تعداد اسناد انبار: ${filteredDocuments.length} فقره`,
-                    }
-                  );
-                }}
-                className="px-3 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold rounded-lg border border-rose-200 flex items-center gap-1.5 cursor-pointer transition-colors shadow-2xs"
-                title="چاپ و خروجی PDF اسناد انبارداری"
-              >
-                <Download className="w-3.5 h-3.5 text-rose-600" />
-                PDF اسناد
-              </button>
+                <option value="ALL">همه انواع اسناد</option>
+                <option value="INBOUND_PURCHASE">رسید ورود خرید</option>
+                <option value="OUTBOUND_SALE">حواله خروج فروش</option>
+                <option value="TRANSFER">انتقال بین‌انبارها</option>
+                <option value="INBOUND_RETURN">مرجوعی از مشتری</option>
+                <option value="OUTBOUND_RETURN">مرجوع به تأمین‌کننده</option>
+                <option value="ADJUSTMENT_IN">تعدیل افزایش</option>
+                <option value="ADJUSTMENT_OUT">تعدیل کاهش</option>
+              </Select>
             </div>
-          </div>
+          </CardHeader>
 
-          <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
-            <table className="w-full text-right text-xs">
-              <thead className="bg-slate-50 text-slate-600 border-b border-slate-200 font-bold">
-                <tr>
-                  <th className="p-3">شماره سند</th>
-                  <th className="p-3">تاریخ شمسی</th>
-                  <th className="p-3">نوع سند انبار</th>
-                  <th className="p-3">انبار مبدأ</th>
-                  <th className="p-3">انبار مقصد</th>
-                  <th className="p-3">طرف تجاری</th>
-                  <th className="p-3 text-center">اقلام سند</th>
-                  <th className="p-3 text-left">مبلغ کل سند (ریال)</th>
-                  <th className="p-3 text-center">وضعیت</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 text-slate-800">
-                {filteredDocuments.map((doc) => {
-                  const meta = DOC_TYPE_META[doc.docType];
-                  const Icon = meta?.icon || FileText;
+          <CardContent className="p-0">
+            {filteredDocuments.length === 0 ? (
+              <div className="text-center py-12 text-slate-400 text-xs">
+                سند انباری مطابق فیلترهای انتخابی یافت نشد.
+              </div>
+            ) : (
+              <>
+                {/* Desktop View */}
+                <div className="hidden md:block overflow-x-auto">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>شماره سند</TableHead>
+                        <TableHead>نوع سند</TableHead>
+                        <TableHead>طرف حساب</TableHead>
+                        <TableHead>انبار مبدأ / مقصد</TableHead>
+                        <TableHead>تاریخ</TableHead>
+                        <TableHead>شرح و توضیحات</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {filteredDocuments.map((d) => (
+                        <TableRow key={d.id}>
+                          <TableCell className="font-mono font-bold text-emerald-700 dark:text-emerald-400">
+                            {d.docNumber}
+                          </TableCell>
+                          <TableCell>
+                            <Badge variant={DOC_TYPE_META[d.docType]?.variant || 'neutral'} size="sm">
+                              {DOC_TYPE_META[d.docType]?.labelFa || d.docType}
+                            </Badge>
+                          </TableCell>
+                          <TableCell className="font-bold text-slate-900 dark:text-slate-100">
+                            {d.partyNameFa || '-'}
+                          </TableCell>
+                          <TableCell className="text-slate-700 dark:text-slate-300">
+                            {d.sourceWarehouseTitleFa && `از: ${d.sourceWarehouseTitleFa} `}
+                            {d.targetWarehouseTitleFa && `به: ${d.targetWarehouseTitleFa}`}
+                          </TableCell>
+                          <TableCell className="font-mono text-xs text-slate-500">
+                            {d.dateJalali}
+                          </TableCell>
+                          <TableCell className="text-xs text-slate-500 max-w-xs truncate">
+                            {d.notesFa || '-'}
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
 
-                  return (
-                    <tr key={doc.id} className="hover:bg-slate-50 transition-colors">
-                      <td className="p-3 font-mono font-bold text-blue-700 whitespace-nowrap">
-                        {doc.docNumber}
-                      </td>
-                      <td className="p-3 font-mono whitespace-nowrap">{doc.dateJalali}</td>
-                      <td className="p-3 whitespace-nowrap">
-                        <span
-                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold border ${
-                            meta?.colorClass || 'bg-slate-100 text-slate-800'
-                          }`}
-                        >
-                          <Icon className="h-3 w-3" />
-                          <span>{meta?.labelFa || doc.docType}</span>
+                {/* Mobile View */}
+                <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
+                  {filteredDocuments.map((d) => (
+                    <div key={d.id} className="p-4 space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="font-mono font-bold text-xs text-emerald-700 dark:text-emerald-400">
+                          {d.docNumber}
                         </span>
-                      </td>
-                      <td className="p-3 whitespace-nowrap text-slate-600">{doc.sourceWarehouseTitleFa || '—'}</td>
-                      <td className="p-3 whitespace-nowrap text-slate-600">{doc.targetWarehouseTitleFa || '—'}</td>
-                      <td className="p-3 whitespace-nowrap font-medium text-slate-800">{doc.partyNameFa || '—'}</td>
-                      <td className="p-3 text-center whitespace-nowrap">
-                        <span className="font-mono font-bold text-slate-900 bg-slate-100 px-2 py-0.5 rounded">
-                          {doc.lines.length} قلم
-                        </span>
-                      </td>
-                      <td className="p-3 text-left font-mono font-bold text-slate-900 whitespace-nowrap">
-                        {doc.totalAmountIrr.toLocaleString('fa-IR')}
-                      </td>
-                      <td className="p-3 text-center whitespace-nowrap">
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                          ثبت قطعی
-                        </span>
-                      </td>
-                    </tr>
-                  );
-                })}
+                        <Badge variant={DOC_TYPE_META[d.docType]?.variant || 'neutral'} size="sm">
+                          {DOC_TYPE_META[d.docType]?.labelFa || d.docType}
+                        </Badge>
+                      </div>
 
-                {filteredDocuments.length === 0 && (
-                  <tr>
-                    <td colSpan={9} className="p-8 text-center text-slate-400">
-                      سندی مطابق جستجو یافت نشد.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
+                      <div className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                        {d.partyNameFa || 'سند داخلی انبار'}
+                      </div>
+
+                      <div className="text-[11px] text-slate-500">
+                        {d.sourceWarehouseTitleFa && `از: ${d.sourceWarehouseTitleFa} `}
+                        {d.targetWarehouseTitleFa && `به: ${d.targetWarehouseTitleFa}`}
+                      </div>
+
+                      <div className="flex items-center justify-between text-[11px] text-slate-400 font-mono pt-1 border-t border-slate-100 dark:border-slate-800">
+                        <span>{d.dateJalali}</span>
+                        <span>{d.notesFa || ''}</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
+          </CardContent>
+        </Card>
       )}
 
-      {/* TAB 5: WAREHOUSES MANAGEMENT */}
+      {/* --------------------------------------------------------------------- */}
+      {/* SUBTAB 5: WAREHOUSES (مدیریت انبارها و شعب)                           */}
+      {/* --------------------------------------------------------------------- */}
       {subTab === 'WAREHOUSES' && (
         <div className="space-y-4">
-          <div className="flex justify-between items-center bg-white p-3.5 rounded-xl border border-slate-200">
-            <div>
-              <h2 className="text-sm font-bold text-slate-900">فهرست و مشخصات انبارهای سیستم</h2>
-              <p className="text-xs text-slate-500 mt-0.5">تفکیک فیزیکی کالاهای موجود و انبارداران مسئول</p>
-            </div>
-            <button
-              type="button"
-              onClick={() => setIsWarehouseModalOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-white bg-blue-600 rounded-lg hover:bg-blue-700 transition-colors"
-            >
-              <Plus className="h-4 w-4" />
-              <span>افزودن انبار جدید</span>
-            </button>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {warehouses.map((wh) => (
-              <div key={wh.id} className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="font-mono font-bold text-xs bg-slate-100 px-2 py-0.5 rounded text-slate-700">
-                    {wh.warehouseCode}
-                  </span>
-                  {wh.isDefault && (
-                    <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200">
-                      انبار پیش‌فرض
-                    </span>
-                  )}
-                </div>
-
-                <div>
-                  <h3 className="font-black text-slate-900 text-sm">{wh.titleFa}</h3>
-                  <div className="text-xs text-slate-500 mt-1">انباردار: {wh.keeperNameFa}</div>
-                  {wh.phone && <div className="text-xs text-slate-500">تلفن: {wh.phone}</div>}
-                  {wh.addressFa && <div className="text-[11px] text-slate-400 mt-1 leading-relaxed">{wh.addressFa}</div>}
-                </div>
-
-                <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-xs">
-                  <div>
-                    <span className="text-slate-500">کل اقلام: </span>
-                    <span className="font-mono font-bold text-slate-900">{wh.totalItemsCount ?? 0}</span>
-                  </div>
-                  <div>
-                    <span className="text-slate-500">ارزش موجودی: </span>
-                    <span className="font-mono font-bold text-emerald-700">
-                      {(wh.totalValuationIrr ?? 0).toLocaleString('fa-IR')} ریال
-                    </span>
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* TAB 6: INTER-WAREHOUSE TRANSFERS MANAGEMENT */}
-      {subTab === 'TRANSFERS' && (
-        <div className="space-y-4">
-          <div className="flex flex-wrap justify-between items-center bg-white p-3.5 rounded-xl border border-slate-200 gap-3">
-            <div>
-              <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                <ArrowRightLeft className="w-4 h-4 text-indigo-600" />
-                <span>حواله‌های ترانزیت و جابجایی کالا بین شعب و انبارها</span>
-              </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                ثبت حواله انتقال از انبار مبدأ، صدور سند ترانزیت و تایید تحویل در انبار مقصد با کسر/افزایش قطعی موجودی
-              </p>
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={loadTransfers}
-                disabled={transfersLoading}
-                className="p-2 text-slate-600 bg-slate-50 border border-slate-200 rounded-lg hover:bg-slate-100 transition-colors cursor-pointer"
-                title="بروزرسانی لیست حواله‌ها"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 ${transfersLoading ? 'animate-spin text-indigo-600' : ''}`} />
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setTransferFormData({
-                    sourceWarehouseId: warehouses[0]?.id || 1,
-                    targetWarehouseId: warehouses[1]?.id || (warehouses[0]?.id === 1 ? 2 : 1),
-                    dateJalali: '1405/01/27',
-                    driverNameFa: '',
-                    vehiclePlateFa: '',
-                    notesFa: '',
-                    lines: [{ itemId: items[0]?.id || 1, quantity: 1, notesFa: '' }],
-                  });
-                  setIsTransferModalOpen(true);
-                }}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-indigo-600 rounded-lg hover:bg-indigo-700 transition-colors shadow-xs cursor-pointer"
-              >
-                <Plus className="h-4 w-4" />
-                <span>ثبت حواله ترانزیت جدید</span>
-              </button>
-            </div>
-          </div>
-
-          <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-2xs">
-            <div className="overflow-x-auto">
-              <table className="w-full text-right text-xs">
-                <thead>
-                  <tr className="bg-slate-50 text-slate-700 font-extrabold border-b border-slate-200">
-                    <th className="p-3">شماره حواله</th>
-                    <th className="p-3">تاریخ</th>
-                    <th className="p-3">انبار مبدأ (فرستنده)</th>
-                    <th className="p-3">انبار مقصد (گیرنده)</th>
-                    <th className="p-3">راننده و پلاک ناوگان</th>
-                    <th className="p-3">اقلام و مقادیر</th>
-                    <th className="p-3">وضعیت ترانزیت</th>
-                    <th className="p-3 text-center">عملیات تحویل</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {transfers.length === 0 ? (
-                    <tr>
-                      <td colSpan={8} className="p-8 text-center text-slate-400">
-                        {transfersLoading ? 'در حال بارگذاری حواله‌های ترانزیت...' : 'هیچ حواله ترانزیتی تاکنون ثبت نشده است.'}
-                      </td>
-                    </tr>
-                  ) : (
-                    transfers.map((tr) => (
-                      <tr key={tr.id} className="hover:bg-slate-50/80 transition-colors">
-                        <td className="p-3 font-mono font-bold text-indigo-700">{tr.transferNumber}</td>
-                        <td className="p-3 font-mono tabular-nums">{tr.dateJalali}</td>
-                        <td className="p-3 font-semibold text-slate-800">
-                          {tr.sourceWarehouseTitleFa || `انبار #${tr.sourceWarehouseId}`}
-                        </td>
-                        <td className="p-3 font-semibold text-slate-800">
-                          {tr.targetWarehouseTitleFa || `انبار #${tr.targetWarehouseId}`}
-                        </td>
-                        <td className="p-3 text-slate-600">
-                          {tr.driverNameFa || tr.vehiclePlateFa ? (
-                            <span>
-                              {tr.driverNameFa}
-                              {tr.vehiclePlateFa && <span className="font-mono text-[11px] text-slate-500 mr-1 font-semibold">({tr.vehiclePlateFa})</span>}
-                            </span>
-                          ) : (
-                            <span className="text-slate-400">-</span>
-                          )}
-                        </td>
-                        <td className="p-3">
-                          <div className="space-y-0.5">
-                            {tr.lines?.map((l, lIdx) => (
-                              <div key={lIdx} className="text-[11px] text-slate-700">
-                                <strong>{l.quantity}</strong> عدد {l.itemTitleFa || `کالا #${l.itemId}`}
-                              </div>
-                            ))}
-                          </div>
-                        </td>
-                        <td className="p-3">
-                          <span
-                            className={`px-2 py-0.5 rounded-full text-[10px] font-black border ${
-                              tr.status === 'COMPLETED'
-                                ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                                : 'bg-amber-50 text-amber-800 border-amber-200'
-                            }`}
-                          >
-                            {tr.status === 'COMPLETED' ? 'تحویل قطعی در مقصد' : 'در حال انتقال و ترانزیت'}
-                          </span>
-                        </td>
-                        <td className="p-3 text-center">
-                          {tr.status !== 'COMPLETED' ? (
-                            <button
-                              type="button"
-                              onClick={() => handleReceiveTransfer(tr.id)}
-                              disabled={transferReceivingId === tr.id}
-                              className="px-2.5 py-1 text-[11px] font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg transition-colors cursor-pointer disabled:opacity-50"
-                            >
-                              {transferReceivingId === tr.id ? 'در حال ثبت...' : 'تأیید تحویل در مقصد'}
-                            </button>
-                          ) : (
-                            <span className="text-slate-400 text-[11px] font-bold">تسویه شده</span>
-                          )}
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* MODAL: CREATE INTER-WAREHOUSE TRANSFER */}
-      {isTransferModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-xs">
-          <div className="bg-white rounded-2xl max-w-xl w-full max-h-[90vh] overflow-y-auto p-6 space-y-4 border border-slate-200 shadow-xl">
-            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-              <h3 className="text-sm font-black text-slate-900 flex items-center gap-2">
-                <ArrowRightLeft className="w-4 h-4 text-indigo-600" />
-                <span>ثبت حواله ترانزیت بین شعب و انبارها</span>
-              </h3>
-              <button
-                type="button"
-                onClick={() => setIsTransferModalOpen(false)}
-                className="text-slate-400 hover:text-slate-700"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            <form onSubmit={handleSaveTransfer} className="space-y-4 text-xs">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <label className="font-bold text-slate-700">انبار مبدأ (فرستنده) *</label>
-                  <select
-                    value={transferFormData.sourceWarehouseId}
-                    onChange={(e) =>
-                      setTransferFormData({ ...transferFormData, sourceWarehouseId: Number(e.target.value) })
-                    }
-                    className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg font-bold"
-                  >
-                    {warehouses.map((w) => (
-                      <option key={w.id} value={w.id}>
-                        {w.titleFa} ({w.warehouseCode})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="space-y-1">
-                  <label className="font-bold text-slate-700">انبار مقصد (گیرنده) *</label>
-                  <select
-                    value={transferFormData.targetWarehouseId}
-                    onChange={(e) =>
-                      setTransferFormData({ ...transferFormData, targetWarehouseId: Number(e.target.value) })
-                    }
-                    className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg font-bold"
-                  >
-                    {warehouses.map((w) => (
-                      <option key={w.id} value={w.id}>
-                        {w.titleFa} ({w.warehouseCode})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="space-y-1">
-                  <label className="font-bold text-slate-700">تاریخ شمسی ترانزیت *</label>
-                  <input
-                    type="text"
-                    required
-                    value={transferFormData.dateJalali}
-                    onChange={(e) => setTransferFormData({ ...transferFormData, dateJalali: e.target.value })}
-                    className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg font-mono"
-                  />
-                </div>
-
-                <div className="space-y-1">
-                  <label className="font-bold text-slate-700">نام راننده / متصدی حمل</label>
-                  <input
-                    type="text"
-                    value={transferFormData.driverNameFa}
-                    onChange={(e) => setTransferFormData({ ...transferFormData, driverNameFa: e.target.value })}
-                    placeholder="نام و نام خانوادگی راننده"
-                    className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg"
-                  />
-                </div>
-
-                <div className="space-y-1 sm:col-span-2">
-                  <label className="font-bold text-slate-700">شماره پلاک خودرو ترانزیت</label>
-                  <input
-                    type="text"
-                    value={transferFormData.vehiclePlateFa}
-                    onChange={(e) => setTransferFormData({ ...transferFormData, vehiclePlateFa: e.target.value })}
-                    placeholder="مثال: ۲۲ ب ۱۲۳ ایران ۱۱"
-                    className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg font-mono"
-                  />
-                </div>
+          <Card>
+            <CardHeader className="p-4 sm:p-5 border-b border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="space-y-1">
+                <CardTitle className="flex items-center gap-2 text-sm font-extrabold text-slate-900 dark:text-slate-100">
+                  <Warehouse className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                  مدیریت انبارها و مراکز نگهداری کالا
+                </CardTitle>
+                <CardDescription className="text-xs">
+                  {warehouses.length} انبار فیزیکی فعال در سیستم
+                </CardDescription>
               </div>
 
-              {/* Items in transfer */}
-              <div className="space-y-2 pt-2 border-t border-slate-100">
-                <div className="flex items-center justify-between">
-                  <span className="font-bold text-slate-800">اقلام محموله ترانزیت:</span>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setTransferFormData({
-                        ...transferFormData,
-                        lines: [...transferFormData.lines, { itemId: items[0]?.id || 1, quantity: 1, notesFa: '' }],
-                      })
-                    }
-                    className="text-xs text-indigo-600 hover:text-indigo-800 font-bold flex items-center gap-1 cursor-pointer"
+              <Button
+                type="button"
+                variant="primary"
+                size="sm"
+                onClick={() => setIsWarehouseModalOpen(true)}
+                leftIcon={<Plus className="w-4 h-4" />}
+              >
+                تعریف انبار جدید
+              </Button>
+            </CardHeader>
+
+            <CardContent className="p-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                {warehouses.map((w) => (
+                  <div
+                    key={w.id}
+                    className="p-4 rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/40 space-y-3 hover:border-indigo-300 transition-all"
                   >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>افزودن ردیف کالا</span>
-                  </button>
-                </div>
-
-                {transferFormData.lines.map((line, idx) => (
-                  <div key={idx} className="flex items-center gap-2 bg-slate-50 p-2.5 rounded-xl border border-slate-200">
-                    <div className="flex-1">
-                      <select
-                        value={line.itemId}
-                        onChange={(e) => {
-                          const updated = [...transferFormData.lines];
-                          updated[idx].itemId = Number(e.target.value);
-                          setTransferFormData({ ...transferFormData, lines: updated });
-                        }}
-                        className="w-full p-1.5 bg-white border border-slate-200 rounded-lg font-bold"
-                      >
-                        {items.map((itm) => (
-                          <option key={itm.id} value={itm.id}>
-                            {itm.titleFa} ({itm.itemCode})
-                          </option>
-                        ))}
-                      </select>
+                    <div className="flex items-center justify-between">
+                      <span className="font-mono font-bold text-xs text-indigo-700 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/40 px-2 py-0.5 rounded-lg border border-indigo-200 dark:border-indigo-800">
+                        {w.warehouseCode}
+                      </span>
+                      {w.isDefault && (
+                        <Badge variant="success" size="sm">
+                          انبار پیش‌فرض سیستم
+                        </Badge>
+                      )}
                     </div>
 
-                    <div className="w-24">
-                      <input
-                        type="number"
-                        min="1"
-                        value={line.quantity}
-                        onChange={(e) => {
-                          const updated = [...transferFormData.lines];
-                          updated[idx].quantity = Math.max(1, Number(e.target.value));
-                          setTransferFormData({ ...transferFormData, lines: updated });
-                        }}
-                        placeholder="تعداد"
-                        className="w-full p-1.5 bg-white border border-slate-200 rounded-lg text-center font-mono font-bold"
-                      />
-                    </div>
+                    <h4 className="text-sm font-black text-slate-900 dark:text-slate-100">
+                      {w.titleFa}
+                    </h4>
 
-                    {transferFormData.lines.length > 1 && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const updated = transferFormData.lines.filter((_, i) => i !== idx);
-                          setTransferFormData({ ...transferFormData, lines: updated });
-                        }}
-                        className="p-1.5 text-rose-500 hover:bg-rose-50 rounded-lg cursor-pointer"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    )}
+                    <div className="space-y-1.5 text-xs text-slate-600 dark:text-slate-400">
+                      <div className="flex items-center gap-1.5">
+                        <User className="w-3.5 h-3.5 text-slate-400" />
+                        <span>مسئول / انباردار: {w.keeperNameFa || 'ثبت نشده'}</span>
+                      </div>
+                      {w.phone && (
+                        <div className="flex items-center gap-1.5 font-mono">
+                          <Phone className="w-3.5 h-3.5 text-slate-400" />
+                          <span>{w.phone}</span>
+                        </div>
+                      )}
+                      {w.addressFa && (
+                        <div className="flex items-start gap-1.5">
+                          <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0 mt-0.5" />
+                          <span className="text-[11px] leading-relaxed">{w.addressFa}</span>
+                        </div>
+                      )}
+                    </div>
                   </div>
                 ))}
               </div>
-
-              <div className="space-y-1">
-                <label className="font-bold text-slate-700">توضیحات و یادداشت ترانزیت</label>
-                <textarea
-                  rows={2}
-                  value={transferFormData.notesFa}
-                  onChange={(e) => setTransferFormData({ ...transferFormData, notesFa: e.target.value })}
-                  placeholder="توضیحات مربوط به محموله و مقصد"
-                  className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg"
-                />
-              </div>
-
-              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200">
-                <button
-                  type="button"
-                  onClick={() => setIsTransferModalOpen(false)}
-                  className="px-4 py-2 text-xs font-semibold text-slate-700 bg-slate-100 rounded-lg hover:bg-slate-200 cursor-pointer"
-                >
-                  انصراف
-                </button>
-                <button
-                  type="submit"
-                  className="px-5 py-2 text-xs font-bold text-white bg-indigo-600 rounded-lg hover:bg-indigo-700 shadow-sm cursor-pointer"
-                >
-                  صدور حواله ترانزیت
-                </button>
-              </div>
-            </form>
-          </div>
+            </CardContent>
+          </Card>
         </div>
       )}
 
-      {/* MODAL 1: CREATE OR EDIT ITEM */}
-      {isItemModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-xs">
-          <div className="bg-white rounded-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 space-y-5 border border-slate-200 shadow-xl">
-            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-              <h3 className="text-base font-black text-slate-900">
-                {editingItem ? 'ویرایش مشخصات فنی و تجاری کالا' : 'تعریف کالای جدید در سیستم'}
-              </h3>
-              <button
-                type="button"
-                onClick={() => setIsItemModalOpen(false)}
-                className="text-slate-400 hover:text-slate-700"
-              >
-                <X className="h-5 w-5" />
-              </button>
+      {/* --------------------------------------------------------------------- */}
+      {/* SUBTAB 6: TRANSFERS (ترانزیت و انتقال بین شعب)                        */}
+      {/* --------------------------------------------------------------------- */}
+      {subTab === 'TRANSFERS' && (
+        <Card>
+          <CardHeader className="p-4 sm:p-5 border-b border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="space-y-1">
+              <CardTitle className="flex items-center gap-2 text-sm font-extrabold text-slate-900 dark:text-slate-100">
+                <Truck className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                حواله‌های ترانزیت و جابه‌جایی کالا بین شعب
+              </CardTitle>
+              <CardDescription className="text-xs">
+                {transfers.length} محموله ثبت‌شده با امکان کنترل وضعیت تحویل و پلاک ناوگان
+              </CardDescription>
             </div>
 
-            <form onSubmit={handleSaveItem} className="space-y-4 text-xs">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-                <div className="space-y-1">
-                  <label className="font-bold text-slate-700">عنوان فارسی کالا *</label>
-                  <input
-                    type="text"
-                    required
-                    value={itemFormData.titleFa}
-                    onChange={(e) => setItemFormData({ ...itemFormData, titleFa: e.target.value })}
-                    placeholder="مثال: دوربین مداربسته دام داهوا 4MP استارلایت"
-                    className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-blue-500"
-                  />
-                </div>
+            <Button
+              type="button"
+              variant="primary"
+              size="sm"
+              onClick={() => setIsTransferModalOpen(true)}
+              leftIcon={<Plus className="w-4 h-4" />}
+            >
+              ثبت حواله ترانزیت جدید
+            </Button>
+          </CardHeader>
 
-                <div className="space-y-1">
-                  <label className="font-bold text-slate-700">مدل سخت‌افزاری (Model Number) *</label>
-                  <input
-                    type="text"
-                    required
-                    value={itemFormData.model}
-                    onChange={(e) => setItemFormData({ ...itemFormData, model: e.target.value })}
-                    placeholder="مثال: IPC-HDW2431T-AS-S2"
-                    className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg font-mono focus:outline-none focus:ring-1 focus:ring-blue-500"
-                  />
-                </div>
-
-                <div className="space-y-1">
-                  <label className="font-bold text-slate-700">دسته‌بندی کالا *</label>
-                  <select
-                    value={itemFormData.categoryId}
-                    onChange={(e) => setItemFormData({ ...itemFormData, categoryId: Number(e.target.value) })}
-                    className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none"
-                  >
-                    {categories.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.nameFa}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="space-y-1">
-                  <label className="font-bold text-slate-700">برند سازنده *</label>
-                  <select
-                    value={itemFormData.brandId}
-                    onChange={(e) => setItemFormData({ ...itemFormData, brandId: Number(e.target.value) })}
-                    className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none"
-                  >
-                    {brands.map((b) => (
-                      <option key={b.id} value={b.id}>
-                        {b.nameFa} ({b.nameEn})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="space-y-1">
-                  <label className="font-bold text-slate-700">واحد سنجش *</label>
-                  <select
-                    value={itemFormData.unitId}
-                    onChange={(e) => setItemFormData({ ...itemFormData, unitId: Number(e.target.value) })}
-                    className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none"
-                  >
-                    {units.map((u) => (
-                      <option key={u.id} value={u.id}>
-                        {u.nameFa}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="space-y-1">
-                  <label className="font-bold text-slate-700">بارکد تجاری (EAN / UPC / داخلی)</label>
-                  <input
-                    type="text"
-                    value={itemFormData.barcode}
-                    onChange={(e) => setItemFormData({ ...itemFormData, barcode: e.target.value })}
-                    placeholder="مثال: 6939555811011"
-                    className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg font-mono focus:outline-none"
-                  />
-                </div>
-
-                <div className="space-y-1">
-                  <label className="font-bold text-slate-700">قیمت خرید برآورد شده (ریال)</label>
-                  <PriceInput
-                    min={0}
-                    value={itemFormData.purchasePriceIrr}
-                    onChange={(val) => setItemFormData({ ...itemFormData, purchasePriceIrr: val })}
-                    className="w-full"
-                    unit="ریال"
-                  />
-                </div>
-
-                <div className="space-y-1">
-                  <label className="font-bold text-slate-700">قیمت فروش پیش‌فرض (ریال)</label>
-                  <PriceInput
-                    min={0}
-                    value={itemFormData.salePriceIrr}
-                    onChange={(val) => setItemFormData({ ...itemFormData, salePriceIrr: val })}
-                    className="w-full"
-                    unit="ریال"
-                  />
-                </div>
-
-                <div className="space-y-1">
-                  <label className="font-bold text-slate-700">حداقل موجودی هشدار (نقطه سفارش)</label>
-                  <input
-                    type="number"
-                    min="0"
-                    value={itemFormData.minStockAlert}
-                    onChange={(e) => setItemFormData({ ...itemFormData, minStockAlert: Number(e.target.value) })}
-                    className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg font-mono focus:outline-none"
-                  />
-                </div>
-
-                <div className="space-y-1">
-                  <label className="font-bold text-slate-700">حداکثر سقف مجاز انبار</label>
-                  <input
-                    type="number"
-                    min="0"
-                    value={itemFormData.maxStockLevel}
-                    onChange={(e) => setItemFormData({ ...itemFormData, maxStockLevel: Number(e.target.value) })}
-                    className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg font-mono focus:outline-none"
-                  />
-                </div>
+          <CardContent className="p-0">
+            {transfersLoading ? (
+              <div className="text-center py-12 text-slate-400 text-xs flex items-center justify-center gap-2">
+                <RefreshCw className="w-4 h-4 animate-spin text-indigo-600" />
+                <span>در حال فراخوانی محموله‌های ترانزیت...</span>
               </div>
-
-              {/* Serial / MAC Options */}
-              <div className="p-3 bg-purple-50/60 rounded-xl border border-purple-200 space-y-2">
-                <div className="font-bold text-purple-900">سیاست رهگیری فیزیکی اقلام</div>
-                <div className="flex flex-wrap gap-6">
-                  <label className="flex items-center gap-2 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={itemFormData.isSerialized}
-                      onChange={(e) => setItemFormData({ ...itemFormData, isSerialized: e.target.checked })}
-                      className="rounded border-purple-300 text-purple-600 focus:ring-purple-500"
-                    />
-                    <span className="font-semibold text-purple-900">کالای سریال‌دار است (ردیابی شماره سریال یونیک)</span>
-                  </label>
-
-                  {enableHardwareMacTracking && (
-                    <label className="flex items-center gap-2 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={itemFormData.hasMacAddress}
-                        onChange={(e) => setItemFormData({ ...itemFormData, hasMacAddress: e.target.checked })}
-                        className="rounded border-purple-300 text-purple-600 focus:ring-purple-500"
-                      />
-                      <span className="font-semibold text-purple-900">دارای MAC آدرس شبکه است (تجهیزات IP / سوییچ / NVR)</span>
-                    </label>
-                  )}
-                </div>
+            ) : transfers.length === 0 ? (
+              <div className="text-center py-12 text-slate-400 text-xs">
+                هیچ حواله ترانزیتی ثبت نشده است.
               </div>
-
-              {/* Technical Specifications */}
-              {enableHardwareMacTracking && (
-                <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-2">
-                  <div className="font-bold text-slate-800">مشخصات فنی دوربین و تجهیزات نظارتی</div>
-                  <div className="grid grid-cols-2 md:grid-cols-3 gap-2.5">
-                    <div>
-                      <label className="text-[11px] text-slate-600">رزولوشن تصویر</label>
-                      <input
-                        type="text"
-                        value={itemFormData.specResolution}
-                        onChange={(e) => setItemFormData({ ...itemFormData, specResolution: e.target.value })}
-                        placeholder="4MP / 8MP 4K"
-                        className="w-full p-1.5 text-xs bg-white border border-slate-200 rounded focus:outline-none"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-[11px] text-slate-600">نوع لنز</label>
-                      <input
-                        type="text"
-                        value={itemFormData.specLens}
-                        onChange={(e) => setItemFormData({ ...itemFormData, specLens: e.target.value })}
-                        placeholder="2.8mm / وریفوکال"
-                        className="w-full p-1.5 text-xs bg-white border border-slate-200 rounded focus:outline-none"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-[11px] text-slate-600">برد دید در شب</label>
-                      <input
-                        type="text"
-                        value={itemFormData.specNightVision}
-                        onChange={(e) => setItemFormData({ ...itemFormData, specNightVision: e.target.value })}
-                        placeholder="30m Smart IR / ColorVu"
-                        className="w-full p-1.5 text-xs bg-white border border-slate-200 rounded focus:outline-none"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-[11px] text-slate-600">استاندارد بدنه</label>
-                      <input
-                        type="text"
-                        value={itemFormData.specCasing}
-                        onChange={(e) => setItemFormData({ ...itemFormData, specCasing: e.target.value })}
-                        placeholder="IP67 فلزی ضدآب"
-                        className="w-full p-1.5 text-xs bg-white border border-slate-200 rounded focus:outline-none"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-[11px] text-slate-600">فشرده‌سازی</label>
-                      <input
-                        type="text"
-                        value={itemFormData.specCompression}
-                        onChange={(e) => setItemFormData({ ...itemFormData, specCompression: e.target.value })}
-                        placeholder="H.265+ / AcuSense"
-                        className="w-full p-1.5 text-xs bg-white border border-slate-200 rounded focus:outline-none"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-[11px] text-slate-600">پشتیبانی PoE</label>
-                      <select
-                        value={itemFormData.specPoe}
-                        onChange={(e) => setItemFormData({ ...itemFormData, specPoe: e.target.value })}
-                        className="w-full p-1.5 text-xs bg-white border border-slate-200 rounded focus:outline-none"
-                      >
-                        <option value="true">دارد (PoE)</option>
-                        <option value="false">ندارد</option>
-                      </select>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200">
-                <button
-                  type="button"
-                  onClick={() => setIsItemModalOpen(false)}
-                  className="px-4 py-2 text-xs font-semibold text-slate-700 bg-slate-100 rounded-lg hover:bg-slate-200"
-                >
-                  انصراف
-                </button>
-                <button
-                  type="submit"
-                  className="px-5 py-2 text-xs font-bold text-white bg-blue-600 rounded-lg hover:bg-blue-700 shadow-sm"
-                >
-                  {editingItem ? 'ذخیره تغییرات کالا' : 'ثبت قطعی کالا'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* MODAL 2: CREATE INVENTORY DOCUMENT */}
-      {isDocModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-xs">
-          <div className="bg-white rounded-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 space-y-5 border border-slate-200 shadow-xl">
-            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-              <h3 className="text-base font-black text-slate-900">ثبت سند عملیاتی انبارداری</h3>
-              <button
-                type="button"
-                onClick={() => setIsDocModalOpen(false)}
-                className="text-slate-400 hover:text-slate-700"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            <form onSubmit={handleSaveDocument} className="space-y-4 text-xs">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-                <div className="space-y-1">
-                  <label className="font-bold text-slate-700">نوع سند انبار *</label>
-                  <select
-                    value={docFormData.docType}
-                    onChange={(e) =>
-                      setDocFormData({ ...docFormData, docType: e.target.value as InventoryDocType })
-                    }
-                    className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg font-bold text-slate-900 focus:outline-none"
-                  >
-                    <option value="INBOUND_PURCHASE">رسید ورود خرید (ورود به انبار)</option>
-                    <option value="OUTBOUND_SALE">حواله خروج فروش (خروج از انبار)</option>
-                    <option value="TRANSFER">انتقال بین انبارها</option>
-                    <option value="INBOUND_RETURN">برگشت از فروش مشتری (مرجوعی به انبار)</option>
-                    <option value="OUTBOUND_RETURN">برگشت به تأمین‌کننده</option>
-                    <option value="ADJUSTMENT_IN">تعدیل مثبت انبارگردانی</option>
-                    <option value="ADJUSTMENT_OUT">تعدیل منفی انبارگردانی</option>
-                  </select>
-                </div>
-
-                <div className="space-y-1">
-                  <label className="font-bold text-slate-700">تاریخ شمسی سند *</label>
-                  <input
-                    type="text"
-                    required
-                    value={docFormData.dateJalali}
-                    onChange={(e) => setDocFormData({ ...docFormData, dateJalali: e.target.value })}
-                    className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg font-mono focus:outline-none"
-                  />
-                </div>
-
-                {(docFormData.docType === 'OUTBOUND_SALE' ||
-                  docFormData.docType === 'TRANSFER' ||
-                  docFormData.docType === 'OUTBOUND_RETURN' ||
-                  docFormData.docType === 'ADJUSTMENT_OUT') && (
-                  <div className="space-y-1">
-                    <label className="font-bold text-slate-700 flex items-center justify-between">
-                      <span>انبار مبدأ (خروج کالا) *</span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setQuickMasterWarehouseTarget('SOURCE');
-                          setQuickMasterType('WAREHOUSE');
-                        }}
-                        className="text-[10px] text-blue-600 hover:text-blue-800 font-bold flex items-center gap-0.5 cursor-pointer"
-                        title="افزودن سریع انبار جدید"
-                      >
-                        <Plus className="w-3 h-3" />
-                        <span>انبار جدید</span>
-                      </button>
-                    </label>
-                    <div className="flex items-center gap-1.5">
-                      <select
-                        value={docFormData.sourceWarehouseId}
-                        onChange={(e) =>
-                          setDocFormData({ ...docFormData, sourceWarehouseId: Number(e.target.value) })
-                        }
-                        className="flex-1 p-2 bg-slate-50 border border-slate-200 rounded-lg font-bold text-rose-800 focus:outline-none"
-                      >
-                        {warehouses.map((w) => (
-                          <option key={w.id} value={w.id}>
-                            {w.titleFa}
-                          </option>
-                        ))}
-                      </select>
-                      <QuickAddButton
-                        onClick={() => {
-                          setQuickMasterWarehouseTarget('SOURCE');
-                          setQuickMasterType('WAREHOUSE');
-                        }}
-                        title="افزودن سریع انبار جدید"
-                      />
-                    </div>
-                  </div>
-                )}
-
-                {(docFormData.docType === 'INBOUND_PURCHASE' ||
-                  docFormData.docType === 'TRANSFER' ||
-                  docFormData.docType === 'INBOUND_RETURN' ||
-                  docFormData.docType === 'ADJUSTMENT_IN') && (
-                  <div className="space-y-1">
-                    <label className="font-bold text-slate-700 flex items-center justify-between">
-                      <span>انبار مقصد (ورود کالا) *</span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setQuickMasterWarehouseTarget('TARGET');
-                          setQuickMasterType('WAREHOUSE');
-                        }}
-                        className="text-[10px] text-emerald-600 hover:text-emerald-800 font-bold flex items-center gap-0.5 cursor-pointer"
-                        title="افزودن سریع انبار جدید"
-                      >
-                        <Plus className="w-3 h-3" />
-                        <span>انبار جدید</span>
-                      </button>
-                    </label>
-                    <div className="flex items-center gap-1.5">
-                      <select
-                        value={docFormData.targetWarehouseId}
-                        onChange={(e) =>
-                          setDocFormData({ ...docFormData, targetWarehouseId: Number(e.target.value) })
-                        }
-                        className="flex-1 p-2 bg-slate-50 border border-slate-200 rounded-lg font-bold text-emerald-800 focus:outline-none"
-                      >
-                        {warehouses.map((w) => (
-                          <option key={w.id} value={w.id}>
-                            {w.titleFa}
-                          </option>
-                        ))}
-                      </select>
-                      <QuickAddButton
-                        onClick={() => {
-                          setQuickMasterWarehouseTarget('TARGET');
-                          setQuickMasterType('WAREHOUSE');
-                        }}
-                        title="افزودن سریع انبار جدید"
-                      />
-                    </div>
-                  </div>
-                )}
-
-                <div className="space-y-1">
-                  <label className="font-bold text-slate-700 flex items-center justify-between">
-                    <span>طرف تجاری / مشتری / تأمین‌کننده</span>
-                    <button
-                      type="button"
-                      onClick={() => setQuickMasterType('PARTY')}
-                      className="text-[10px] text-indigo-600 hover:text-indigo-800 font-bold flex items-center gap-0.5 cursor-pointer"
-                      title="افزودن شخص جدید"
-                    >
-                      <Plus className="w-3 h-3" />
-                      <span>شخص جدید</span>
-                    </button>
-                  </label>
-                  <div className="flex items-center gap-1.5">
-                    <select
-                      value={docFormData.partyId}
-                      onChange={(e) => setDocFormData({ ...docFormData, partyId: Number(e.target.value) })}
-                      className="flex-1 p-2 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none"
-                    >
-                      {(foundationData.parties || []).map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.fullName} ({p.partyCode})
-                        </option>
+            ) : (
+              <>
+                {/* Desktop View */}
+                <div className="hidden md:block overflow-x-auto">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>شماره ترانزیت</TableHead>
+                        <TableHead>انبار مبدأ</TableHead>
+                        <TableHead>انبار مقصد</TableHead>
+                        <TableHead>راننده / ناوگان</TableHead>
+                        <TableHead>تاریخ اعزام</TableHead>
+                        <TableHead>وضعیت محموله</TableHead>
+                        <TableHead className="text-center">اقدام تحویل</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {transfers.map((tr) => (
+                        <TableRow key={tr.id}>
+                          <TableCell className="font-mono font-bold text-indigo-700 dark:text-indigo-400">
+                            {tr.transferNumber}
+                          </TableCell>
+                          <TableCell className="font-bold text-slate-900 dark:text-slate-100">
+                            {tr.sourceWarehouseTitleFa}
+                          </TableCell>
+                          <TableCell className="font-bold text-slate-900 dark:text-slate-100">
+                            {tr.targetWarehouseTitleFa}
+                          </TableCell>
+                          <TableCell className="text-slate-600 dark:text-slate-400">
+                            {tr.driverNameFa ? `${tr.driverNameFa} (${tr.vehiclePlateFa || '-'})` : '-'}
+                          </TableCell>
+                          <TableCell className="font-mono text-xs text-slate-500">
+                            {tr.dateJalali}
+                          </TableCell>
+                          <TableCell>
+                            <Badge variant={tr.status === 'COMPLETED' ? 'success' : 'warning'} size="sm">
+                              {tr.status === 'COMPLETED' ? 'تحویل قطعی شده' : 'در حال حمل / ترانزیت'}
+                            </Badge>
+                          </TableCell>
+                          <TableCell className="text-center">
+                            {tr.status !== 'COMPLETED' && (
+                              <Button
+                                type="button"
+                                variant="success"
+                                size="sm"
+                                className="h-7 px-3 text-xs"
+                                isLoading={transferReceivingId === tr.id}
+                                onClick={() => handleReceiveTransfer(tr.id)}
+                              >
+                                تحویل در مقصد
+                              </Button>
+                            )}
+                          </TableCell>
+                        </TableRow>
                       ))}
-                    </select>
-                    <QuickAddButton
-                      onClick={() => setQuickMasterType('PARTY')}
-                      title="افزودن سریع شخص جدید"
-                    />
-                  </div>
+                    </TableBody>
+                  </Table>
                 </div>
 
-                <div className="space-y-1">
-                  <label className="font-bold text-slate-700">کالای مورد نظر *</label>
-                  <select
-                    value={docFormData.itemId}
+                {/* Mobile View */}
+                <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
+                  {transfers.map((tr) => (
+                    <div key={tr.id} className="p-4 space-y-2.5">
+                      <div className="flex items-center justify-between">
+                        <span className="font-mono font-bold text-xs text-indigo-700 dark:text-indigo-400">
+                          {tr.transferNumber}
+                        </span>
+                        <Badge variant={tr.status === 'COMPLETED' ? 'success' : 'warning'} size="sm">
+                          {tr.status === 'COMPLETED' ? 'تحویل شده' : 'در حال حمل'}
+                        </Badge>
+                      </div>
+
+                      <div className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                        {tr.sourceWarehouseTitleFa} ──► {tr.targetWarehouseTitleFa}
+                      </div>
+
+                      {tr.driverNameFa && (
+                        <div className="text-[11px] text-slate-500">
+                          راننده: {tr.driverNameFa} {tr.vehiclePlateFa && `(${tr.vehiclePlateFa})`}
+                        </div>
+                      )}
+
+                      <div className="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-slate-800">
+                        <span className="font-mono text-[11px] text-slate-500">{tr.dateJalali}</span>
+                        {tr.status !== 'COMPLETED' && (
+                          <Button
+                            type="button"
+                            variant="success"
+                            size="sm"
+                            className="h-7 text-xs"
+                            isLoading={transferReceivingId === tr.id}
+                            onClick={() => handleReceiveTransfer(tr.id)}
+                          >
+                            تأیید تحویل در مقصد
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
+          </CardContent>
+        </Card>
+      )}
+
+      {/* --------------------------------------------------------------------- */}
+      {/* MODAL 1: ITEM CREATE / EDIT (فرم چندبخشی کاتالوگ کالا)                  */}
+      {/* --------------------------------------------------------------------- */}
+      <ItemFormModal
+        isOpen={isItemModalOpen}
+        onClose={() => {
+          setIsItemModalOpen(false);
+          setEditingItem(null);
+        }}
+        editingItem={editingItem}
+        formData={itemFormData}
+        setFormData={setItemFormData}
+        categories={categories}
+        brands={brands}
+        units={units}
+        onSubmit={handleSaveItem}
+        isSubmitting={isSubmittingItem}
+        onQuickAdd={(type) => {
+          if (type === 'CATEGORY' || type === 'BRAND' || type === 'UNIT') {
+            setSubTab('ITEMS');
+          }
+        }}
+        enableHardwareMacTracking={enableHardwareMacTracking}
+      />
+
+      {/* --------------------------------------------------------------------- */}
+      {/* MODAL 2: INVENTORY DOCUMENT (رسید، حواله، انتقال، تعدیل)              */}
+      {/* --------------------------------------------------------------------- */}
+      <InventoryDocModal
+        isOpen={isDocModalOpen}
+        onClose={() => setIsDocModalOpen(false)}
+        docFormData={docFormData}
+        setDocFormData={setDocFormData}
+        warehouses={warehouses}
+        parties={foundationData.parties || []}
+        items={items}
+        onSubmit={handleSaveDocument}
+        isSubmitting={isSubmittingDoc}
+        onQuickAdd={(type) => {
+          if (type === 'WAREHOUSE') setQuickMasterType('WAREHOUSE');
+          else if (type === 'PARTY') setQuickMasterType('PARTY');
+        }}
+        enableHardwareMacTracking={enableHardwareMacTracking}
+      />
+
+      {/* --------------------------------------------------------------------- */}
+      {/* MODAL 3: WAREHOUSE CREATE (افتتاح انبار جدید)                         */}
+      {/* --------------------------------------------------------------------- */}
+      <Modal
+        isOpen={isWarehouseModalOpen}
+        onClose={() => setIsWarehouseModalOpen(false)}
+        title={
+          <span className="flex items-center gap-2">
+            <Warehouse className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
+            تعریف و افتتاح انبار یا شعبه جدید
+          </span>
+        }
+        subtitle="ایجاد انبار فیزیکی جهت نگهداری کالاها، تفکیک موجودی و گردش ترانزیت"
+      >
+        <form onSubmit={handleSaveWarehouse} className="space-y-4">
+          <Input
+            label="کد انبار (اختیاری):"
+            placeholder="مثال: WH-03"
+            value={whFormData.warehouseCode}
+            onChange={(e) => setWhFormData((prev) => ({ ...prev, warehouseCode: e.target.value }))}
+            className="font-mono text-left"
+          />
+
+          <Input
+            label="عنوان انبار:"
+            placeholder="مثال: انبار فنی و گارانتی مرکزی"
+            value={whFormData.titleFa}
+            onChange={(e) => setWhFormData((prev) => ({ ...prev, titleFa: e.target.value }))}
+            required
+          />
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <Input
+              label="نام متصدی / انباردار:"
+              placeholder="مثال: علی حسینی"
+              value={whFormData.keeperNameFa}
+              onChange={(e) => setWhFormData((prev) => ({ ...prev, keeperNameFa: e.target.value }))}
+            />
+
+            <Input
+              label="تلفن تماس انبار:"
+              placeholder="021-..."
+              value={whFormData.phone}
+              onChange={(e) => setWhFormData((prev) => ({ ...prev, phone: e.target.value }))}
+              className="font-mono text-left"
+            />
+          </div>
+
+          <Input
+            label="آدرس پستی انبار:"
+            placeholder="تهران، خیابان جمهوری..."
+            value={whFormData.addressFa}
+            onChange={(e) => setWhFormData((prev) => ({ ...prev, addressFa: e.target.value }))}
+          />
+
+          <label className="flex items-center gap-2 text-xs font-bold text-slate-800 dark:text-slate-200 cursor-pointer pt-1">
+            <input
+              type="checkbox"
+              checked={whFormData.isDefault}
+              onChange={(e) => setWhFormData((prev) => ({ ...prev, isDefault: e.target.checked }))}
+              className="rounded text-indigo-600 focus:ring-indigo-500"
+            />
+            <span>تنظیم به عنوان انبار پیش‌فرض سیستم برای خرید و فروش</span>
+          </label>
+
+          <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-100 dark:border-slate-800">
+            <Button type="button" variant="outline" size="sm" onClick={() => setIsWarehouseModalOpen(false)}>
+              انصراف
+            </Button>
+            <Button type="submit" variant="primary" size="sm" isLoading={isSubmittingWarehouse}>
+              ثبت و ایجاد انبار
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* --------------------------------------------------------------------- */}
+      {/* MODAL 4: TRANSIT SHIPMENT (حواله ترانزیت بین انبارها)                  */}
+      {/* --------------------------------------------------------------------- */}
+      <Modal
+        isOpen={isTransferModalOpen}
+        onClose={() => setIsTransferModalOpen(false)}
+        size="lg"
+        title={
+          <span className="flex items-center gap-2">
+            <Truck className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
+            ثبت حواله ترانزیت و جابه‌جایی کالا بین شعب
+          </span>
+        }
+        subtitle="اعزام محموله از انبار مبدأ به انبار مقصد با ثبت خطوط اقلام و اطلاعات باربری"
+      >
+        <form onSubmit={handleSaveTransfer} className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <Select
+              label="انبار مبدأ (فرستنده):"
+              value={transferFormData.sourceWarehouseId}
+              onChange={(e) =>
+                setTransferFormData((prev) => ({ ...prev, sourceWarehouseId: Number(e.target.value) }))
+              }
+            >
+              {warehouses.map((w) => (
+                <option key={w.id} value={w.id}>
+                  {w.titleFa} ({w.warehouseCode})
+                </option>
+              ))}
+            </Select>
+
+            <Select
+              label="انبار مقصد (گیرنده):"
+              value={transferFormData.targetWarehouseId}
+              onChange={(e) =>
+                setTransferFormData((prev) => ({ ...prev, targetWarehouseId: Number(e.target.value) }))
+              }
+            >
+              {warehouses.map((w) => (
+                <option key={w.id} value={w.id}>
+                  {w.titleFa} ({w.warehouseCode})
+                </option>
+              ))}
+            </Select>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <Input
+              label="تاریخ اعزام (شمسی):"
+              value={transferFormData.dateJalali}
+              onChange={(e) => setTransferFormData((prev) => ({ ...prev, dateJalali: e.target.value }))}
+              className="font-mono text-center"
+              required
+            />
+
+            <Input
+              label="نام راننده / متصدی حمل:"
+              placeholder="مثال: رضا مرادی"
+              value={transferFormData.driverNameFa}
+              onChange={(e) => setTransferFormData((prev) => ({ ...prev, driverNameFa: e.target.value }))}
+            />
+
+            <Input
+              label="شماره پلاک خودرو:"
+              placeholder="مثال: ایران ۱۱ - ۱۲۳ ب ۴۵"
+              value={transferFormData.vehiclePlateFa}
+              onChange={(e) => setTransferFormData((prev) => ({ ...prev, vehiclePlateFa: e.target.value }))}
+            />
+          </div>
+
+          {/* Lines */}
+          <div className="p-3.5 bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700 rounded-2xl space-y-3">
+            <div className="flex items-center justify-between text-xs font-bold text-slate-800 dark:text-slate-200">
+              <span>اقلام محموله ترانزیت:</span>
+              <button
+                type="button"
+                onClick={() =>
+                  setTransferFormData((prev) => ({
+                    ...prev,
+                    lines: [...prev.lines, { itemId: items[0]?.id || 1, quantity: 1, notesFa: '' }],
+                  }))
+                }
+                className="text-xs text-indigo-600 dark:text-indigo-400 font-bold hover:underline cursor-pointer"
+              >
+                + افزودن ردیف کالا
+              </button>
+            </div>
+
+            {transferFormData.lines.map((line, idx) => (
+              <div key={idx} className="flex items-center gap-2">
+                <div className="flex-1">
+                  <Select
+                    value={line.itemId}
                     onChange={(e) => {
-                      const id = Number(e.target.value);
-                      const itm = items.find((i) => i.id === id);
-                      setDocFormData({
-                        ...docFormData,
-                        itemId: id,
-                        unitCostIrr: itm ? itm.purchasePriceIrr : 0,
-                      });
+                      const newId = Number(e.target.value);
+                      setTransferFormData((prev) => ({
+                        ...prev,
+                        lines: prev.lines.map((l, i) => (i === idx ? { ...l, itemId: newId } : l)),
+                      }));
                     }}
-                    className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg font-bold focus:outline-none"
                   >
                     {items.map((i) => (
                       <option key={i.id} value={i.id}>
-                        {i.titleFa} ({i.model})
+                        [{i.itemCode}] {i.titleFa}
                       </option>
                     ))}
-                  </select>
+                  </Select>
                 </div>
 
-                <div className="space-y-1">
-                  <label className="font-bold text-slate-700">تعداد کالا *</label>
-                  <input
+                <div className="w-24">
+                  <Input
                     type="number"
-                    min="1"
-                    required
-                    value={docFormData.quantity}
-                    onChange={(e) => setDocFormData({ ...docFormData, quantity: Number(e.target.value) })}
-                    className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg font-mono text-sm font-bold focus:outline-none"
+                    min={1}
+                    value={line.quantity}
+                    onChange={(e) => {
+                      const q = Math.max(1, Number(e.target.value));
+                      setTransferFormData((prev) => ({
+                        ...prev,
+                        lines: prev.lines.map((l, i) => (i === idx ? { ...l, quantity: q } : l)),
+                      }));
+                    }}
                   />
                 </div>
 
-                <div className="space-y-1">
-                  <label className="font-bold text-slate-700">فی واحد (ریال)</label>
-                  <PriceInput
-                    min={0}
-                    value={docFormData.unitCostIrr}
-                    onChange={(val) => setDocFormData({ ...docFormData, unitCostIrr: val })}
-                    className="w-full"
-                    unit="ریال"
-                  />
-                </div>
-              </div>
-
-              {/* Serial & MAC Entry */}
-              <div className="space-y-2 p-3 bg-purple-50 rounded-xl border border-purple-200">
-                <div className="flex items-center justify-between">
-                  <label className="font-bold text-purple-900">
-                    شماره‌های سریال برای این ردیف (هر سریال در یک خط):
-                  </label>
-                  <span className="text-[11px] text-purple-700 font-mono">
-                    باید دقیقاً {docFormData.quantity} سریال وارد شود
-                  </span>
-                </div>
-                <textarea
-                  rows={3}
-                  value={docFormData.serialNumbersText}
-                  onChange={(e) => setDocFormData({ ...docFormData, serialNumbersText: e.target.value })}
-                  placeholder={`SN-DH-2026-001\nSN-DH-2026-002`}
-                  className="w-full p-2 bg-white border border-purple-200 rounded-lg font-mono text-xs focus:outline-none"
-                />
-
-                {enableHardwareMacTracking && (
-                  <>
-                    <label className="font-semibold text-purple-900 block mt-1">
-                      MAC آدرس‌ها (اختیاری جهت تجهیزات تحت شبکه، هر خط یک MAC):
-                    </label>
-                    <textarea
-                      rows={2}
-                      value={docFormData.macAddressesText}
-                      onChange={(e) => setDocFormData({ ...docFormData, macAddressesText: e.target.value })}
-                      placeholder={`3C:EF:8C:01:02:03`}
-                      className="w-full p-2 bg-white border border-purple-200 rounded-lg font-mono text-xs focus:outline-none"
-                    />
-                  </>
+                {transferFormData.lines.length > 1 && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="h-9 w-9 p-0 text-slate-400 hover:text-rose-600"
+                    onClick={() =>
+                      setTransferFormData((prev) => ({
+                        ...prev,
+                        lines: prev.lines.filter((_, i) => i !== idx),
+                      }))
+                    }
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </Button>
                 )}
               </div>
-
-              <div className="space-y-1">
-                <label className="font-bold text-slate-700">توضیحات سند</label>
-                <input
-                  type="text"
-                  value={docFormData.notesFa}
-                  onChange={(e) => setDocFormData({ ...docFormData, notesFa: e.target.value })}
-                  placeholder="علت صدور سند، شماره بارنامه یا فاکتور مرتبط..."
-                  className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none"
-                />
-              </div>
-
-              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200">
-                <button
-                  type="button"
-                  onClick={() => setIsDocModalOpen(false)}
-                  className="px-4 py-2 text-xs font-semibold text-slate-700 bg-slate-100 rounded-lg hover:bg-slate-200"
-                >
-                  انصراف
-                </button>
-                <button
-                  type="submit"
-                  className="px-5 py-2 text-xs font-bold text-white bg-emerald-600 rounded-lg hover:bg-emerald-700 shadow-sm"
-                >
-                  ثبت قطعی سند و اعمال در کاردکس
-                </button>
-              </div>
-            </form>
+            ))}
           </div>
-        </div>
-      )}
 
-      {/* MODAL 3: CREATE WAREHOUSE */}
-      {isWarehouseModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-xs">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 border border-slate-200 shadow-xl">
-            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-              <h3 className="text-base font-black text-slate-900">تعریف انبار جدید</h3>
-              <button
-                type="button"
-                onClick={() => setIsWarehouseModalOpen(false)}
-                className="text-slate-400 hover:text-slate-700"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
+          <Input
+            label="توضیحات و بابت حواله ترانزیت:"
+            placeholder="علت انتقال یا توضیحات بارگیری"
+            value={transferFormData.notesFa}
+            onChange={(e) => setTransferFormData((prev) => ({ ...prev, notesFa: e.target.value }))}
+          />
 
-            <form onSubmit={handleSaveWarehouse} className="space-y-3.5 text-xs">
-              <div>
-                <label className="font-bold text-slate-700">کد انبار (مثال: WH-04) *</label>
-                <input
-                  type="text"
-                  required
-                  value={whFormData.warehouseCode}
-                  onChange={(e) => setWhFormData({ ...whFormData, warehouseCode: e.target.value })}
-                  placeholder="WH-04"
-                  className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg font-mono focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="font-bold text-slate-700">نام / عنوان انبار *</label>
-                <input
-                  type="text"
-                  required
-                  value={whFormData.titleFa}
-                  onChange={(e) => setWhFormData({ ...whFormData, titleFa: e.target.value })}
-                  placeholder="مثال: انبار قطعات الکترونیک و برد"
-                  className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="font-bold text-slate-700">نام انباردار مسئول *</label>
-                <input
-                  type="text"
-                  required
-                  value={whFormData.keeperNameFa}
-                  onChange={(e) => setWhFormData({ ...whFormData, keeperNameFa: e.target.value })}
-                  placeholder="نام و نام خانوادگی انباردار"
-                  className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="font-bold text-slate-700">شماره تماس انبار</label>
-                <input
-                  type="text"
-                  value={whFormData.phone}
-                  onChange={(e) => setWhFormData({ ...whFormData, phone: e.target.value })}
-                  placeholder="021-..."
-                  className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="font-bold text-slate-700">نشانی فیزیکی انبار</label>
-                <textarea
-                  rows={2}
-                  value={whFormData.addressFa}
-                  onChange={(e) => setWhFormData({ ...whFormData, addressFa: e.target.value })}
-                  className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none"
-                />
-              </div>
-
-              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200">
-                <button
-                  type="button"
-                  onClick={() => setIsWarehouseModalOpen(false)}
-                  className="px-4 py-2 text-xs font-semibold text-slate-700 bg-slate-100 rounded-lg hover:bg-slate-200"
-                >
-                  انصراف
-                </button>
-                <button
-                  type="submit"
-                  className="px-5 py-2 text-xs font-bold text-white bg-blue-600 rounded-lg hover:bg-blue-700"
-                >
-                  ثبت انبار
-                </button>
-              </div>
-            </form>
+          <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-100 dark:border-slate-800">
+            <Button type="button" variant="outline" size="sm" onClick={() => setIsTransferModalOpen(false)}>
+              انصراف
+            </Button>
+            <Button type="submit" variant="primary" size="sm" isLoading={isSubmittingTransfer}>
+              ثبت و صدور حواله ترانزیت
+            </Button>
           </div>
-        </div>
-      )}
+        </form>
+      </Modal>
 
-      {/* QUICK MASTER MODAL FOR INSTANT WAREHOUSE / PARTY CREATION */}
-      {quickMasterType && (
-        <QuickMasterModal
-          isOpen={true}
-          onClose={() => setQuickMasterType(null)}
-          type={quickMasterType}
-          enableInstallersRole={enableInstallersRole}
-          onSuccess={async (result) => {
-            if (result.type === 'WAREHOUSE') {
-              if (quickMasterWarehouseTarget === 'SOURCE') {
-                setDocFormData((prev) => ({ ...prev, sourceWarehouseId: result.id }));
-              } else {
-                setDocFormData((prev) => ({ ...prev, targetWarehouseId: result.id }));
-              }
-            } else if (result.type === 'PARTY') {
-              setDocFormData((prev) => ({ ...prev, partyId: result.id }));
-            }
-            if (onRefresh) await onRefresh();
-            setQuickMasterType(null);
-          }}
-          onRefresh={onRefresh}
-        />
-      )}
+      {/* --------------------------------------------------------------------- */}
+      {/* QUICK MASTER CREATION MODAL                                           */}
+      {/* --------------------------------------------------------------------- */}
+      <QuickMasterModal
+        isOpen={quickMasterType !== null}
+        onClose={() => setQuickMasterType(null)}
+        type={quickMasterType || 'WAREHOUSE'}
+        onSuccess={(result) => {
+          setFeedback({
+            type: 'success',
+            message: `«${result.title}» با موفقیت ثبت گردید.`,
+          });
+          loadAllInventoryData();
+        }}
+        onRefresh={loadAllInventoryData}
+      />
 
-      {/* CONFIRM DELETE MODAL */}
+      {/* --------------------------------------------------------------------- */}
+      {/* CONFIRM DELETE MODAL                                                  */}
+      {/* --------------------------------------------------------------------- */}
       <ConfirmDeleteModal
         isOpen={itemToDelete !== null}
-        title="تایید حذف کالا"
-        message={`آیا از حذف کامل کالای «${itemToDelete?.titleFa}» با کد ${itemToDelete?.itemCode} اطمینان دارید؟`}
-        details={`کد کالا: ${itemToDelete?.itemCode}\nواحد سنجش: ${itemToDelete?.unitNameFa || '-'}`}
+        title="تایید حذف کالا از انبار"
+        message={`آیا از حذف کالای «${itemToDelete?.titleFa}» اطمینان دارید؟`}
+        details={
+          itemToDelete
+            ? `کد کالا: ${itemToDelete.itemCode}\nمدل: ${itemToDelete.model}\nموجودی فعلی: ${itemToDelete.totalStock ?? 0}`
+            : undefined
+        }
         errorMessage={deleteError}
-        confirmText="حذف کالا"
+        confirmText="حذف قطعی کالا"
         cancelText="انصراف"
         isLoading={isDeletingItem}
         isDestructive={true}

@@ -13,7 +13,6 @@ import {
   Sliders,
   Store,
   Wrench,
-  Shield,
   Check,
   ShoppingCart,
   BookOpen,
@@ -22,8 +21,13 @@ import {
   Utensils,
   Truck,
   Palette,
-  Sparkles,
   Camera,
+  Bot,
+  Eye,
+  EyeOff,
+  Layers,
+  FileText,
+  Activity,
 } from 'lucide-react';
 import {
   EnvDocItem,
@@ -37,13 +41,20 @@ import {
   IndustryProfileConfig,
 } from '../types/foundation';
 import { PriceInput } from './PriceInput';
-import { CustomUiDesignsModal, DESIGN_REFERENCES } from './CustomUiDesignsModal';
-import { getActiveThemeId, applyAppTheme } from '../utils/themeEngine';
+import { Badge } from './ui';
 
 interface SettingsAndHealthViewProps {
   foundationData: FoundationDataResponse;
   onRefresh: () => Promise<void>;
 }
+
+type SettingsTab =
+  | 'profile_ai'
+  | 'company_info'
+  | 'defaults_accounting'
+  | 'master_definitions'
+  | 'health_migrations'
+  | 'database_admin';
 
 const getIndustryIcon = (code: string, className = 'w-5 h-5') => {
   switch (code) {
@@ -262,6 +273,8 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
   foundationData,
   onRefresh,
 }) => {
+  const [activeTab, setActiveTab] = useState<SettingsTab>('profile_ai');
+
   const [companyName, setCompanyName] = useState(foundationData.settings.companyName);
   const [economicCode, setEconomicCode] = useState(foundationData.settings.economicCode);
   const [nationalId, setNationalId] = useState(foundationData.settings.nationalId);
@@ -310,26 +323,63 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
     textFa: string;
   } | null>(null);
   const [loading, setLoading] = useState(false);
-  const [isThemeModalOpen, setIsThemeModalOpen] = useState(false);
-  const [currentUiTheme, setCurrentUiTheme] = useState(() => getActiveThemeId());
+  const [isSmartAgentEnabled, setIsSmartAgentEnabled] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem('mehregan_dashboard_widgets_v1');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        return parsed.smartAgent === true;
+      }
+    } catch {
+      // fallback
+    }
+    return false;
+  });
 
   useEffect(() => {
-    const handleThemeEvent = (e: Event) => {
-      const customEvent = e as CustomEvent<{ themeId: string }>;
-      if (customEvent.detail?.themeId) {
-        setCurrentUiTheme(customEvent.detail.themeId);
+    const handleWidgetsChange = (e: Event) => {
+      try {
+        const customEvent = e as CustomEvent<{ smartAgent?: boolean }>;
+        if (customEvent.detail && typeof customEvent.detail.smartAgent === 'boolean') {
+          setIsSmartAgentEnabled(customEvent.detail.smartAgent);
+          return;
+        }
+        const saved = localStorage.getItem('mehregan_dashboard_widgets_v1');
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          setIsSmartAgentEnabled(parsed.smartAgent === true);
+        }
+      } catch {
+        // fallback
       }
     };
-    window.addEventListener('mehregan_theme_changed', handleThemeEvent);
-    return () => window.removeEventListener('mehregan_theme_changed', handleThemeEvent);
+    window.addEventListener('mehregan_widgets_changed', handleWidgetsChange);
+    window.addEventListener('storage', handleWidgetsChange);
+    return () => {
+      window.removeEventListener('mehregan_widgets_changed', handleWidgetsChange);
+      window.removeEventListener('storage', handleWidgetsChange);
+    };
   }, []);
 
-  const handleSelectUiTheme = (themeId: string) => {
-    setCurrentUiTheme(themeId);
-    applyAppTheme(themeId);
+  const handleToggleSmartAgent = () => {
+    const next = !isSmartAgentEnabled;
+    setIsSmartAgentEnabled(next);
+    try {
+      const saved = localStorage.getItem('mehregan_dashboard_widgets_v1');
+      const parsed = saved ? JSON.parse(saved) : {};
+      parsed.smartAgent = next;
+      localStorage.setItem('mehregan_dashboard_widgets_v1', JSON.stringify(parsed));
+      window.dispatchEvent(
+        new CustomEvent('mehregan_widgets_changed', { detail: { smartAgent: next } })
+      );
+    } catch {
+      // fallback
+    }
     setFeedbackMsg({
       type: 'SUCCESS',
-      textFa: `قالب گرافیکی با موفقیت فعال شد. تغییرات چیدمان و رنگ‌بندی بلافاصله در تمام بخش‌های نرم‌افزار اعمال گردید.`,
+      textFa: next
+        ? 'دستیار و ایجنت هوشمند حسابدار ارشد مهرگان فعال شد و در پایین صفحه و بخش ویجت‌ها نمایش داده می‌شود.'
+        : 'دستیار و ایجنت هوشمند حسابدار ارشد مهرگان مخفی گردید.',
     });
   };
 
@@ -538,1349 +588,1380 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
     }
   };
 
+  const tabList: { id: SettingsTab; label: string; icon: React.ReactNode }[] = [
+    {
+      id: 'profile_ai',
+      label: 'صنف کاری و ایجنت هوشمند',
+      icon: <Store className="w-4 h-4" />,
+    },
+    {
+      id: 'company_info',
+      label: 'مشخصات شرکت و پیشوندها',
+      icon: <Building2 className="w-4 h-4" />,
+    },
+    {
+      id: 'defaults_accounting',
+      label: 'ارکان پیش‌فرض و حسابداری',
+      icon: <Sliders className="w-4 h-4" />,
+    },
+    {
+      id: 'master_definitions',
+      label: 'تعاریف اولیه (بانک، انبار، صندوق)',
+      icon: <Layers className="w-4 h-4" />,
+    },
+    {
+      id: 'health_migrations',
+      label: 'سلامت سیستم و مایگریشن‌ها',
+      icon: <ShieldCheck className="w-4 h-4" />,
+    },
+    {
+      id: 'database_admin',
+      label: 'پشتیبان‌گیری و ریست دیتابیس',
+      icon: <DatabaseBackup className="w-4 h-4" />,
+    },
+  ];
+
   return (
     <div className="space-y-6">
+      {/* Global Feedback Banner */}
       {feedbackMsg && (
         <div
-          className={`rounded-xl border p-4 text-xs flex items-center justify-between ${
+          className={`rounded-xl border p-4 text-xs flex items-center justify-between transition-all ${
             feedbackMsg.type === 'SUCCESS'
-              ? 'border-emerald-300 bg-emerald-50 text-emerald-950'
-              : 'border-red-300 bg-red-50 text-red-950'
+              ? 'border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-950 dark:text-emerald-200'
+              : 'border-red-300 dark:border-red-800 bg-red-50 dark:bg-red-950/40 text-red-950 dark:text-red-200'
           }`}
         >
           <div className="flex items-center gap-2 font-medium">
             {feedbackMsg.type === 'SUCCESS' ? (
-              <CheckCircle2 className="h-4 w-4 text-emerald-700 shrink-0" />
+              <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
             ) : (
-              <AlertTriangle className="h-4 w-4 text-red-700 shrink-0" />
+              <AlertTriangle className="h-4 w-4 text-red-600 dark:text-red-400 shrink-0" />
             )}
             <span>{feedbackMsg.textFa}</span>
           </div>
           <button
             type="button"
             onClick={() => setFeedbackMsg(null)}
-            className="underline hover:no-underline"
+            className="underline hover:no-underline font-bold"
           >
             بستن
           </button>
         </div>
       )}
 
-      {/* Industry Profile Switcher (صنف کاری و افزونه‌های تخصصی) */}
-      {(() => {
-        const profileList = availableProfiles.length > 0 ? availableProfiles : DEFAULT_SYSTEM_PROFILES;
-        const activeProfileConfig =
-          profileList.find((p) => p.code === selectedIndustryProfile) || profileList[0];
-        const activeThemeColor = activeProfileConfig?.theme?.primaryColor || '#0284c7';
+      {/* Tab Navigation Segmented Bar */}
+      <div className="bg-slate-100 dark:bg-slate-800/80 p-1.5 rounded-2xl border border-slate-200 dark:border-slate-700/80 shadow-xs w-full overflow-x-auto scrollbar-thin">
+        <nav className="flex items-center gap-1.5 flex-nowrap whitespace-nowrap min-w-full">
+          {tabList.map((tab) => {
+            const isActive = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveTab(tab.id)}
+                className={`flex items-center gap-2 px-4 py-2.5 text-xs font-bold rounded-xl transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                  isActive
+                    ? 'bg-white dark:bg-slate-900 text-blue-700 dark:text-blue-400 shadow-xs border border-slate-200/90 dark:border-slate-700/90'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 hover:bg-slate-200/50 dark:hover:bg-slate-700/50'
+                }`}
+              >
+                <span className="shrink-0">{tab.icon}</span>
+                <span className="whitespace-nowrap">{tab.label}</span>
+              </button>
+            );
+          })}
+        </nav>
+      </div>
 
-        return (
-          <div className="rounded-2xl border border-slate-200/90 bg-white p-6 shadow-sm space-y-6">
-            {/* Header: Prominent Active Industry Icon & Info */}
-            <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 pb-5">
-              <div className="flex items-center gap-3.5">
-                <div
-                  className="w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 shadow-xs border transition-transform duration-200"
-                  style={{
-                    backgroundColor: `${activeThemeColor}15`,
-                    borderColor: `${activeThemeColor}40`,
-                    color: activeThemeColor,
-                  }}
-                  title={`صنف فعال: ${activeProfileConfig?.titleFa}`}
-                >
-                  {getIndustryIcon(activeProfileConfig?.code || 'CCTV_SECURITY', 'w-6 h-6')}
-                </div>
-                <div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h2 className="text-base font-extrabold text-slate-900">
-                      انتخاب صنف کاری و افزونه‌های تخصصی (Industry Profile)
-                    </h2>
-                    <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200">
-                      ۸ صنف آماده
-                    </span>
-                    <span
-                      className="inline-flex items-center gap-1.5 text-xs font-black px-2.5 py-0.5 rounded-full border shadow-2xs"
+      {/* TAB 1: Industry Profile & AI Agent Settings */}
+      {activeTab === 'profile_ai' && (
+        <div className="space-y-6">
+          {/* Industry Profile Switcher */}
+          {(() => {
+            const profileList = availableProfiles.length > 0 ? availableProfiles : DEFAULT_SYSTEM_PROFILES;
+            const activeProfileConfig =
+              profileList.find((p) => p.code === selectedIndustryProfile) || profileList[0];
+            const activeThemeColor = activeProfileConfig?.theme?.primaryColor || '#0284c7';
+
+            return (
+              <div className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-xs space-y-6">
+                {/* Header: Active Industry Icon & Info */}
+                <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 dark:border-slate-800 pb-5">
+                  <div className="flex items-center gap-3.5">
+                    <div
+                      className="w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 shadow-xs border transition-transform duration-200"
                       style={{
-                        backgroundColor: `${activeThemeColor}12`,
-                        borderColor: `${activeThemeColor}35`,
+                        backgroundColor: `${activeThemeColor}15`,
+                        borderColor: `${activeThemeColor}40`,
                         color: activeThemeColor,
                       }}
+                      title={`صنف فعال: ${activeProfileConfig?.titleFa}`}
                     >
-                      <span
-                        className="w-2 h-2 rounded-full animate-pulse"
-                        style={{ backgroundColor: activeThemeColor }}
-                      />
-                      <span>صنف جاری سامانه: {activeProfileConfig?.titleFa}</span>
-                    </span>
-                  </div>
-                  <p className="text-xs text-slate-500 mt-1">
-                    تغییر هوشمند چیدمان میزکار، تم رنگی، برچسب‌های سازمانی و فعال‌سازی افزونه‌های متناسب با رسته شغلی شما
-                  </p>
-                </div>
-              </div>
-              <span className="text-xs font-bold px-3 py-1.5 rounded-xl bg-amber-50 text-amber-900 border border-amber-200 shrink-0">
-                فقط مدیر کل مجاز به تغییر صنف است
-              </span>
-            </div>
-
-            {/* Grid of Profile Cards */}
-            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4.5 items-stretch">
-              {profileList.map((profile) => {
-                const isActive = selectedIndustryProfile === profile.code;
-                const primaryColor = profile.theme?.primaryColor || '#0284c7';
-                const featureTags = getIndustryFeatureTags(profile);
-
-                return (
-                  <div
-                    key={profile.code}
-                    className={`group rounded-2xl border transition-all duration-200 flex flex-col justify-between p-5 h-full ${
-                      isActive
-                        ? 'border-emerald-500 bg-linear-to-b from-emerald-50/70 via-white to-white shadow-md ring-2 ring-emerald-500/20'
-                        : 'border-slate-200/90 bg-white hover:border-slate-300 hover:shadow-xs'
-                    }`}
-                  >
-                    <div className="flex flex-col flex-1 justify-between space-y-3.5">
-                      {/* Top Bar: Icon, Badges & Title */}
-                      <div>
-                        <div className="flex items-center justify-between gap-2 mb-3">
-                          <div
-                            className="w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 shadow-2xs transition-transform group-hover:scale-105"
-                            style={{
-                              backgroundColor: `${primaryColor}15`,
-                              border: `1.5px solid ${primaryColor}40`,
-                              color: primaryColor,
-                            }}
-                          >
-                            {getIndustryIcon(profile.code, 'w-6 h-6')}
-                          </div>
-
-                          <div className="flex flex-col items-end gap-1">
-                            {isActive ? (
-                              <span className="inline-flex items-center gap-1 text-[11px] font-black text-emerald-800 bg-emerald-100 px-2.5 py-0.5 rounded-full border border-emerald-300 shadow-2xs">
-                                <Check className="w-3.5 h-3.5 text-emerald-700 stroke-[3]" />
-                                فعال در سامانه
-                              </span>
-                            ) : (
-                              <span className="text-[10px] font-semibold text-slate-500 bg-slate-100 border border-slate-200 px-2 py-0.5 rounded-md">
-                                {profile.badgeLabelFa}
-                              </span>
-                            )}
-                            {isActive && (
-                              <span className="text-[10px] font-medium text-slate-500">
-                                {profile.badgeLabelFa}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-
-                        <h3
-                          className="text-sm font-black text-slate-900 leading-snug min-h-[40px] flex items-center"
-                          title={profile.titleFa}
+                      {getIndustryIcon(activeProfileConfig?.code || 'CCTV_SECURITY', 'w-6 h-6')}
+                    </div>
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h2 className="text-base font-extrabold text-slate-900 dark:text-slate-100">
+                          انتخاب صنف کاری و افزونه‌های تخصصی (Industry Profile)
+                        </h2>
+                        <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
+                          ۸ صنف آماده
+                        </span>
+                        <span
+                          className="inline-flex items-center gap-1.5 text-xs font-black px-2.5 py-0.5 rounded-full border shadow-2xs"
+                          style={{
+                            backgroundColor: `${activeThemeColor}12`,
+                            borderColor: `${activeThemeColor}35`,
+                            color: activeThemeColor,
+                          }}
                         >
-                          {profile.titleFa}
-                        </h3>
-
-                        {/* Description */}
-                        <p className="text-xs text-slate-600 leading-relaxed line-clamp-2 min-h-[38px] mt-2">
-                          {profile.descriptionFa}
-                        </p>
+                          <span
+                            className="w-2 h-2 rounded-full animate-pulse"
+                            style={{ backgroundColor: activeThemeColor }}
+                          />
+                          <span>صنف جاری سامانه: {activeProfileConfig?.titleFa}</span>
+                        </span>
                       </div>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                        تغییر هوشمند چیدمان میزکار، تم رنگی، برچسب‌های سازمانی و فعال‌سازی افزونه‌های متناسب با رسته شغلی شما
+                      </p>
+                    </div>
+                  </div>
+                  <span className="text-xs font-bold px-3 py-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 text-amber-900 dark:text-amber-300 border border-amber-200 dark:border-amber-800 shrink-0">
+                    فقط مدیر کل مجاز به تغییر صنف است
+                  </span>
+                </div>
 
-                      {/* Theme Info & Color Ribbon */}
-                      <div className="space-y-2.5 pt-1">
-                        <div className="flex items-center justify-between text-[11px] bg-slate-50 border border-slate-100 rounded-xl px-2.5 py-1.5">
-                          <div className="flex items-center gap-2 min-w-0">
-                            <div
-                              className="w-3.5 h-3.5 rounded-full shrink-0 shadow-2xs border-2 border-white ring-1 ring-slate-200"
-                              style={{ backgroundColor: primaryColor }}
-                              title={`کد رنگ تم: ${primaryColor}`}
-                            />
-                            <span className="text-slate-700 font-semibold truncate text-[11px]">
-                              {profile.theme?.headerBrandTitleFa || `تم اختصاصی ${profile.titleFa}`}
-                            </span>
+                {/* Grid of Profile Cards */}
+                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4.5 items-stretch">
+                  {profileList.map((profile) => {
+                    const isActive = selectedIndustryProfile === profile.code;
+                    const primaryColor = profile.theme?.primaryColor || '#0284c7';
+                    const featureTags = getIndustryFeatureTags(profile);
+
+                    return (
+                      <div
+                        key={profile.code}
+                        className={`group rounded-2xl border transition-all duration-200 flex flex-col justify-between p-5 h-full ${
+                          isActive
+                            ? 'border-emerald-500 dark:border-emerald-500/80 bg-linear-to-b from-emerald-50/70 via-white to-white dark:from-emerald-950/20 dark:via-slate-900 dark:to-slate-900 shadow-md ring-2 ring-emerald-500/20'
+                            : 'border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-slate-300 dark:hover:border-slate-700 hover:shadow-xs'
+                        }`}
+                      >
+                        <div className="flex flex-col flex-1 justify-between space-y-3.5">
+                          {/* Top Bar: Icon, Badges & Title */}
+                          <div>
+                            <div className="flex items-center justify-between gap-2 mb-3">
+                              <div
+                                className="w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 shadow-2xs transition-transform group-hover:scale-105"
+                                style={{
+                                  backgroundColor: `${primaryColor}15`,
+                                  border: `1.5px solid ${primaryColor}40`,
+                                  color: primaryColor,
+                                }}
+                              >
+                                {getIndustryIcon(profile.code, 'w-6 h-6')}
+                              </div>
+
+                              <div className="flex flex-col items-end gap-1">
+                                {isActive ? (
+                                  <span className="inline-flex items-center gap-1 text-[11px] font-black text-emerald-800 dark:text-emerald-300 bg-emerald-100 dark:bg-emerald-950/60 px-2.5 py-0.5 rounded-full border border-emerald-300 dark:border-emerald-800 shadow-2xs">
+                                    <Check className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400 stroke-[3]" />
+                                    فعال در سامانه
+                                  </span>
+                                ) : (
+                                  <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-2 py-0.5 rounded-md">
+                                    {profile.badgeLabelFa}
+                                  </span>
+                                )}
+                                {isActive && (
+                                  <span className="text-[10px] font-medium text-slate-500 dark:text-slate-400">
+                                    {profile.badgeLabelFa}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+
+                            <h3
+                              className="text-sm font-black text-slate-900 dark:text-slate-100 leading-snug min-h-[40px] flex items-center"
+                              title={profile.titleFa}
+                            >
+                              {profile.titleFa}
+                            </h3>
+
+                            {/* Description */}
+                            <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed line-clamp-2 min-h-[38px] mt-2">
+                              {profile.descriptionFa}
+                            </p>
                           </div>
-                          <span className="text-[10px] font-mono text-slate-400 font-medium ltr">
-                            {primaryColor}
-                          </span>
+
+                          {/* Theme Info & Color Ribbon */}
+                          <div className="space-y-2.5 pt-1">
+                            <div className="flex items-center justify-between text-[11px] bg-slate-50 dark:bg-slate-800/50 border border-slate-100 dark:border-slate-800 rounded-xl px-2.5 py-1.5">
+                              <div className="flex items-center gap-2 min-w-0">
+                                <div
+                                  className="w-3.5 h-3.5 rounded-full shrink-0 shadow-2xs border-2 border-white dark:border-slate-900 ring-1 ring-slate-200 dark:ring-slate-700"
+                                  style={{ backgroundColor: primaryColor }}
+                                  title={`کد رنگ تم: ${primaryColor}`}
+                                />
+                                <span className="text-slate-700 dark:text-slate-300 font-semibold truncate text-[11px]">
+                                  {profile.theme?.headerBrandTitleFa || `تم اختصاصی ${profile.titleFa}`}
+                                </span>
+                              </div>
+                              <span className="text-[10px] font-mono text-slate-400 font-medium ltr">
+                                {primaryColor}
+                              </span>
+                            </div>
+
+                            {/* Feature Tags */}
+                            <div className="flex flex-wrap gap-1 text-[10px]">
+                              {featureTags.slice(0, 3).map((tag, idx) => (
+                                <span
+                                  key={idx}
+                                  className="px-2 py-0.5 rounded-md bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700 font-medium"
+                                >
+                                  {tag}
+                                </span>
+                              ))}
+                              {featureTags.length > 3 && (
+                                <span className="px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 text-[10px] font-bold">
+                                  +{featureTags.length - 3}
+                                </span>
+                              )}
+                            </div>
+                          </div>
                         </div>
 
-                        {/* Feature Tags */}
-                        <div className="flex flex-wrap gap-1 text-[10px]">
-                          {featureTags.slice(0, 3).map((tag, idx) => (
-                            <span
-                              key={idx}
-                              className="px-2 py-0.5 rounded-md bg-slate-50 text-slate-700 border border-slate-200/80 font-medium"
+                        {/* Card Action Button */}
+                        <div className="pt-3.5 mt-3 border-t border-slate-100 dark:border-slate-800">
+                          {isActive ? (
+                            <div className="w-full py-2.5 text-xs font-black text-emerald-800 dark:text-emerald-300 bg-emerald-100/90 dark:bg-emerald-950/60 rounded-xl border border-emerald-300 dark:border-emerald-800 flex items-center justify-center gap-1.5 shadow-2xs">
+                              <Check className="w-4 h-4 text-emerald-700 dark:text-emerald-400 stroke-[3]" />
+                              <span>صنف جاری سیستم</span>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => handleSwitchIndustryProfile(profile.code)}
+                              disabled={switchingProfile || !canManageSettings}
+                              title={
+                                !canManageSettings
+                                  ? 'تنها راهبر کل و مدیر سیستم مجاز به تغییر صنف کاری سامانه است.'
+                                  : `سوئیچ به ${profile.titleFa}`
+                              }
+                              className="w-full py-2.5 text-xs font-black text-white rounded-xl transition-all cursor-pointer disabled:opacity-50 flex items-center justify-center gap-1.5 hover:shadow-xs hover:brightness-105 active:scale-[0.99]"
+                              style={{
+                                backgroundColor: canManageSettings ? primaryColor : '#64748b',
+                              }}
                             >
-                              {tag}
-                            </span>
-                          ))}
-                          {featureTags.length > 3 && (
-                            <span className="px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-500 text-[10px] font-bold">
-                              +{featureTags.length - 3}
-                            </span>
+                              <Palette className="w-3.5 h-3.5" />
+                              <span>
+                                {switchingProfile ? 'در حال اعمال...' : 'انتخاب و فعال‌سازی صنف'}
+                              </span>
+                            </button>
                           )}
                         </div>
                       </div>
-                    </div>
-
-                    {/* Card Action Button */}
-                    <div className="pt-3.5 mt-3 border-t border-slate-100">
-                      {isActive ? (
-                        <div className="w-full py-2.5 text-xs font-black text-emerald-800 bg-emerald-100/90 rounded-xl border border-emerald-300 flex items-center justify-center gap-1.5 shadow-2xs">
-                          <Check className="w-4 h-4 text-emerald-700 stroke-[3]" />
-                          <span>صنف جاری سیستم</span>
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => handleSwitchIndustryProfile(profile.code)}
-                          disabled={switchingProfile || !canManageSettings}
-                          title={
-                            !canManageSettings
-                              ? 'تنها راهبر کل و مدیر سیستم مجاز به تغییر صنف کاری سامانه است.'
-                              : `سوئیچ به ${profile.titleFa}`
-                          }
-                          className="w-full py-2.5 text-xs font-black text-white rounded-xl transition-all cursor-pointer disabled:opacity-50 flex items-center justify-center gap-1.5 hover:shadow-xs hover:brightness-105 active:scale-[0.99]"
-                          style={{
-                            backgroundColor: canManageSettings ? primaryColor : '#64748b',
-                          }}
-                        >
-                          <Palette className="w-3.5 h-3.5" />
-                          <span>
-                            {switchingProfile ? 'در حال اعمال...' : 'انتخاب و فعال‌سازی صنف'}
-                          </span>
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        );
-      })()}
-
-      {/* UI Themes & Layout Customization Section (تغییر تم و قالب ظاهری برنامه) */}
-      <div className="rounded-2xl border border-slate-200/90 bg-white p-6 shadow-sm space-y-6">
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 pb-5">
-          <div className="flex items-center gap-3.5">
-            <div className="w-12 h-12 rounded-2xl bg-indigo-50 border border-indigo-200 flex items-center justify-center text-indigo-600 shadow-2xs shrink-0">
-              <Sparkles className="w-6 h-6 text-indigo-600" />
-            </div>
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <h2 className="text-base font-extrabold text-slate-900">
-                  قالب و چیدمان‌های گرافیکی اختصاصی (UI Themes & Layout Gallery)
-                </h2>
-                <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
-                  ۱۴ الگوی گرافیکی ارسالی
-                </span>
-                {(() => {
-                  const activeDesign = DESIGN_REFERENCES.find((d) => d.id === currentUiTheme);
-                  return (
-                    <span className="inline-flex items-center gap-1.5 text-xs font-black px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-300 shadow-2xs">
-                      <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                      <span>تم فعال: {activeDesign?.titleFa.split('(')[0] || 'اصلی'}</span>
-                    </span>
-                  );
-                })()}
-              </div>
-              <p className="text-xs text-slate-500 mt-1">
-                تغییر لحظه‌ای پالت رنگی، انحنای کارت‌ها (Corner Radius)، هدرها، ویجت‌های داشبورد و لایه‌بندی فرم‌ها با یک کلیک
-              </p>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => setIsThemeModalOpen(true)}
-            className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-extrabold flex items-center gap-2 shadow-xs cursor-pointer transition-colors"
-          >
-            <Palette className="w-4 h-4" />
-            <span>مشاهده گالری تمام‌صفحه و جزئیات ۱۴ الگو</span>
-          </button>
-        </div>
-
-        {/* 14 Theme Cards Grid */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-          {DESIGN_REFERENCES.map((design) => {
-            const isSelected = currentUiTheme === design.id;
-            return (
-              <div
-                key={design.id}
-                className={`rounded-2xl border transition-all overflow-hidden flex flex-col justify-between p-3 ${
-                  isSelected
-                    ? 'border-indigo-600 bg-indigo-50/20 ring-2 ring-indigo-500/20 shadow-md'
-                    : 'border-slate-200 bg-white hover:border-slate-300 shadow-2xs'
-                }`}
-              >
-                <div>
-                  <div className="relative aspect-16/10 rounded-xl overflow-hidden bg-slate-900 mb-2.5">
-                    <img
-                      src={design.imagePath}
-                      alt={design.titleFa}
-                      className="w-full h-full object-cover object-top"
-                      onError={(e) => {
-                        (e.target as HTMLImageElement).src = design.imagePath.replace('/assets/', '/public/assets/');
-                      }}
-                    />
-                    {isSelected && (
-                      <div className="absolute top-2 right-2 bg-indigo-600 text-white text-[10px] font-black px-2 py-0.5 rounded-full flex items-center gap-1 shadow-md">
-                        <Check className="w-3 h-3 stroke-[3]" />
-                        <span>فعال</span>
-                      </div>
-                    )}
-                    <div className="absolute bottom-1.5 left-1.5 bg-black/70 backdrop-blur-2xs text-[9px] text-white font-mono px-1.5 py-0.2 rounded">
-                      {design.designer}
-                    </div>
-                  </div>
-
-                  <h3 className="text-xs font-black text-slate-900 line-clamp-1" title={design.titleFa}>
-                    {design.titleFa}
-                  </h3>
-                  <p className="text-[11px] text-slate-500 mt-1 line-clamp-2 leading-relaxed">
-                    {design.subtitleFa}
-                  </p>
-
-                  <div className="flex flex-wrap gap-1 mt-2">
-                    {design.styleTags.slice(0, 2).map((tag, idx) => (
-                      <span
-                        key={idx}
-                        className="text-[9px] font-bold px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-700"
-                      >
-                        {tag}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="pt-3 mt-3 border-t border-slate-100">
-                  {isSelected ? (
-                    <div className="w-full py-2 text-center text-xs font-black text-indigo-700 bg-indigo-100/80 rounded-xl flex items-center justify-center gap-1.5">
-                      <Check className="w-3.5 h-3.5 stroke-[3]" />
-                      <span>قالب جاری سیستم</span>
-                    </div>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => handleSelectUiTheme(design.id)}
-                      className="w-full py-2 text-center text-xs font-bold text-slate-700 hover:text-indigo-700 bg-slate-50 hover:bg-indigo-50 border border-slate-200 hover:border-indigo-200 rounded-xl transition-all cursor-pointer flex items-center justify-center gap-1.5"
-                    >
-                      <Palette className="w-3.5 h-3.5" />
-                      <span>فعال‌سازی این تم</span>
-                    </button>
-                  )}
+                    );
+                  })}
                 </div>
               </div>
             );
-          })}
-        </div>
-      </div>
+          })()}
 
-      {/* Section 1: Store Base Settings */}
-      <div className="rounded-xl border border-slate-200 bg-white p-6">
-        <div className="flex items-center gap-2.5 border-b border-slate-200 pb-4 mb-4">
-          <Building2 className="h-5 w-5 text-blue-600 shrink-0" />
-          <div>
-            <h2 className="text-base font-bold text-slate-900">
-              تنظیمات و مشخصات پایه کسب‌وکار مهرگان
-            </h2>
-            <p className="text-xs text-slate-600 mt-0.5">
-              مشخصات حقوقی، کدهای اقتصادی، تلفن، آدرس و پیکربندی ارز پایه دفاتر حسابداری
-            </p>
-          </div>
-        </div>
-
-        <form onSubmit={handleSaveSettings} className="space-y-4">
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div className="md:col-span-2">
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                نام رسمی فروشگاه / شرکت در اسناد
-              </label>
-              <input
-                type="text"
-                value={companyName}
-                onChange={(e) => setCompanyName(e.target.value)}
-                required
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-900"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                واحد پول نمایشی نرم‌افزار
-              </label>
-              <select
-                value={displayCurrency}
-                onChange={(e) => setDisplayCurrency(e.target.value as 'IRT' | 'IRR')}
-                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-900"
-              >
-                <option value="IRT">تومان (IRT — ضریب ۱ به ۱۰ ریال)</option>
-                <option value="IRR">ریال (IRR — واحد پایه دفاتر قانونی)</option>
-              </select>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                کد اقتصادی
-              </label>
-              <input
-                type="text"
-                dir="ltr"
-                value={economicCode}
-                onChange={(e) => setEconomicCode(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs font-mono text-slate-900"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                شناسه ملی
-              </label>
-              <input
-                type="text"
-                dir="ltr"
-                value={nationalId}
-                onChange={(e) => setNationalId(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs font-mono text-slate-900"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                شماره تلفن ثابت
-              </label>
-              <input
-                type="text"
-                dir="ltr"
-                value={phone}
-                onChange={(e) => setPhone(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs font-mono text-slate-900"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">
-              آدرس دفتر مرکزی و انبار
-            </label>
-            <input
-              type="text"
-              value={addressFa}
-              onChange={(e) => setAddressFa(e.target.value)}
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-900"
-            />
-          </div>
-
-          {/* Section: Document Numbering Prefixes */}
-          <div className="pt-3 border-t border-slate-200 space-y-3">
-            <h4 className="font-extrabold text-xs text-slate-900 flex items-center gap-2">
-              <KeyRound className="w-4 h-4 text-amber-600" />
-              تنظیم پیشوندهای یکتای شماره‌گذاری اسناد (Document Numbering):
-            </h4>
-
-            <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
-              <div>
-                <label className="block text-[11px] font-bold text-slate-600 mb-1">فاکتور فروش</label>
-                <input
-                  type="text"
-                  dir="ltr"
-                  value={salesInvoicePrefix}
-                  onChange={(e) => setSalesInvoicePrefix(e.target.value)}
-                  className="w-full p-2 bg-slate-50 border border-slate-300 rounded-lg text-xs font-mono text-center"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-bold text-slate-600 mb-1">فاکتور خرید</label>
-                <input
-                  type="text"
-                  dir="ltr"
-                  value={purchaseInvoicePrefix}
-                  onChange={(e) => setPurchaseInvoicePrefix(e.target.value)}
-                  className="w-full p-2 bg-slate-50 border border-slate-300 rounded-lg text-xs font-mono text-center"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-bold text-slate-600 mb-1">دریافت خزانه</label>
-                <input
-                  type="text"
-                  dir="ltr"
-                  value={treasuryReceiptPrefix}
-                  onChange={(e) => setTreasuryReceiptPrefix(e.target.value)}
-                  className="w-full p-2 bg-slate-50 border border-slate-300 rounded-lg text-xs font-mono text-center"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-bold text-slate-600 mb-1">پرداخت خزانه</label>
-                <input
-                  type="text"
-                  dir="ltr"
-                  value={treasuryPaymentPrefix}
-                  onChange={(e) => setTreasuryPaymentPrefix(e.target.value)}
-                  className="w-full p-2 bg-slate-50 border border-slate-300 rounded-lg text-xs font-mono text-center"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-bold text-slate-600 mb-1">اسناد حسابداری</label>
-                <input
-                  type="text"
-                  dir="ltr"
-                  value={accountingDocPrefix}
-                  onChange={(e) => setAccountingDocPrefix(e.target.value)}
-                  className="w-full p-2 bg-slate-50 border border-slate-300 rounded-lg text-xs font-mono text-center"
-                />
-              </div>
-            </div>
-          </div>
-
-          {/* Section: Default Master Elements */}
-          <div className="pt-3 border-t border-slate-200 space-y-3">
-            <h4 className="font-extrabold text-xs text-slate-900 flex items-center gap-2">
-              <Sliders className="w-4 h-4 text-indigo-600" />
-              انبار، صندوق و بانک پیش‌فرض عملیات‌ها:
-            </h4>
-
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-              <div>
-                <label className="block text-[11px] font-bold text-slate-600 mb-1">انبار پیش‌فرض</label>
-                <select
-                  value={defaultWarehouseId}
-                  onChange={(e) => setDefaultWarehouseId(Number(e.target.value))}
-                  className="w-full p-2 bg-slate-50 border border-slate-300 rounded-lg text-xs font-bold"
-                >
-                  {(foundationData.warehouses || []).map((w) => (
-                    <option key={w.id} value={w.id}>
-                      {w.titleFa}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-bold text-slate-600 mb-1">صندوق پیش‌فرض</label>
-                <select
-                  value={defaultCashBoxId}
-                  onChange={(e) => setDefaultCashBoxId(Number(e.target.value))}
-                  className="w-full p-2 bg-slate-50 border border-slate-300 rounded-lg text-xs font-bold"
-                >
-                  {(foundationData.cashBoxes || []).map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.titleFa}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-bold text-slate-600 mb-1">حساب بانکی پیش‌فرض</label>
-                <select
-                  value={defaultBankAccountId}
-                  onChange={(e) => setDefaultBankAccountId(Number(e.target.value))}
-                  className="w-full p-2 bg-slate-50 border border-slate-300 rounded-lg text-xs font-bold"
-                >
-                  {(foundationData.bankAccounts || []).map((b) => (
-                    <option key={b.id} value={b.id}>
-                      {b.bankNameFa} ({b.accountNumber})
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-[11px] font-bold text-slate-600 mb-1">پیام ذیل فاکتور چاپی</label>
-              <input
-                type="text"
-                value={receiptFooterMessageFa}
-                onChange={(e) => setReceiptFooterMessageFa(e.target.value)}
-                className="w-full p-2 bg-slate-50 border border-slate-300 rounded-lg text-xs"
-              />
-            </div>
-
-            {/* Double-Entry Accounting Global Setting & Controls */}
-            <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-4 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-3">
+          {/* Mehregan Senior Accountant AI Assistant Settings */}
+          <div className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-xs space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div className="flex items-center gap-3.5">
+                <div className="w-12 h-12 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 flex items-center justify-center text-emerald-600 dark:text-emerald-400 shadow-2xs shrink-0">
+                  <Bot className="w-6 h-6" />
+                </div>
                 <div>
-                  <label className="flex items-center gap-2 cursor-pointer select-none">
-                    <input
-                      type="checkbox"
-                      checked={enableDoubleEntryAccounting}
-                      onChange={(e) => setEnableDoubleEntryAccounting(e.target.checked)}
-                      className="w-4 h-4 text-purple-600 rounded border-slate-300 focus:ring-purple-500"
-                    />
-                    <span className="text-xs font-extrabold text-slate-800">
-                      فعال‌سازی سراسری ماژول حسابداری دوبل (دفتر روزنامه، دفتر کل، تراز و بستن حساب‌ها)
-                    </span>
-                  </label>
-                  <p className="text-[11px] text-slate-500 mt-1 mr-6 leading-relaxed">
-                    در صورت غیرفعال‌سازی، زبانه حسابداری و تمامی مسیرهای صدور و بستن حساب‌ها پنهان و محدود می‌شوند؛ ولی تمام اسناد قبلی کاملاً محفوظ مانده و عملیات فروش، خرید، خزانه و انبار بدون تغییر کار می‌کنند.
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="text-base font-extrabold text-slate-900 dark:text-slate-100">
+                      دستیار و ایجنت هوشمند حسابدار ارشد مهرگان
+                    </h2>
+                    <Badge variant={isSmartAgentEnabled ? 'success' : 'subtle'} size="sm">
+                      {isSmartAgentEnabled ? 'فعال و شناور' : 'مخفی'}
+                    </Badge>
+                  </div>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                    تحلیلگر مالی، صدور فاکتور و اسناد، پاسخگویی به استعلامات موجودی انبار و دفاتر معین اشخاص با هوش مالی.
+                    این ایجنت به صورت پیش‌فرض مخفی است و هر زمان بخواهید می‌توانید از اینجا، منوی موبایل یا پنل ویجت‌ها آن را فعال یا مخفی نمایید.
                   </p>
                 </div>
-                <div>
-                  {enableDoubleEntryAccounting ? (
-                    <button
-                      type="button"
-                      onClick={handleRegenerateMissingVouchers}
-                      disabled={regeneratingVouchers}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-purple-100 hover:bg-purple-200 text-purple-900 border border-purple-300 text-xs font-bold transition-colors cursor-pointer disabled:opacity-50"
-                      title="شناسایی رویدادهای بدون سند و صدور اسناد اتوماتیک بدون تغییر اسناد قبلی"
-                    >
-                      <BookOpen className="w-3.5 h-3.5 text-purple-700" />
-                      <span>{regeneratingVouchers ? 'در حال پردازش...' : 'بازسازی اسناد جامانده'}</span>
-                    </button>
-                  ) : (
-                    <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800 border border-amber-300">
-                      غیرفعال (حسابداری ساده)
-                    </span>
-                  )}
-                </div>
               </div>
+
+              <button
+                type="button"
+                onClick={handleToggleSmartAgent}
+                className={`px-4 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-2 ${
+                  isSmartAgentEnabled
+                    ? 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-900 hover:bg-rose-100'
+                    : 'btn-primary-theme text-white shadow-xs border-0'
+                }`}
+              >
+                {isSmartAgentEnabled ? (
+                  <>
+                    <EyeOff className="w-4 h-4" />
+                    <span>مخفی‌سازی ایجنت حسابدار ارشد</span>
+                  </>
+                ) : (
+                  <>
+                    <Eye className="w-4 h-4" />
+                    <span>نمایش و فعال‌سازی ایجنت در سامانه</span>
+                  </>
+                )}
+              </button>
             </div>
           </div>
+        </div>
+      )}
 
-          <div className="flex items-center justify-end pt-2">
-            <button
-              type="submit"
-              disabled={loading}
-              className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-bold text-white hover:bg-blue-700 disabled:opacity-50"
-            >
-              {loading ? 'در حال ذخیره...' : 'ذخیره تنظیمات در دیتابیس'}
-            </button>
-          </div>
-        </form>
-      </div>
-
-      {/* Section 2: Master Definitions Forms (فرم‌های تعاریف اولیه: بانک‌ها، انبارها، گروه کالا، صندوق‌ها) */}
-      <div className="rounded-xl border border-slate-200 bg-white p-6 space-y-4">
-        <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-          <div className="flex items-center gap-2">
-            <Building2 className="h-5 w-5 text-indigo-600 shrink-0" />
+      {/* TAB 2: Company Info & Document Prefixes */}
+      {activeTab === 'company_info' && (
+        <div className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-xs space-y-6">
+          <div className="flex items-center gap-2.5 border-b border-slate-100 dark:border-slate-800 pb-4">
+            <Building2 className="h-5 w-5 text-blue-600 dark:text-blue-400 shrink-0" />
             <div>
-              <h3 className="text-sm font-bold text-slate-900">
-                تعاریف اولیه سیستم (بانک‌ها، انبارها، گروه‌های کالا و صندوق‌ها)
-              </h3>
-              <p className="text-xs text-slate-500 mt-0.5">
-                تعریف حساب‌های جدید، انبارها، دسته‌بندی تجهیزات و صندوق‌های نقدی
+              <h2 className="text-base font-extrabold text-slate-900 dark:text-slate-100">
+                تنظیمات و مشخصات پایه کسب‌وکار مهرگان
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                مشخصات حقوقی، کدهای اقتصادی، تلفن، آدرس و پیکربندی ارز پایه دفاتر حسابداری
               </p>
             </div>
           </div>
-        </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-2">
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-2">
-          {/* Form 1: Bank Accounts Form & List */}
-          <div className="p-4 bg-indigo-50/40 rounded-xl border border-indigo-200 space-y-3 text-xs">
-            <h4 className="font-extrabold text-indigo-950 flex items-center justify-between">
-              <span>۱. تعریف و مدیریت حساب‌های بانکی</span>
-              <span className="text-[10px] font-mono font-normal text-indigo-700">
-                موجود: {(foundationData.bankAccounts || []).length} حساب
-              </span>
-            </h4>
-
-            <form
-              onSubmit={async (e) => {
-                e.preventDefault();
-                const form = e.currentTarget;
-                const formData = new FormData(form);
-                try {
-                  const res = await fetch('/api/master/bank-accounts', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                      bankNameFa: formData.get('bankNameFa'),
-                      accountNumber: formData.get('accountNumber'),
-                      shabaNumber: formData.get('shabaNumber'),
-                      balanceIrr: Number(formData.get('balanceIrr') || 0),
-                    }),
-                  });
-                  const data = await res.json();
-                  if (data.ok) {
-                    setFeedbackMsg({ type: 'SUCCESS', textFa: data.messageFa });
-                    form.reset();
-                    await onRefresh();
-                  } else {
-                    setFeedbackMsg({ type: 'ERROR', textFa: data.messageFa || 'خطا در ثبت بانک' });
-                  }
-                } catch {
-                  setFeedbackMsg({ type: 'ERROR', textFa: 'خطا در ارتباط با سرور' });
-                }
-              }}
-              className="space-y-2 bg-white p-3 rounded-lg border border-indigo-100 shadow-xs"
-            >
-              <div className="grid grid-cols-2 gap-2">
+          <form onSubmit={handleSaveSettings} className="space-y-6">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div className="md:col-span-2">
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  نام رسمی فروشگاه / شرکت در اسناد
+                </label>
                 <input
                   type="text"
-                  name="bankNameFa"
+                  value={companyName}
+                  onChange={(e) => setCompanyName(e.target.value)}
                   required
-                  placeholder="نام بانک و شعبه"
-                  className="rounded-lg border border-slate-300 bg-white p-2 text-xs"
-                />
-                <input
-                  type="text"
-                  name="accountNumber"
-                  required
-                  dir="ltr"
-                  placeholder="شماره حساب"
-                  className="rounded-lg border border-slate-300 bg-white p-2 text-xs font-mono"
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500"
                 />
               </div>
-              <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  واحد پول نمایشی نرم‌افزار
+                </label>
+                <select
+                  value={displayCurrency}
+                  onChange={(e) => setDisplayCurrency(e.target.value as 'IRT' | 'IRR')}
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2 text-xs font-semibold text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                >
+                  <option value="IRT">تومان (IRT — ضریب ۱ به ۱۰ ریال)</option>
+                  <option value="IRR">ریال (IRR — واحد پایه دفاتر قانونی)</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  کد اقتصادی
+                </label>
                 <input
                   type="text"
-                  name="shabaNumber"
                   dir="ltr"
-                  placeholder="شماره شبا (IR...)"
-                  className="rounded-lg border border-slate-300 bg-white p-2 text-xs font-mono"
+                  value={economicCode}
+                  onChange={(e) => setEconomicCode(e.target.value)}
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2 text-xs font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  شناسه ملی
+                </label>
+                <input
+                  type="text"
+                  dir="ltr"
+                  value={nationalId}
+                  onChange={(e) => setNationalId(e.target.value)}
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2 text-xs font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  شماره تلفن ثابت
+                </label>
+                <input
+                  type="text"
+                  dir="ltr"
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2 text-xs font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                آدرس دفتر مرکزی و انبار
+              </label>
+              <input
+                type="text"
+                value={addressFa}
+                onChange={(e) => setAddressFa(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              />
+            </div>
+
+            {/* Document Numbering Prefixes */}
+            <div className="pt-4 border-t border-slate-100 dark:border-slate-800 space-y-3">
+              <h4 className="font-extrabold text-xs text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                <KeyRound className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+                تنظیم پیشوندهای یکتای شماره‌گذاری اسناد (Document Numbering):
+              </h4>
+
+              <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">فاکتور فروش</label>
+                  <input
+                    type="text"
+                    dir="ltr"
+                    value={salesInvoicePrefix}
+                    onChange={(e) => setSalesInvoicePrefix(e.target.value)}
+                    className="w-full p-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-xs font-mono text-center text-slate-900 dark:text-slate-100"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">فاکتور خرید</label>
+                  <input
+                    type="text"
+                    dir="ltr"
+                    value={purchaseInvoicePrefix}
+                    onChange={(e) => setPurchaseInvoicePrefix(e.target.value)}
+                    className="w-full p-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-xs font-mono text-center text-slate-900 dark:text-slate-100"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">دریافت خزانه</label>
+                  <input
+                    type="text"
+                    dir="ltr"
+                    value={treasuryReceiptPrefix}
+                    onChange={(e) => setTreasuryReceiptPrefix(e.target.value)}
+                    className="w-full p-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-xs font-mono text-center text-slate-900 dark:text-slate-100"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">پرداخت خزانه</label>
+                  <input
+                    type="text"
+                    dir="ltr"
+                    value={treasuryPaymentPrefix}
+                    onChange={(e) => setTreasuryPaymentPrefix(e.target.value)}
+                    className="w-full p-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-xs font-mono text-center text-slate-900 dark:text-slate-100"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">اسناد حسابداری</label>
+                  <input
+                    type="text"
+                    dir="ltr"
+                    value={accountingDocPrefix}
+                    onChange={(e) => setAccountingDocPrefix(e.target.value)}
+                    className="w-full p-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-xs font-mono text-center text-slate-900 dark:text-slate-100"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end pt-4 border-t border-slate-100 dark:border-slate-800">
+              <button
+                type="submit"
+                disabled={loading}
+                className="rounded-xl bg-blue-600 hover:bg-blue-700 text-white px-5 py-2.5 text-xs font-bold transition-all disabled:opacity-50 cursor-pointer shadow-xs"
+              >
+                {loading ? 'در حال ذخیره...' : 'ذخیره مشخصات شرکت و پیشوندها در دیتابیس'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* TAB 3: Defaults & Accounting Settings */}
+      {activeTab === 'defaults_accounting' && (
+        <div className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-xs space-y-6">
+          <div className="flex items-center gap-2.5 border-b border-slate-100 dark:border-slate-800 pb-4">
+            <Sliders className="h-5 w-5 text-indigo-600 dark:text-indigo-400 shrink-0" />
+            <div>
+              <h2 className="text-base font-extrabold text-slate-900 dark:text-slate-100">
+                ارکان پیش‌فرض و تنظیمات حسابداری
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                تعیین انبار، صندوق، حساب بانکی پیش‌فرض و پیکربندی ماژول حسابداری دوبل
+              </p>
+            </div>
+          </div>
+
+          <form onSubmit={handleSaveSettings} className="space-y-6">
+            {/* Section: Default Master Elements */}
+            <div className="space-y-4">
+              <h4 className="font-extrabold text-xs text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                <Sliders className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                انبار، صندوق و بانک پیش‌فرض عملیات‌ها:
+              </h4>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">انبار پیش‌فرض</label>
+                  <select
+                    value={defaultWarehouseId}
+                    onChange={(e) => setDefaultWarehouseId(Number(e.target.value))}
+                    className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-900 dark:text-slate-100 focus:ring-2 focus:ring-indigo-500"
+                  >
+                    {(foundationData.warehouses || []).map((w) => (
+                      <option key={w.id} value={w.id}>
+                        {w.titleFa}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">صندوق پیش‌فرض</label>
+                  <select
+                    value={defaultCashBoxId}
+                    onChange={(e) => setDefaultCashBoxId(Number(e.target.value))}
+                    className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-900 dark:text-slate-100 focus:ring-2 focus:ring-indigo-500"
+                  >
+                    {(foundationData.cashBoxes || []).map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.titleFa}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">حساب بانکی پیش‌فرض</label>
+                  <select
+                    value={defaultBankAccountId}
+                    onChange={(e) => setDefaultBankAccountId(Number(e.target.value))}
+                    className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-900 dark:text-slate-100 focus:ring-2 focus:ring-indigo-500"
+                  >
+                    {(foundationData.bankAccounts || []).map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.bankNameFa} ({b.accountNumber})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">پیام ذیل فاکتور چاپی</label>
+                <input
+                  type="text"
+                  value={receiptFooterMessageFa}
+                  onChange={(e) => setReceiptFooterMessageFa(e.target.value)}
+                  className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-xs text-slate-900 dark:text-slate-100 focus:ring-2 focus:ring-indigo-500"
+                />
+              </div>
+
+              {/* Double-Entry Accounting Global Setting & Controls */}
+              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-800/50 p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <label className="flex items-center gap-2 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={enableDoubleEntryAccounting}
+                        onChange={(e) => setEnableDoubleEntryAccounting(e.target.checked)}
+                        className="w-4 h-4 text-purple-600 rounded border-slate-300 focus:ring-purple-500"
+                      />
+                      <span className="text-xs font-extrabold text-slate-800 dark:text-slate-200">
+                        فعال‌سازی سراسری ماژول حسابداری دوبل (دفتر روزنامه، دفتر کل، تراز و بستن حساب‌ها)
+                      </span>
+                    </label>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 mr-6 leading-relaxed">
+                      در صورت غیرفعال‌سازی، زبانه حسابداری و تمامی مسیرهای صدور و بستن حساب‌ها پنهان و محدود می‌شوند؛ ولی تمام اسناد قبلی کاملاً محفوظ مانده و عملیات فروش، خرید، خزانه و انبار بدون تغییر کار می‌کنند.
+                    </p>
+                  </div>
+                  <div>
+                    {enableDoubleEntryAccounting ? (
+                      <button
+                        type="button"
+                        onClick={handleRegenerateMissingVouchers}
+                        disabled={regeneratingVouchers}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-purple-100 hover:bg-purple-200 dark:bg-purple-950/60 dark:hover:bg-purple-900/60 text-purple-900 dark:text-purple-200 border border-purple-300 dark:border-purple-800 text-xs font-bold transition-colors cursor-pointer disabled:opacity-50"
+                        title="شناسایی رویدادهای بدون سند و صدور اسناد اتوماتیک بدون تغییر اسناد قبلی"
+                      >
+                        <BookOpen className="w-3.5 h-3.5 text-purple-700 dark:text-purple-300" />
+                        <span>{regeneratingVouchers ? 'در حال پردازش...' : 'بازسازی اسناد جامانده'}</span>
+                      </button>
+                    ) : (
+                      <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-800">
+                        غیرفعال (حسابداری ساده)
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end pt-4 border-t border-slate-100 dark:border-slate-800">
+              <button
+                type="submit"
+                disabled={loading}
+                className="rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white px-5 py-2.5 text-xs font-bold transition-all disabled:opacity-50 cursor-pointer shadow-xs"
+              >
+                {loading ? 'در حال ذخیره...' : 'ذخیره ارکان پیش‌فرض و حسابداری'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* TAB 4: Master Definitions Forms */}
+      {activeTab === 'master_definitions' && (
+        <div className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-xs space-y-6">
+          <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-4">
+            <div className="flex items-center gap-2">
+              <Layers className="h-5 w-5 text-indigo-600 dark:text-indigo-400 shrink-0" />
+              <div>
+                <h3 className="text-base font-extrabold text-slate-900 dark:text-slate-100">
+                  تعاریف اولیه سیستم (بانک‌ها، انبارها، گروه‌های کالا و صندوق‌ها)
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  تعریف حساب‌های جدید، انبارها، دسته‌بندی تجهیزات و صندوق‌های نقدی
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-2">
+            {/* Form 1: Bank Accounts Form & List */}
+            <div className="p-4 bg-indigo-50/40 dark:bg-indigo-950/20 rounded-2xl border border-indigo-200 dark:border-indigo-900 space-y-3 text-xs">
+              <h4 className="font-extrabold text-indigo-950 dark:text-indigo-200 flex items-center justify-between">
+                <span>۱. تعریف و مدیریت حساب‌های بانکی</span>
+                <span className="text-[10px] font-mono font-normal text-indigo-700 dark:text-indigo-400">
+                  موجود: {(foundationData.bankAccounts || []).length} حساب
+                </span>
+              </h4>
+
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  const form = e.currentTarget;
+                  const formData = new FormData(form);
+                  try {
+                    const res = await fetch('/api/master/bank-accounts', {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({
+                        bankNameFa: formData.get('bankNameFa'),
+                        accountNumber: formData.get('accountNumber'),
+                        shabaNumber: formData.get('shabaNumber'),
+                        balanceIrr: Number(formData.get('balanceIrr') || 0),
+                      }),
+                    });
+                    const data = await res.json();
+                    if (data.ok) {
+                      setFeedbackMsg({ type: 'SUCCESS', textFa: data.messageFa });
+                      form.reset();
+                      await onRefresh();
+                    } else {
+                      setFeedbackMsg({ type: 'ERROR', textFa: data.messageFa || 'خطا در ثبت بانک' });
+                    }
+                  } catch {
+                    setFeedbackMsg({ type: 'ERROR', textFa: 'خطا در ارتباط با سرور' });
+                  }
+                }}
+                className="space-y-2 bg-white dark:bg-slate-900 p-3 rounded-xl border border-indigo-100 dark:border-indigo-900/50 shadow-xs"
+              >
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    type="text"
+                    name="bankNameFa"
+                    required
+                    placeholder="نام بانک و شعبه"
+                    className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 p-2 text-xs text-slate-900 dark:text-slate-100"
+                  />
+                  <input
+                    type="text"
+                    name="accountNumber"
+                    required
+                    dir="ltr"
+                    placeholder="شماره حساب"
+                    className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 p-2 text-xs font-mono text-slate-900 dark:text-slate-100"
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    type="text"
+                    name="shabaNumber"
+                    dir="ltr"
+                    placeholder="شماره شبا (IR...)"
+                    className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 p-2 text-xs font-mono text-slate-900 dark:text-slate-100"
+                  />
+                  <input
+                    type="number"
+                    name="balanceIrr"
+                    dir="ltr"
+                    placeholder="موجودی اول دوره (ریال)"
+                    className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 p-2 text-xs font-mono text-slate-900 dark:text-slate-100"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  className="w-full py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-lg transition-colors cursor-pointer"
+                >
+                  + افزودن حساب بانکی جدید
+                </button>
+              </form>
+
+              {/* List of existing Bank Accounts */}
+              <div className="space-y-1.5 pt-1 max-h-48 overflow-y-auto pr-1">
+                <span className="font-bold text-[11px] text-slate-700 dark:text-slate-300 block">فهرست حساب‌های فعال:</span>
+                {(foundationData.bankAccounts || []).map((b) => (
+                  <div key={b.id} className="flex items-center justify-between p-2 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px]">
+                    <div>
+                      <div className="font-bold text-slate-900 dark:text-slate-100">{b.bankNameFa}</div>
+                      <div className="font-mono text-slate-500 dark:text-slate-400 text-[10px]" dir="ltr">
+                        حساب: {b.accountNumber} · موجودی: {(b.balanceIrr || 0).toLocaleString('fa-IR')} ریال
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => setEditingBank(b)}
+                        className="p-1 text-slate-600 dark:text-slate-300 hover:text-indigo-600 dark:hover:text-indigo-400 rounded hover:bg-slate-100 dark:hover:bg-slate-700"
+                        title="ویرایش"
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteMaster(`/api/master/bank-accounts/${b.id}`, b.bankNameFa)}
+                        className="p-1 text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 rounded hover:bg-slate-100 dark:hover:bg-slate-700"
+                        title="حذف امن"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Form 2: Warehouses Form & List */}
+            <div className="p-4 bg-blue-50/40 dark:bg-blue-950/20 rounded-2xl border border-blue-200 dark:border-blue-900 space-y-3 text-xs">
+              <h4 className="font-extrabold text-blue-950 dark:text-blue-200 flex items-center justify-between">
+                <span>۲. تعریف و مدیریت انبارها</span>
+                <span className="text-[10px] font-mono font-normal text-blue-700 dark:text-blue-400">
+                  موجود: {(foundationData.warehouses || []).length} انبار
+                </span>
+              </h4>
+
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  const form = e.currentTarget;
+                  const formData = new FormData(form);
+                  try {
+                    const res = await fetch('/api/master/warehouses', {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({
+                        code: formData.get('code'),
+                        titleFa: formData.get('titleFa'),
+                        managerNameFa: formData.get('managerNameFa'),
+                        phone: formData.get('phone'),
+                        locationAddressFa: formData.get('locationAddressFa'),
+                      }),
+                    });
+                    const data = await res.json();
+                    if (data.ok) {
+                      setFeedbackMsg({ type: 'SUCCESS', textFa: data.messageFa });
+                      form.reset();
+                      await onRefresh();
+                    } else {
+                      setFeedbackMsg({ type: 'ERROR', textFa: data.messageFa || 'خطا در ثبت انبار' });
+                    }
+                  } catch {
+                    setFeedbackMsg({ type: 'ERROR', textFa: 'خطا در ارتباط با سرور' });
+                  }
+                }}
+                className="space-y-2 bg-white dark:bg-slate-900 p-3 rounded-xl border border-blue-100 dark:border-blue-900/50 shadow-xs"
+              >
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    type="text"
+                    name="code"
+                    required
+                    dir="ltr"
+                    placeholder="کد انبار (WH-01)"
+                    className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 p-2 text-xs font-mono text-slate-900 dark:text-slate-100"
+                  />
+                  <input
+                    type="text"
+                    name="titleFa"
+                    required
+                    placeholder="عنوان انبار"
+                    className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 p-2 text-xs text-slate-900 dark:text-slate-100"
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    type="text"
+                    name="managerNameFa"
+                    placeholder="نام انباردار"
+                    className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 p-2 text-xs text-slate-900 dark:text-slate-100"
+                  />
+                  <input
+                    type="text"
+                    name="phone"
+                    dir="ltr"
+                    placeholder="شماره تلفن انبار"
+                    className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 p-2 text-xs font-mono text-slate-900 dark:text-slate-100"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  className="w-full py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg transition-colors cursor-pointer"
+                >
+                  + افزودن انبار جدید
+                </button>
+              </form>
+
+              {/* List of existing Warehouses */}
+              <div className="space-y-1.5 pt-1 max-h-48 overflow-y-auto pr-1">
+                <span className="font-bold text-[11px] text-slate-700 dark:text-slate-300 block">فهرست انبارهای فعال:</span>
+                {(foundationData.warehouses || []).map((w) => (
+                  <div key={w.id} className="flex items-center justify-between p-2 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px]">
+                    <div>
+                      <div className="font-bold text-slate-900 dark:text-slate-100">[{w.code || w.warehouseCode}] {w.titleFa}</div>
+                      <div className="text-slate-500 dark:text-slate-400 text-[10px]">
+                        انباردار: {w.keeperNameFa || w.managerNameFa || '—'}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => setEditingWarehouse(w)}
+                        className="p-1 text-slate-600 dark:text-slate-300 hover:text-blue-600 dark:hover:text-blue-400 rounded hover:bg-slate-100 dark:hover:bg-slate-700"
+                        title="ویرایش"
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteMaster(`/api/master/warehouses/${w.id}`, w.titleFa)}
+                        className="p-1 text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 rounded hover:bg-slate-100 dark:hover:bg-slate-700"
+                        title="حذف امن"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Form 3: Item Categories Form & List */}
+            <div className="p-4 bg-amber-50/40 dark:bg-amber-950/20 rounded-2xl border border-amber-200 dark:border-amber-900 space-y-3 text-xs">
+              <h4 className="font-extrabold text-amber-950 dark:text-amber-200 flex items-center justify-between">
+                <span>۳. تعریف و مدیریت گروه‌های کالا</span>
+                <span className="text-[10px] font-mono font-normal text-amber-700 dark:text-amber-400">
+                  موجود: {(foundationData.itemCategories || []).length} گروه
+                </span>
+              </h4>
+
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  const form = e.currentTarget;
+                  const formData = new FormData(form);
+                  try {
+                    const res = await fetch('/api/master/item-categories', {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({
+                        categoryCode: formData.get('categoryCode'),
+                        titleFa: formData.get('titleFa'),
+                        prefix: formData.get('prefix'),
+                      }),
+                    });
+                    const data = await res.json();
+                    if (data.ok) {
+                      setFeedbackMsg({ type: 'SUCCESS', textFa: data.messageFa });
+                      form.reset();
+                      await onRefresh();
+                    } else {
+                      setFeedbackMsg({ type: 'ERROR', textFa: data.messageFa || 'خطا در ثبت گروه کالا' });
+                    }
+                  } catch {
+                    setFeedbackMsg({ type: 'ERROR', textFa: 'خطا در ارتباط با سرور' });
+                  }
+                }}
+                className="space-y-2 bg-white dark:bg-slate-900 p-3 rounded-xl border border-amber-100 dark:border-amber-900/50 shadow-xs"
+              >
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    type="text"
+                    name="categoryCode"
+                    required
+                    dir="ltr"
+                    placeholder="کد گروه (CAT-CAM)"
+                    className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 p-2 text-xs font-mono text-slate-900 dark:text-slate-100"
+                  />
+                  <input
+                    type="text"
+                    name="titleFa"
+                    required
+                    placeholder="عنوان گروه کالا"
+                    className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 p-2 text-xs text-slate-900 dark:text-slate-100"
+                  />
+                </div>
+                <input
+                  type="text"
+                  name="prefix"
+                  dir="ltr"
+                  placeholder="پیشوند کالاها (مثال: CAM)"
+                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 p-2 text-xs font-mono text-slate-900 dark:text-slate-100"
+                />
+                <button
+                  type="submit"
+                  className="w-full py-2 bg-amber-600 hover:bg-amber-700 text-white font-bold rounded-lg transition-colors cursor-pointer"
+                >
+                  + افزودن گروه کالای جدید
+                </button>
+              </form>
+
+              {/* List of existing Categories */}
+              <div className="space-y-1.5 pt-1 max-h-48 overflow-y-auto pr-1">
+                <span className="font-bold text-[11px] text-slate-700 dark:text-slate-300 block">فهرست گروه‌های کالا:</span>
+                {(foundationData.itemCategories || []).map((c) => (
+                  <div key={c.id} className="flex items-center justify-between p-2 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px]">
+                    <div>
+                      <div className="font-bold text-slate-900 dark:text-slate-100">[{c.categoryCode}] {c.titleFa}</div>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => setEditingCategory(c)}
+                        className="p-1 text-slate-600 dark:text-slate-300 hover:text-amber-600 dark:hover:text-amber-400 rounded hover:bg-slate-100 dark:hover:bg-slate-700"
+                        title="ویرایش"
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteMaster(`/api/master/item-categories/${c.id}`, c.titleFa)}
+                        className="p-1 text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 rounded hover:bg-slate-100 dark:hover:bg-slate-700"
+                        title="حذف امن"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Form 4: Cash Boxes Form & List */}
+            <div className="p-4 bg-emerald-50/40 dark:bg-emerald-950/20 rounded-2xl border border-emerald-200 dark:border-emerald-900 space-y-3 text-xs">
+              <h4 className="font-extrabold text-emerald-950 dark:text-emerald-200 flex items-center justify-between">
+                <span>۴. تعریف و مدیریت صندوق‌های نقدی</span>
+                <span className="text-[10px] font-mono font-normal text-emerald-700 dark:text-emerald-400">
+                  موجود: {(foundationData.cashBoxes || []).length} صندوق
+                </span>
+              </h4>
+
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  const form = e.currentTarget;
+                  const formData = new FormData(form);
+                  try {
+                    const res = await fetch('/api/master/cash-boxes', {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({
+                        titleFa: formData.get('titleFa'),
+                        balanceIrr: Number(formData.get('balanceIrr') || 0),
+                      }),
+                    });
+                    const data = await res.json();
+                    if (data.ok) {
+                      setFeedbackMsg({ type: 'SUCCESS', textFa: data.messageFa });
+                      form.reset();
+                      await onRefresh();
+                    } else {
+                      setFeedbackMsg({ type: 'ERROR', textFa: data.messageFa || 'خطا در ثبت صندوق' });
+                    }
+                  } catch {
+                    setFeedbackMsg({ type: 'ERROR', textFa: 'خطا در ارتباط با سرور' });
+                  }
+                }}
+                className="space-y-2 bg-white dark:bg-slate-900 p-3 rounded-xl border border-emerald-100 dark:border-emerald-900/50 shadow-xs"
+              >
+                <input
+                  type="text"
+                  name="titleFa"
+                  required
+                  placeholder="عنوان صندوق نقدی"
+                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 p-2 text-xs text-slate-900 dark:text-slate-100"
                 />
                 <input
                   type="number"
                   name="balanceIrr"
                   dir="ltr"
-                  placeholder="موجودی اول دوره (ریال)"
-                  className="rounded-lg border border-slate-300 bg-white p-2 text-xs font-mono"
+                  placeholder="موجودی اولیه صندوق (ریال)"
+                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 p-2 text-xs font-mono text-slate-900 dark:text-slate-100"
                 />
-              </div>
-              <button
-                type="submit"
-                className="w-full py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-lg transition-colors cursor-pointer"
-              >
-                + افزودن حساب بانکی جدید
-              </button>
-            </form>
+                <button
+                  type="submit"
+                  className="w-full py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-lg transition-colors cursor-pointer"
+                >
+                  + افزودن صندوق جدید
+                </button>
+              </form>
 
-            {/* List of existing Bank Accounts */}
-            <div className="space-y-1.5 pt-1 max-h-48 overflow-y-auto pr-1">
-              <span className="font-bold text-[11px] text-slate-700 block">فهرست حساب‌های فعال:</span>
-              {(foundationData.bankAccounts || []).map((b) => (
-                <div key={b.id} className="flex items-center justify-between p-2 rounded-lg bg-white border border-slate-200 text-[11px]">
-                  <div>
-                    <div className="font-bold text-slate-900">{b.bankNameFa}</div>
-                    <div className="font-mono text-slate-500 text-[10px]" dir="ltr">
-                      حساب: {b.accountNumber} · موجودی: {(b.balanceIrr || 0).toLocaleString('fa-IR')} ریال
+              {/* List of existing Cash Boxes */}
+              <div className="space-y-1.5 pt-1 max-h-48 overflow-y-auto pr-1">
+                <span className="font-bold text-[11px] text-slate-700 dark:text-slate-300 block">فهرست صندوق‌های نقدی:</span>
+                {(foundationData.cashBoxes || []).map((cb) => (
+                  <div key={cb.id} className="flex items-center justify-between p-2 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px]">
+                    <div>
+                      <div className="font-bold text-slate-900 dark:text-slate-100">[{cb.boxCode}] {cb.titleFa}</div>
+                      <div className="font-mono text-slate-500 dark:text-slate-400 text-[10px]" dir="ltr">
+                        موجودی: {(cb.balanceIrr || 0).toLocaleString('fa-IR')} ریال
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => setEditingCashBox(cb)}
+                        className="p-1 text-slate-600 dark:text-slate-300 hover:text-emerald-600 dark:hover:text-emerald-400 rounded hover:bg-slate-100 dark:hover:bg-slate-700"
+                        title="ویرایش"
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteMaster(`/api/master/cash-boxes/${cb.id}`, cb.titleFa)}
+                        className="p-1 text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 rounded hover:bg-slate-100 dark:hover:bg-slate-700"
+                        title="حذف امن"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
                     </div>
                   </div>
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => setEditingBank(b)}
-                      className="p-1 text-slate-600 hover:text-indigo-600 rounded hover:bg-slate-100"
-                      title="ویرایش"
-                    >
-                      <Pencil className="h-3.5 w-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteMaster(`/api/master/bank-accounts/${b.id}`, b.bankNameFa)}
-                      className="p-1 text-slate-400 hover:text-rose-600 rounded hover:bg-slate-100"
-                      title="حذف امن"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* Form 2: Warehouses Form & List */}
-          <div className="p-4 bg-blue-50/40 rounded-xl border border-blue-200 space-y-3 text-xs">
-            <h4 className="font-extrabold text-blue-950 flex items-center justify-between">
-              <span>۲. تعریف و مدیریت انبارها</span>
-              <span className="text-[10px] font-mono font-normal text-blue-700">
-                موجود: {(foundationData.warehouses || []).length} انبار
-              </span>
-            </h4>
-
-            <form
-              onSubmit={async (e) => {
-                e.preventDefault();
-                const form = e.currentTarget;
-                const formData = new FormData(form);
-                try {
-                  const res = await fetch('/api/master/warehouses', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                      code: formData.get('code'),
-                      titleFa: formData.get('titleFa'),
-                      managerNameFa: formData.get('managerNameFa'),
-                      phone: formData.get('phone'),
-                      locationAddressFa: formData.get('locationAddressFa'),
-                    }),
-                  });
-                  const data = await res.json();
-                  if (data.ok) {
-                    setFeedbackMsg({ type: 'SUCCESS', textFa: data.messageFa });
-                    form.reset();
-                    await onRefresh();
-                  } else {
-                    setFeedbackMsg({ type: 'ERROR', textFa: data.messageFa || 'خطا در ثبت انبار' });
-                  }
-                } catch {
-                  setFeedbackMsg({ type: 'ERROR', textFa: 'خطا در ارتباط با سرور' });
-                }
-              }}
-              className="space-y-2 bg-white p-3 rounded-lg border border-blue-100 shadow-xs"
-            >
-              <div className="grid grid-cols-2 gap-2">
-                <input
-                  type="text"
-                  name="code"
-                  required
-                  dir="ltr"
-                  placeholder="کد انبار (WH-01)"
-                  className="rounded-lg border border-slate-300 bg-white p-2 text-xs font-mono"
-                />
-                <input
-                  type="text"
-                  name="titleFa"
-                  required
-                  placeholder="عنوان انبار"
-                  className="rounded-lg border border-slate-300 bg-white p-2 text-xs"
-                />
+                ))}
               </div>
-              <div className="grid grid-cols-2 gap-2">
-                <input
-                  type="text"
-                  name="managerNameFa"
-                  placeholder="نام انباردار"
-                  className="rounded-lg border border-slate-300 bg-white p-2 text-xs"
-                />
-                <input
-                  type="text"
-                  name="phone"
-                  dir="ltr"
-                  placeholder="شماره تلفن انبار"
-                  className="rounded-lg border border-slate-300 bg-white p-2 text-xs font-mono"
-                />
-              </div>
-              <button
-                type="submit"
-                className="w-full py-1.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg transition-colors cursor-pointer"
-              >
-                + افزودن انبار جدید
-              </button>
-            </form>
-
-            {/* List of existing Warehouses */}
-            <div className="space-y-1.5 pt-1 max-h-48 overflow-y-auto pr-1">
-              <span className="font-bold text-[11px] text-slate-700 block">فهرست انبارهای فعال:</span>
-              {(foundationData.warehouses || []).map((w) => (
-                <div key={w.id} className="flex items-center justify-between p-2 rounded-lg bg-white border border-slate-200 text-[11px]">
-                  <div>
-                    <div className="font-bold text-slate-900">[{w.code || w.warehouseCode}] {w.titleFa}</div>
-                    <div className="text-slate-500 text-[10px]">
-                      انباردار: {w.keeperNameFa || w.managerNameFa || '—'}
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => setEditingWarehouse(w)}
-                      className="p-1 text-slate-600 hover:text-blue-600 rounded hover:bg-slate-100"
-                      title="ویرایش"
-                    >
-                      <Pencil className="h-3.5 w-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteMaster(`/api/master/warehouses/${w.id}`, w.titleFa)}
-                      className="p-1 text-slate-400 hover:text-rose-600 rounded hover:bg-slate-100"
-                      title="حذف امن"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* Form 3: Item Categories Form & List */}
-          <div className="p-4 bg-amber-50/40 rounded-xl border border-amber-200 space-y-3 text-xs">
-            <h4 className="font-extrabold text-amber-950 flex items-center justify-between">
-              <span>۳. تعریف و مدیریت گروه‌های کالا</span>
-              <span className="text-[10px] font-mono font-normal text-amber-700">
-                موجود: {(foundationData.itemCategories || []).length} گروه
-              </span>
-            </h4>
-
-            <form
-              onSubmit={async (e) => {
-                e.preventDefault();
-                const form = e.currentTarget;
-                const formData = new FormData(form);
-                try {
-                  const res = await fetch('/api/master/item-categories', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                      categoryCode: formData.get('categoryCode'),
-                      titleFa: formData.get('titleFa'),
-                      prefix: formData.get('prefix'),
-                    }),
-                  });
-                  const data = await res.json();
-                  if (data.ok) {
-                    setFeedbackMsg({ type: 'SUCCESS', textFa: data.messageFa });
-                    form.reset();
-                    await onRefresh();
-                  } else {
-                    setFeedbackMsg({ type: 'ERROR', textFa: data.messageFa || 'خطا در ثبت گروه کالا' });
-                  }
-                } catch {
-                  setFeedbackMsg({ type: 'ERROR', textFa: 'خطا در ارتباط با سرور' });
-                }
-              }}
-              className="space-y-2 bg-white p-3 rounded-lg border border-amber-100 shadow-xs"
-            >
-              <div className="grid grid-cols-2 gap-2">
-                <input
-                  type="text"
-                  name="categoryCode"
-                  required
-                  dir="ltr"
-                  placeholder="کد گروه (CAT-CAM)"
-                  className="rounded-lg border border-slate-300 bg-white p-2 text-xs font-mono"
-                />
-                <input
-                  type="text"
-                  name="titleFa"
-                  required
-                  placeholder="عنوان گروه کالا"
-                  className="rounded-lg border border-slate-300 bg-white p-2 text-xs"
-                />
-              </div>
-              <input
-                type="text"
-                name="prefix"
-                dir="ltr"
-                placeholder="پیشوند کالاها (مثال: CAM)"
-                className="w-full rounded-lg border border-slate-300 bg-white p-2 text-xs font-mono"
-              />
-              <button
-                type="submit"
-                className="w-full py-1.5 bg-amber-600 hover:bg-amber-700 text-white font-bold rounded-lg transition-colors cursor-pointer"
-              >
-                + افزودن گروه کالای جدید
-              </button>
-            </form>
-
-            {/* List of existing Categories */}
-            <div className="space-y-1.5 pt-1 max-h-48 overflow-y-auto pr-1">
-              <span className="font-bold text-[11px] text-slate-700 block">فهرست گروه‌های کالا:</span>
-              {(foundationData.itemCategories || []).map((c) => (
-                <div key={c.id} className="flex items-center justify-between p-2 rounded-lg bg-white border border-slate-200 text-[11px]">
-                  <div>
-                    <div className="font-bold text-slate-900">[{c.categoryCode}] {c.titleFa}</div>
-                  </div>
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => setEditingCategory(c)}
-                      className="p-1 text-slate-600 hover:text-amber-600 rounded hover:bg-slate-100"
-                      title="ویرایش"
-                    >
-                      <Pencil className="h-3.5 w-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteMaster(`/api/master/item-categories/${c.id}`, c.titleFa)}
-                      className="p-1 text-slate-400 hover:text-rose-600 rounded hover:bg-slate-100"
-                      title="حذف امن"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* Form 4: Cash Boxes Form & List */}
-          <div className="p-4 bg-emerald-50/40 rounded-xl border border-emerald-200 space-y-3 text-xs">
-            <h4 className="font-extrabold text-emerald-950 flex items-center justify-between">
-              <span>۴. تعریف و مدیریت صندوق‌های نقدی</span>
-              <span className="text-[10px] font-mono font-normal text-emerald-700">
-                موجود: {(foundationData.cashBoxes || []).length} صندوق
-              </span>
-            </h4>
-
-            <form
-              onSubmit={async (e) => {
-                e.preventDefault();
-                const form = e.currentTarget;
-                const formData = new FormData(form);
-                try {
-                  const res = await fetch('/api/master/cash-boxes', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                      titleFa: formData.get('titleFa'),
-                      balanceIrr: Number(formData.get('balanceIrr') || 0),
-                    }),
-                  });
-                  const data = await res.json();
-                  if (data.ok) {
-                    setFeedbackMsg({ type: 'SUCCESS', textFa: data.messageFa });
-                    form.reset();
-                    await onRefresh();
-                  } else {
-                    setFeedbackMsg({ type: 'ERROR', textFa: data.messageFa || 'خطا در ثبت صندوق' });
-                  }
-                } catch {
-                  setFeedbackMsg({ type: 'ERROR', textFa: 'خطا در ارتباط با سرور' });
-                }
-              }}
-              className="space-y-2 bg-white p-3 rounded-lg border border-emerald-100 shadow-xs"
-            >
-              <input
-                type="text"
-                name="titleFa"
-                required
-                placeholder="عنوان صندوق نقدی"
-                className="w-full rounded-lg border border-slate-300 bg-white p-2 text-xs"
-              />
-              <input
-                type="number"
-                name="balanceIrr"
-                dir="ltr"
-                placeholder="موجودی اولیه صندوق (ریال)"
-                className="w-full rounded-lg border border-slate-300 bg-white p-2 text-xs font-mono"
-              />
-              <button
-                type="submit"
-                className="w-full py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-lg transition-colors cursor-pointer"
-              >
-                + افزودن صندوق جدید
-              </button>
-            </form>
-
-            {/* List of existing Cash Boxes */}
-            <div className="space-y-1.5 pt-1 max-h-48 overflow-y-auto pr-1">
-              <span className="font-bold text-[11px] text-slate-700 block">فهرست صندوق‌های نقدی:</span>
-              {(foundationData.cashBoxes || []).map((cb) => (
-                <div key={cb.id} className="flex items-center justify-between p-2 rounded-lg bg-white border border-slate-200 text-[11px]">
-                  <div>
-                    <div className="font-bold text-slate-900">[{cb.boxCode}] {cb.titleFa}</div>
-                    <div className="font-mono text-slate-500 text-[10px]" dir="ltr">
-                      موجودی: {(cb.balanceIrr || 0).toLocaleString('fa-IR')} ریال
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => setEditingCashBox(cb)}
-                      className="p-1 text-slate-600 hover:text-emerald-600 rounded hover:bg-slate-100"
-                      title="ویرایش"
-                    >
-                      <Pencil className="h-3.5 w-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteMaster(`/api/master/cash-boxes/${cb.id}`, cb.titleFa)}
-                      className="p-1 text-slate-400 hover:text-rose-600 rounded hover:bg-slate-100"
-                      title="حذف امن"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                </div>
-              ))}
             </div>
           </div>
         </div>
-        </div>
-      </div>
+      )}
 
-      {/* Section 3: Health Check & Migrations */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Real Health Check */}
-        <div className="rounded-xl border border-slate-200 bg-white p-6 space-y-4">
-          <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-            <div className="flex items-center gap-2">
-              <ShieldCheck className="h-5 w-5 text-emerald-600 shrink-0" />
-              <h3 className="text-sm font-bold text-slate-900">
-                بررسی مرحله‌به‌مرحله سلامت سیستم (Health Check)
+      {/* TAB 5: Health Check & Migrations */}
+      {activeTab === 'health_migrations' && (
+        <div className="space-y-6">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            {/* Real Health Check */}
+            <div className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4 shadow-xs">
+              <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
+                <div className="flex items-center gap-2">
+                  <ShieldCheck className="h-5 w-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                    بررسی مرحله‌به‌مرحله سلامت سیستم (Health Check)
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={loadHealthAndDocs}
+                  className="rounded-xl border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+                >
+                  بررسی مجدد
+                </button>
+              </div>
+
+              {healthData && (
+                <div className="divide-y divide-slate-100 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-xl text-xs">
+                  {healthData.stages.map((st) => (
+                    <div key={st.stageId} className="p-3.5 space-y-1">
+                      <div className="flex items-center justify-between">
+                        <span className="font-bold text-slate-900 dark:text-slate-100">{st.titleFa}</span>
+                        <span
+                          className={`font-mono font-bold text-[11px] ${
+                            st.ok ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'
+                          }`}
+                        >
+                          {st.ok ? 'PASSED' : 'FAILED'}
+                        </span>
+                      </div>
+                      <p className="text-slate-600 dark:text-slate-400 text-[11px]">{st.detailFa}</p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Migrations */}
+            <div className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4 shadow-xs">
+              <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
+                <div className="flex items-center gap-2">
+                  <DatabaseBackup className="h-5 w-5 text-blue-600 dark:text-blue-400 shrink-0" />
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                    مدیریت Migrationهای نسخه‌بندی‌شده غیرمخرب
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleApplyMigrations}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white px-3 py-1.5 text-xs font-semibold transition-colors"
+                >
+                  <Play className="h-3.5 w-3.5" />
+                  <span>اجرای موارد در انتظار</span>
+                </button>
+              </div>
+
+              <div className="divide-y divide-slate-100 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-xl text-xs">
+                {foundationData.migrations.map((m) => (
+                  <div key={m.version} className="p-3.5 flex items-center justify-between gap-3">
+                    <div>
+                      <div className="font-mono font-bold text-slate-900 dark:text-slate-100" dir="ltr">
+                        {m.name} ({m.checksum})
+                      </div>
+                      <div className="text-slate-600 dark:text-slate-400 mt-0.5">{m.descriptionFa}</div>
+                    </div>
+                    <div className="font-mono font-bold whitespace-nowrap text-[11px]">
+                      {m.status === 'APPLIED' ? (
+                        <span className="text-emerald-600 dark:text-emerald-400">APPLIED ({m.executionMs}ms)</span>
+                      ) : (
+                        <span className="text-amber-600 dark:text-amber-400">PENDING</span>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* Environment Variables Documentation */}
+          <div className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4 shadow-xs">
+            <div className="flex items-center gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
+              <Code2 className="h-5 w-5 text-blue-600 dark:text-blue-400 shrink-0" />
+              <div>
+                <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                  مستندات متغیرهای محیطی (Environment Variables Documentation)
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  تنظیمات پیکربندی سرور مرکزی و احراز هویت دیتابیسی تعریف‌شده در فایل .env.example
+                </p>
+              </div>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-right text-xs border-collapse">
+                <thead>
+                  <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 text-slate-700 dark:text-slate-300 font-semibold">
+                    <th className="py-2.5 px-3">نام متغیر (Key)</th>
+                    <th className="py-2.5 px-3">مقدار پیش‌فرض</th>
+                    <th className="py-2.5 px-3">الزام</th>
+                    <th className="py-2.5 px-3">شرح عملکرد در سیستم</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-mono text-[11px]">
+                  {envDocs.map((item) => (
+                    <tr key={item.key} className="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors">
+                      <td className="py-2.5 px-3 font-bold text-blue-900 dark:text-blue-400" dir="ltr">
+                        {item.key}
+                      </td>
+                      <td className="py-2.5 px-3 text-slate-700 dark:text-slate-300" dir="ltr">
+                        {item.defaultValue}
+                      </td>
+                      <td className="py-2.5 px-3 font-sans font-semibold">
+                        {item.required ? (
+                          <span className="text-amber-700 dark:text-amber-400">الزامی</span>
+                        ) : (
+                          <span className="text-slate-500 dark:text-slate-400">اختیاری</span>
+                        )}
+                      </td>
+                      <td className="py-2.5 px-3 font-sans text-slate-800 dark:text-slate-200 leading-relaxed">
+                        {item.descriptionFa}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 6: Database Reset & Admin */}
+      {activeTab === 'database_admin' && (
+        <div className="rounded-2xl border border-rose-300 dark:border-rose-900/60 bg-rose-50/50 dark:bg-rose-950/20 p-6 space-y-4 shadow-xs">
+          <div className="flex items-center gap-2 border-b border-rose-200 dark:border-rose-900/60 pb-3">
+            <AlertTriangle className="h-5 w-5 text-rose-600 dark:text-rose-400 shrink-0" />
+            <div>
+              <h3 className="text-sm font-bold text-rose-950 dark:text-rose-200">
+                پاکسازی و بازنشانی دیتابیس (Database Clear & Reset)
               </h3>
+              <p className="text-xs text-rose-700 dark:text-rose-300 mt-0.5">
+                خالی کردن تراکنش‌ها یا ریست کامل اطلاعات پایه با لایه محافظتی کلمه تایید
+              </p>
             </div>
-            <button
-              type="button"
-              onClick={loadHealthAndDocs}
-              className="rounded border border-slate-300 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-            >
-              بررسی مجدد
-            </button>
           </div>
 
-          {healthData && (
-            <div className="divide-y divide-slate-200 border border-slate-200 rounded-lg text-xs">
-              {healthData.stages.map((st) => (
-                <div key={st.stageId} className="p-3.5 space-y-1">
-                  <div className="flex items-center justify-between">
-                    <span className="font-bold text-slate-900">{st.titleFa}</span>
-                    <span
-                      className={`font-mono font-bold text-[11px] ${
-                        st.ok ? 'text-emerald-700' : 'text-red-700'
-                      }`}
-                    >
-                      {st.ok ? 'PASSED' : 'FAILED'}
-                    </span>
-                  </div>
-                  <p className="text-slate-600 text-[11px]">{st.detailFa}</p>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const form = e.currentTarget;
+              const formData = new FormData(form);
+              const confirmationCode = String(formData.get('confirmationCode') || '').trim();
+              const wipeType = formData.get('wipeType');
 
-        {/* Migrations */}
-        <div className="rounded-xl border border-slate-200 bg-white p-6 space-y-4">
-          <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-            <div className="flex items-center gap-2">
-              <DatabaseBackup className="h-5 w-5 text-blue-600 shrink-0" />
-              <h3 className="text-sm font-bold text-slate-900">
-                مدیریت Migrationهای نسخه‌بندی‌شده غیرمخرب
-              </h3>
-            </div>
-            <button
-              type="button"
-              onClick={handleApplyMigrations}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700"
-            >
-              <Play className="h-3.5 w-3.5" />
-              <span>اجرای موارد در انتظار</span>
-            </button>
-          </div>
-
-          <div className="divide-y divide-slate-200 border border-slate-200 rounded-lg text-xs">
-            {foundationData.migrations.map((m) => (
-              <div key={m.version} className="p-3.5 flex items-center justify-between gap-3">
-                <div>
-                  <div className="font-mono font-bold text-slate-900" dir="ltr">
-                    {m.name} ({m.checksum})
-                  </div>
-                  <div className="text-slate-600 mt-0.5">{m.descriptionFa}</div>
-                </div>
-                <div className="font-mono font-bold whitespace-nowrap text-[11px]">
-                  {m.status === 'APPLIED' ? (
-                    <span className="text-emerald-700">APPLIED ({m.executionMs}ms)</span>
-                  ) : (
-                    <span className="text-amber-700">PENDING</span>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
-
-      {/* Section 4: DATABASE RESET & FACTORY CLEAR (تنظیمات حذف کامل داده‌ها و خالی کردن دیتابیس) */}
-      <div className="rounded-xl border border-rose-300 bg-rose-50/50 p-6 space-y-4">
-        <div className="flex items-center gap-2 border-b border-rose-200 pb-3">
-          <AlertTriangle className="h-5 w-5 text-rose-600 shrink-0" />
-          <div>
-            <h3 className="text-sm font-bold text-rose-950">
-              پاکسازی و بازنشانی دیتابیس (Database Clear & Reset)
-            </h3>
-            <p className="text-xs text-rose-700 mt-0.5">
-              خالی کردن تراکنش‌ها یا ریست کامل اطلاعات پایه با لایه محافظتی کلمه تایید
-            </p>
-          </div>
-        </div>
-
-        <form
-          onSubmit={async (e) => {
-            e.preventDefault();
-            const form = e.currentTarget;
-            const formData = new FormData(form);
-            const confirmationCode = String(formData.get('confirmationCode') || '').trim();
-            const wipeType = formData.get('wipeType');
-
-            const validCodes = ['DELETE', 'حذف', 'RESET', '0', '۰', 'صفر', 'CLEAN', 'ZERO', 'CONFIRM', 'YES', 'بله'];
-            const upperCode = confirmationCode.toUpperCase();
-            if (!validCodes.includes(upperCode) && !validCodes.includes(confirmationCode)) {
-              setFeedbackMsg({
-                type: 'ERROR',
-                textFa: 'جهت تایید نهایی، عبارت "0" یا "صفر" یا "حذف" را در کادر تایید وارد نمایید.',
-              });
-              return;
-            }
-
-            try {
-              const res = await fetch('/api/settings/reset-database', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                  confirmationCode,
-                  cleanZeroSlate: wipeType === 'CLEAN_ZERO_SLATE',
-                  wipeOperationalOnly: wipeType === 'OPERATIONAL_ONLY',
-                  factoryReset: wipeType === 'FACTORY_RESET',
-                }),
-              });
-              const data = await res.json();
-              if (data.ok) {
-                setFeedbackMsg({ type: 'SUCCESS', textFa: data.messageFa });
-                form.reset();
-                await onRefresh();
-              } else {
-                setFeedbackMsg({ type: 'ERROR', textFa: data.messageFa || 'خطا در پاکسازی دیتابیس' });
+              const validCodes = ['DELETE', 'حذف', 'RESET', '0', '۰', 'صفر', 'CLEAN', 'ZERO', 'CONFIRM', 'YES', 'بله'];
+              const upperCode = confirmationCode.toUpperCase();
+              if (!validCodes.includes(upperCode) && !validCodes.includes(confirmationCode)) {
+                setFeedbackMsg({
+                  type: 'ERROR',
+                  textFa: 'جهت تایید نهایی، عبارت "0" یا "صفر" یا "حذف" را در کادر تایید وارد نمایید.',
+                });
+                return;
               }
-            } catch {
-              setFeedbackMsg({ type: 'ERROR', textFa: 'خطا در ارسال درخواست پاکسازی' });
-            }
-          }}
-          className="space-y-4 text-xs"
-        >
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-            {/* Option 1: Clean Zero Slate (User Requested) */}
-            <label className="p-3.5 rounded-xl border-2 border-rose-500 bg-rose-50/90 flex items-start gap-3 cursor-pointer hover:border-rose-700 transition-colors shadow-xs">
-              <input
-                type="radio"
-                name="wipeType"
-                value="CLEAN_ZERO_SLATE"
-                defaultChecked
-                className="mt-1 text-rose-600 focus:ring-rose-500"
-              />
-              <div>
-                <span className="font-black text-rose-950 block text-xs">
-                  ⭐ شروع از صفر مطلق (بدون رکورد، آماده شروع واقعی)
-                </span>
-                <span className="text-rose-800 text-[11px] block mt-1 leading-relaxed font-medium">
-                  حذف کامل تمام فاکتورهای خرید، فاکتورهای فروش، مشتریان، تأمین‌کنندگان، کالاها، انبارها، پروژه‌ها و اسناد. فقط یک کاربر مدیر با نام کاربری <strong className="font-mono text-black font-extrabold">admin</strong> و رمز <strong className="font-mono text-black font-extrabold">admin</strong> برای ورود باقی می‌ماند.
-                </span>
-              </div>
-            </label>
 
-            {/* Option 2: Operational Wipe Only */}
-            <label className="p-3.5 rounded-xl border border-slate-300 bg-white flex items-start gap-3 cursor-pointer hover:border-slate-500 transition-colors">
-              <input
-                type="radio"
-                name="wipeType"
-                value="OPERATIONAL_ONLY"
-                className="mt-1 text-blue-600 focus:ring-blue-500"
-              />
-              <div>
-                <span className="font-extrabold text-slate-900 block text-xs">
-                  پاکسازی تراکنش‌ها (حفظ کالا و اشخاص)
-                </span>
-                <span className="text-slate-600 text-[11px] block mt-1 leading-relaxed">
-                  حذف کلیه فاکتورها، تراکنش‌های خزانه و پروژه‌ها با صفر کردن مانده‌ها، اما حفظ تعاریف پایه اشخاص، کالاها و بانک‌ها.
-                </span>
-              </div>
-            </label>
+              try {
+                const res = await fetch('/api/settings/reset-database', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({
+                    confirmationCode,
+                    cleanZeroSlate: wipeType === 'CLEAN_ZERO_SLATE',
+                    wipeOperationalOnly: wipeType === 'OPERATIONAL_ONLY',
+                    factoryReset: wipeType === 'FACTORY_RESET',
+                  }),
+                });
+                const data = await res.json();
+                if (data.ok) {
+                  setFeedbackMsg({ type: 'SUCCESS', textFa: data.messageFa });
+                  form.reset();
+                  await onRefresh();
+                } else {
+                  setFeedbackMsg({ type: 'ERROR', textFa: data.messageFa || 'خطا در پاکسازی دیتابیس' });
+                }
+              } catch {
+                setFeedbackMsg({ type: 'ERROR', textFa: 'خطا در ارسال درخواست پاکسازی' });
+              }
+            }}
+            className="space-y-4 text-xs"
+          >
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              {/* Option 1: Clean Zero Slate */}
+              <label className="p-3.5 rounded-2xl border-2 border-rose-500 bg-rose-50/90 dark:bg-rose-950/60 flex items-start gap-3 cursor-pointer hover:border-rose-700 transition-colors shadow-xs">
+                <input
+                  type="radio"
+                  name="wipeType"
+                  value="CLEAN_ZERO_SLATE"
+                  defaultChecked
+                  className="mt-1 text-rose-600 focus:ring-rose-500"
+                />
+                <div>
+                  <span className="font-black text-rose-950 dark:text-rose-100 block text-xs">
+                    ⭐ شروع از صفر مطلق (بدون رکورد، آماده شروع واقعی)
+                  </span>
+                  <span className="text-rose-800 dark:text-rose-200 text-[11px] block mt-1 leading-relaxed font-medium">
+                    حذف کامل تمام فاکتورهای خرید، فاکتورهای فروش، مشتریان، تأمین‌کنندگان، کالاها، انبارها، پروژه‌ها و اسناد. فقط یک کاربر مدیر با نام کاربری <strong className="font-mono text-black dark:text-white font-extrabold">admin</strong> و رمز <strong className="font-mono text-black dark:text-white font-extrabold">admin</strong> برای ورود باقی می‌ماند.
+                  </span>
+                </div>
+              </label>
 
-            {/* Option 3: Factory Demo Reset */}
-            <label className="p-3.5 rounded-xl border border-slate-300 bg-white flex items-start gap-3 cursor-pointer hover:border-slate-500 transition-colors">
-              <input
-                type="radio"
-                name="wipeType"
-                value="FACTORY_RESET"
-                className="mt-1 text-amber-600 focus:ring-amber-500"
-              />
-              <div>
-                <span className="font-extrabold text-amber-900 block text-xs">
-                  بازگردانی داده‌های دمو کارخانه (تست)
-                </span>
-                <span className="text-slate-600 text-[11px] block mt-1 leading-relaxed">
-                  پاکسازی دیتابیس و بارگذاری مجدد اطلاعات نمونه فروشگاهی، پروژه‌ها و کاربران جهت آموزش و تست.
-                </span>
-              </div>
-            </label>
-          </div>
+              {/* Option 2: Operational Wipe Only */}
+              <label className="p-3.5 rounded-2xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 flex items-start gap-3 cursor-pointer hover:border-slate-500 transition-colors">
+                <input
+                  type="radio"
+                  name="wipeType"
+                  value="OPERATIONAL_ONLY"
+                  className="mt-1 text-blue-600 focus:ring-blue-500"
+                />
+                <div>
+                  <span className="font-extrabold text-slate-900 dark:text-slate-100 block text-xs">
+                    پاکسازی تراکنش‌ها (حفظ کالا و اشخاص)
+                  </span>
+                  <span className="text-slate-600 dark:text-slate-400 text-[11px] block mt-1 leading-relaxed">
+                    حذف کلیه فاکتورها، تراکنش‌های خزانه و پروژه‌ها با صفر کردن مانده‌ها، اما حفظ تعاریف پایه اشخاص، کالاها و بانک‌ها.
+                  </span>
+                </div>
+              </label>
 
-          <div className="flex flex-wrap items-center justify-between gap-4 pt-2 border-t border-rose-200">
-            <div className="flex items-center gap-2">
-              <span className="font-bold text-rose-900">عبارت تایید:</span>
-              <input
-                type="text"
-                id="confirmationCodeInput"
-                name="confirmationCode"
-                required
-                dir="ltr"
-                defaultValue="0"
-                placeholder="0 یا صفر یا DELETE"
-                className="rounded-lg border border-rose-300 bg-white px-3 py-1.5 text-xs font-mono font-bold text-rose-900 focus:ring-2 focus:ring-rose-500 w-32 text-center"
-              />
-              <button
-                type="button"
-                onClick={() => {
-                  const input = document.getElementById('confirmationCodeInput') as HTMLInputElement | null;
-                  if (input) input.value = '0';
-                }}
-                className="text-[11px] text-rose-700 bg-rose-100 hover:bg-rose-200 px-2 py-1 rounded font-bold cursor-pointer"
-              >
-                کد پیش‌فرض (0)
-              </button>
+              {/* Option 3: Factory Demo Reset */}
+              <label className="p-3.5 rounded-2xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 flex items-start gap-3 cursor-pointer hover:border-slate-500 transition-colors">
+                <input
+                  type="radio"
+                  name="wipeType"
+                  value="FACTORY_RESET"
+                  className="mt-1 text-amber-600 focus:ring-amber-500"
+                />
+                <div>
+                  <span className="font-extrabold text-amber-900 dark:text-amber-200 block text-xs">
+                    بازگردانی داده‌های دمو کارخانه (تست)
+                  </span>
+                  <span className="text-slate-600 dark:text-slate-400 text-[11px] block mt-1 leading-relaxed">
+                    پاکسازی دیتابیس و بارگذاری مجدد اطلاعات نمونه فروشگاهی، پروژه‌ها و کاربران جهت آموزش و تست.
+                  </span>
+                </div>
+              </label>
             </div>
 
-            <button
-              type="submit"
-              className="px-5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-extrabold shadow-md transition-colors cursor-pointer flex items-center gap-1.5"
-            >
-              <AlertTriangle className="h-4 w-4" />
-              <span>اجرای فوری پاکسازی دیتابیس به حالت صفر</span>
-            </button>
-          </div>
-        </form>
-      </div>
+            <div className="flex flex-wrap items-center justify-between gap-4 pt-2 border-t border-rose-200 dark:border-rose-900/60">
+              <div className="flex items-center gap-2">
+                <span className="font-bold text-rose-900 dark:text-rose-200">عبارت تایید:</span>
+                <input
+                  type="text"
+                  id="confirmationCodeInput"
+                  name="confirmationCode"
+                  required
+                  dir="ltr"
+                  defaultValue="0"
+                  placeholder="0 یا صفر یا DELETE"
+                  className="rounded-xl border border-rose-300 dark:border-rose-800 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-mono font-bold text-rose-900 dark:text-rose-200 focus:ring-2 focus:ring-rose-500 w-32 text-center"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    const input = document.getElementById('confirmationCodeInput') as HTMLInputElement | null;
+                    if (input) input.value = '0';
+                  }}
+                  className="text-[11px] text-rose-700 dark:text-rose-300 bg-rose-100 dark:bg-rose-950/80 hover:bg-rose-200 dark:hover:bg-rose-900/80 px-2.5 py-1 rounded-lg font-bold cursor-pointer transition-colors"
+                >
+                  کد پیش‌فرض (0)
+                </button>
+              </div>
 
-      {/* Section 5: Environment Variables Documentation */}
-      <div className="rounded-xl border border-slate-200 bg-white p-6 space-y-4">
-        <div className="flex items-center gap-2 border-b border-slate-200 pb-3">
-          <Code2 className="h-5 w-5 text-blue-600 shrink-0" />
-          <div>
-            <h3 className="text-sm font-bold text-slate-900">
-              مستندات متغیرهای محیطی (Environment Variables Documentation)
-            </h3>
-            <p className="text-xs text-slate-600 mt-0.5">
-              تنظیمات پیکربندی سرور مرکزی و احراز هویت دیتابیسی تعریف‌شده در فایل .env.example
-            </p>
-          </div>
+              <button
+                type="submit"
+                className="px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-extrabold shadow-md transition-colors cursor-pointer flex items-center gap-1.5"
+              >
+                <AlertTriangle className="h-4 w-4" />
+                <span>اجرای فوری پاکسازی دیتابیس به حالت صفر</span>
+              </button>
+            </div>
+          </form>
         </div>
+      )}
 
-        <div className="overflow-x-auto">
-          <table className="w-full text-right text-xs border-collapse">
-            <thead>
-              <tr className="border-b border-slate-200 bg-slate-50 text-slate-700 font-semibold">
-                <th className="py-2.5 px-3">نام متغیر (Key)</th>
-                <th className="py-2.5 px-3">مقدار پیش‌فرض</th>
-                <th className="py-2.5 px-3">الزام</th>
-                <th className="py-2.5 px-3">شرح عملکرد در سیستم</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-200 font-mono text-[11px]">
-              {envDocs.map((item) => (
-                <tr key={item.key} className="hover:bg-slate-50">
-                  <td className="py-2.5 px-3 font-bold text-blue-900" dir="ltr">
-                    {item.key}
-                  </td>
-                  <td className="py-2.5 px-3 text-slate-700" dir="ltr">
-                    {item.defaultValue}
-                  </td>
-                  <td className="py-2.5 px-3 font-sans font-semibold">
-                    {item.required ? (
-                      <span className="text-amber-700">الزامی</span>
-                    ) : (
-                      <span className="text-slate-500">اختیاری</span>
-                    )}
-                  </td>
-                  <td className="py-2.5 px-3 font-sans text-slate-800 leading-relaxed">
-                    {item.descriptionFa}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
       {/* EDIT MASTER MODALS */}
       {editingBank && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4">
-          <div className="bg-white rounded-xl p-5 w-full max-w-md space-y-4 text-xs shadow-2xl">
-            <h3 className="font-bold text-sm text-slate-900">ویرایش حساب بانکی [{editingBank.accountCode}]</h3>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl p-6 w-full max-w-md space-y-4 text-xs shadow-2xl border border-slate-200 dark:border-slate-800">
+            <h3 className="font-bold text-sm text-slate-900 dark:text-slate-100">ویرایش حساب بانکی [{editingBank.accountCode}]</h3>
             <form onSubmit={async (e) => {
               e.preventDefault();
               try {
@@ -1898,15 +1979,15 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
               } catch { setFeedbackMsg({ type: 'ERROR', textFa: 'خطا در ویرایش بانک.' }); }
             }} className="space-y-3">
               <div>
-                <label className="block text-slate-600 mb-1">نام بانک / شعبه:</label>
-                <input type="text" value={editingBank.bankNameFa} onChange={(e) => setEditingBank({ ...editingBank, bankNameFa: e.target.value })} className="w-full border rounded-lg p-2 text-xs" required />
+                <label className="block text-slate-600 dark:text-slate-400 mb-1 font-semibold">نام بانک / شعبه:</label>
+                <input type="text" value={editingBank.bankNameFa} onChange={(e) => setEditingBank({ ...editingBank, bankNameFa: e.target.value })} className="w-full border border-slate-300 dark:border-slate-700 dark:bg-slate-800 rounded-xl p-2.5 text-xs text-slate-900 dark:text-slate-100" required />
               </div>
               <div>
-                <label className="block text-slate-600 mb-1">شماره حساب:</label>
-                <input type="text" dir="ltr" value={editingBank.accountNumber} onChange={(e) => setEditingBank({ ...editingBank, accountNumber: e.target.value })} className="w-full border rounded-lg p-2 font-mono text-xs" required />
+                <label className="block text-slate-600 dark:text-slate-400 mb-1 font-semibold">شماره حساب:</label>
+                <input type="text" dir="ltr" value={editingBank.accountNumber} onChange={(e) => setEditingBank({ ...editingBank, accountNumber: e.target.value })} className="w-full border border-slate-300 dark:border-slate-700 dark:bg-slate-800 rounded-xl p-2.5 font-mono text-xs text-slate-900 dark:text-slate-100" required />
               </div>
               <div>
-                <label className="block text-slate-600 mb-1">موجودی (ریال):</label>
+                <label className="block text-slate-600 dark:text-slate-400 mb-1 font-semibold">موجودی (ریال):</label>
                 <PriceInput
                   value={editingBank.balanceIrr}
                   onChange={(val) => setEditingBank({ ...editingBank, balanceIrr: val })}
@@ -1914,9 +1995,9 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
                   unit="ریال"
                 />
               </div>
-              <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
-                <button type="button" onClick={() => setEditingBank(null)} className="px-3 py-1.5 rounded-lg bg-slate-100 text-slate-700 font-semibold">انصراف</button>
-                <button type="submit" className="px-4 py-1.5 rounded-lg bg-indigo-600 text-white font-bold hover:bg-indigo-700">ذخیره تغییرات</button>
+              <div className="flex justify-end gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
+                <button type="button" onClick={() => setEditingBank(null)} className="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-semibold cursor-pointer">انصراف</button>
+                <button type="submit" className="px-4 py-2 rounded-xl bg-indigo-600 text-white font-bold hover:bg-indigo-700 cursor-pointer">ذخیره تغییرات</button>
               </div>
             </form>
           </div>
@@ -1924,9 +2005,9 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
       )}
 
       {editingWarehouse && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4">
-          <div className="bg-white rounded-xl p-5 w-full max-w-md space-y-4 text-xs shadow-2xl">
-            <h3 className="font-bold text-sm text-slate-900">ویرایش انبار [{editingWarehouse.warehouseCode || editingWarehouse.code}]</h3>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl p-6 w-full max-w-md space-y-4 text-xs shadow-2xl border border-slate-200 dark:border-slate-800">
+            <h3 className="font-bold text-sm text-slate-900 dark:text-slate-100">ویرایش انبار [{editingWarehouse.warehouseCode || editingWarehouse.code}]</h3>
             <form onSubmit={async (e) => {
               e.preventDefault();
               try {
@@ -1944,16 +2025,16 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
               } catch { setFeedbackMsg({ type: 'ERROR', textFa: 'خطا در ویرایش انبار.' }); }
             }} className="space-y-3">
               <div>
-                <label className="block text-slate-600 mb-1">عنوان انبار:</label>
-                <input type="text" value={editingWarehouse.titleFa} onChange={(e) => setEditingWarehouse({ ...editingWarehouse, titleFa: e.target.value })} className="w-full border rounded-lg p-2 text-xs" required />
+                <label className="block text-slate-600 dark:text-slate-400 mb-1 font-semibold">عنوان انبار:</label>
+                <input type="text" value={editingWarehouse.titleFa} onChange={(e) => setEditingWarehouse({ ...editingWarehouse, titleFa: e.target.value })} className="w-full border border-slate-300 dark:border-slate-700 dark:bg-slate-800 rounded-xl p-2.5 text-xs text-slate-900 dark:text-slate-100" required />
               </div>
               <div>
-                <label className="block text-slate-600 mb-1">نام انباردار:</label>
-                <input type="text" value={editingWarehouse.keeperNameFa || editingWarehouse.managerNameFa || ''} onChange={(e) => setEditingWarehouse({ ...editingWarehouse, keeperNameFa: e.target.value, managerNameFa: e.target.value })} className="w-full border rounded-lg p-2 text-xs" />
+                <label className="block text-slate-600 dark:text-slate-400 mb-1 font-semibold">نام انباردار:</label>
+                <input type="text" value={editingWarehouse.keeperNameFa || editingWarehouse.managerNameFa || ''} onChange={(e) => setEditingWarehouse({ ...editingWarehouse, keeperNameFa: e.target.value, managerNameFa: e.target.value })} className="w-full border border-slate-300 dark:border-slate-700 dark:bg-slate-800 rounded-xl p-2.5 text-xs text-slate-900 dark:text-slate-100" />
               </div>
-              <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
-                <button type="button" onClick={() => setEditingWarehouse(null)} className="px-3 py-1.5 rounded-lg bg-slate-100 text-slate-700 font-semibold">انصراف</button>
-                <button type="submit" className="px-4 py-1.5 rounded-lg bg-blue-600 text-white font-bold hover:bg-blue-700">ذخیره تغییرات</button>
+              <div className="flex justify-end gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
+                <button type="button" onClick={() => setEditingWarehouse(null)} className="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-semibold cursor-pointer">انصراف</button>
+                <button type="submit" className="px-4 py-2 rounded-xl bg-blue-600 text-white font-bold hover:bg-blue-700 cursor-pointer">ذخیره تغییرات</button>
               </div>
             </form>
           </div>
@@ -1961,9 +2042,9 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
       )}
 
       {editingCategory && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4">
-          <div className="bg-white rounded-xl p-5 w-full max-w-md space-y-4 text-xs shadow-2xl">
-            <h3 className="font-bold text-sm text-slate-900">ویرایش گروه کالا [{editingCategory.categoryCode}]</h3>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl p-6 w-full max-w-md space-y-4 text-xs shadow-2xl border border-slate-200 dark:border-slate-800">
+            <h3 className="font-bold text-sm text-slate-900 dark:text-slate-100">ویرایش گروه کالا [{editingCategory.categoryCode}]</h3>
             <form onSubmit={async (e) => {
               e.preventDefault();
               try {
@@ -1981,12 +2062,12 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
               } catch { setFeedbackMsg({ type: 'ERROR', textFa: 'خطا در ویرایش گروه کالا.' }); }
             }} className="space-y-3">
               <div>
-                <label className="block text-slate-600 mb-1">عنوان گروه کالا:</label>
-                <input type="text" value={editingCategory.titleFa} onChange={(e) => setEditingCategory({ ...editingCategory, titleFa: e.target.value })} className="w-full border rounded-lg p-2 text-xs" required />
+                <label className="block text-slate-600 dark:text-slate-400 mb-1 font-semibold">عنوان گروه کالا:</label>
+                <input type="text" value={editingCategory.titleFa} onChange={(e) => setEditingCategory({ ...editingCategory, titleFa: e.target.value })} className="w-full border border-slate-300 dark:border-slate-700 dark:bg-slate-800 rounded-xl p-2.5 text-xs text-slate-900 dark:text-slate-100" required />
               </div>
-              <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
-                <button type="button" onClick={() => setEditingCategory(null)} className="px-3 py-1.5 rounded-lg bg-slate-100 text-slate-700 font-semibold">انصراف</button>
-                <button type="submit" className="px-4 py-1.5 rounded-lg bg-amber-600 text-white font-bold hover:bg-amber-700">ذخیره تغییرات</button>
+              <div className="flex justify-end gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
+                <button type="button" onClick={() => setEditingCategory(null)} className="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-semibold cursor-pointer">انصراف</button>
+                <button type="submit" className="px-4 py-2 rounded-xl bg-amber-600 text-white font-bold hover:bg-amber-700 cursor-pointer">ذخیره تغییرات</button>
               </div>
             </form>
           </div>
@@ -1994,9 +2075,9 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
       )}
 
       {editingCashBox && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4">
-          <div className="bg-white rounded-xl p-5 w-full max-w-md space-y-4 text-xs shadow-2xl">
-            <h3 className="font-bold text-sm text-slate-900">ویرایش صندوق نقدی [{editingCashBox.boxCode}]</h3>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl p-6 w-full max-w-md space-y-4 text-xs shadow-2xl border border-slate-200 dark:border-slate-800">
+            <h3 className="font-bold text-sm text-slate-900 dark:text-slate-100">ویرایش صندوق نقدی [{editingCashBox.boxCode}]</h3>
             <form onSubmit={async (e) => {
               e.preventDefault();
               try {
@@ -2014,11 +2095,11 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
               } catch { setFeedbackMsg({ type: 'ERROR', textFa: 'خطا در ویرایش صندوق.' }); }
             }} className="space-y-3">
               <div>
-                <label className="block text-slate-600 mb-1">عنوان صندوق:</label>
-                <input type="text" value={editingCashBox.titleFa} onChange={(e) => setEditingCashBox({ ...editingCashBox, titleFa: e.target.value })} className="w-full border rounded-lg p-2 text-xs" required />
+                <label className="block text-slate-600 dark:text-slate-400 mb-1 font-semibold">عنوان صندوق:</label>
+                <input type="text" value={editingCashBox.titleFa} onChange={(e) => setEditingCashBox({ ...editingCashBox, titleFa: e.target.value })} className="w-full border border-slate-300 dark:border-slate-700 dark:bg-slate-800 rounded-xl p-2.5 text-xs text-slate-900 dark:text-slate-100" required />
               </div>
               <div>
-                <label className="block text-slate-600 mb-1">موجودی اولیه (ریال):</label>
+                <label className="block text-slate-600 dark:text-slate-400 mb-1 font-semibold">موجودی اولیه (ریال):</label>
                 <PriceInput
                   value={editingCashBox.balanceIrr}
                   onChange={(val) => setEditingCashBox({ ...editingCashBox, balanceIrr: val })}
@@ -2026,22 +2107,14 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
                   unit="ریال"
                 />
               </div>
-              <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
-                <button type="button" onClick={() => setEditingCashBox(null)} className="px-3 py-1.5 rounded-lg bg-slate-100 text-slate-700 font-semibold">انصراف</button>
-                <button type="submit" className="px-4 py-1.5 rounded-lg bg-emerald-600 text-white font-bold hover:bg-emerald-700">ذخیره تغییرات</button>
+              <div className="flex justify-end gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
+                <button type="button" onClick={() => setEditingCashBox(null)} className="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-semibold cursor-pointer">انصراف</button>
+                <button type="submit" className="px-4 py-2 rounded-xl bg-emerald-600 text-white font-bold hover:bg-emerald-700 cursor-pointer">ذخیره تغییرات</button>
               </div>
             </form>
           </div>
         </div>
       )}
-
-      {/* CUSTOM UI DESIGNS MODAL */}
-      <CustomUiDesignsModal
-        isOpen={isThemeModalOpen}
-        onClose={() => setIsThemeModalOpen(false)}
-        activeTheme={currentUiTheme}
-        onSelectTheme={handleSelectUiTheme}
-      />
     </div>
   );
 };

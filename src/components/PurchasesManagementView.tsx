@@ -24,24 +24,38 @@ import {
   Building2,
   Clock,
   Layers,
-  ArrowDownLeft,
-  ArrowUpRight,
-  Barcode,
-  Tag,
   CreditCard,
   X,
-  Info,
-  Printer,
-  Download,
-  Monitor,
   Trash2,
+  Eye,
+  Filter,
+  Package,
+  Calendar,
+  Sparkles,
+  Wallet,
+  FileSpreadsheet,
+  Download,
+  Printer,
+  Edit2,
+  ArrowRight,
+  Check,
+  Percent,
 } from 'lucide-react';
 import { printHtmlContent, downloadInvoiceHtml } from '../utils/printUtils';
+import { exportToExcel } from '../utils/exportUtils';
 import { QuickMasterModal, QuickAddButton, QuickMasterType } from './QuickMasterModal';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 import { PriceInput } from './PriceInput';
 import { useColumnResizable } from '../hooks/useColumnResizable';
 import { ResizableTh } from './ui/ResizableTh';
+import {
+  Button,
+  Card,
+  Input,
+  Select,
+  Badge,
+  QuantityStepper,
+} from './ui';
 
 interface PurchasesManagementViewProps {
   foundationData: FoundationDataResponse;
@@ -71,7 +85,7 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
     landed: 120,
     debt: 120,
     status: 100,
-    actions: 140,
+    actions: 160,
   });
 
   const { columnWidths: purchasePoColWidths, startResizing: startPurchasePoResize } = useColumnResizable({
@@ -87,11 +101,11 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
   const [selectedInvoice, setSelectedInvoice] = useState<PurchaseInvoiceRecord | null>(null);
   const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
   const [paymentInvoice, setPaymentInvoice] = useState<PurchaseInvoiceRecord | null>(null);
-  const [isReturnModalOpen, setIsReturnModalOpen] = useState(false);
-  const [returnInvoice, setReturnInvoice] = useState<PurchaseInvoiceRecord | null>(null);
-  const [isProformaModalOpen, setIsProformaModalOpen] = useState(false);
   const [quickMasterType, setQuickMasterType] = useState<QuickMasterType | null>(null);
   const [quickMasterRole, setQuickMasterRole] = useState<'CUSTOMER' | 'SUPPLIER' | 'INSTALLER' | 'OTHER'>('SUPPLIER');
+
+  // Editing mode for purchase invoice
+  const [editingInvoiceNumber, setEditingInvoiceNumber] = useState<string | null>(null);
 
   // Notifications / Alert State
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
@@ -198,6 +212,25 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
   );
   const totalPaidIrr = payments.reduce((acc, p) => acc + p.amountIrr, 0);
 
+  // Live Calculations for Create Invoice Form
+  const totalLandedCostsFormIrr =
+    Number(landedFreight || 0) +
+    Number(landedInsurance || 0) +
+    Number(landedPackaging || 0) +
+    Number(landedCustoms || 0) +
+    Number(landedNonRefundableTax || 0) +
+    Number(landedOther || 0);
+
+  const formGrossSubtotalIrr = invoiceLines.reduce(
+    (sum, l) => sum + (Number(l.quantity || 0) * Number(l.unitPriceForeign || 0) * Number(formExchangeRate || 1)),
+    0
+  );
+  const formTotalDiscountsIrr = invoiceLines.reduce((sum, l) => sum + Number(l.discountIrr || 0), 0);
+  const formTotalVatIrr = invoiceLines.reduce((sum, l) => sum + Number(l.vatAmountIrr || 0), 0);
+  const formNetItemsPayableIrr = Math.max(0, formGrossSubtotalIrr - formTotalDiscountsIrr + formTotalVatIrr);
+  const formFinalPayableToSupplierIrr = formNetItemsPayableIrr;
+  const formTotalInventoryValuationIrr = formNetItemsPayableIrr + totalLandedCostsFormIrr;
+
   // Handle Add Item Line in Form
   const handleAddLine = () => {
     const firstItem = foundationData.items?.[0];
@@ -219,6 +252,58 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
   const handleRemoveLine = (index: number) => {
     if (invoiceLines.length === 1) return;
     setInvoiceLines(invoiceLines.filter((_, i) => i !== index));
+  };
+
+  // Populate Invoice for Edit / Re-use
+  const handleEditInvoice = (inv: PurchaseInvoiceRecord) => {
+    setEditingInvoiceNumber(inv.invoiceNumber);
+    setFormSupplierId(inv.supplierId);
+    setFormWarehouseId(inv.targetWarehouseId);
+    setFormSupplierInvNum(inv.supplierInvoiceNumber || '');
+    setFormCurrency(inv.currency);
+    setFormExchangeRate(inv.exchangeRateToIrr || 1);
+    setFormAllocationMethod(inv.costAllocationMethod || 'BY_VALUE');
+    setFormDateJalali(inv.dateJalali || '1405/01/25');
+    setFormDueDateJalali(inv.dueDateJalali || '1405/02/25');
+    setFormNotes(inv.notesFa || '');
+
+    // Landed costs
+    setLandedFreight(inv.landedCosts?.freightCostIrr || 0);
+    setLandedInsurance(inv.landedCosts?.insuranceCostIrr || 0);
+    setLandedPackaging(inv.landedCosts?.packagingCostIrr || 0);
+    setLandedCustoms(inv.landedCosts?.customsCostIrr || 0);
+    setLandedNonRefundableTax(inv.landedCosts?.nonRefundableTaxIrr || 0);
+    setLandedOther(inv.landedCosts?.otherLandedCostIrr || 0);
+
+    // Lines
+    if (inv.lines && inv.lines.length > 0) {
+      setInvoiceLines(
+        inv.lines.map((l) => ({
+          itemId: l.itemId,
+          quantity: l.quantity,
+          unitPriceForeign: l.unitPriceForeign || l.unitPriceIrr,
+          discountIrr: l.discountIrr || 0,
+          vatAmountIrr: l.vatAmountIrr || 0,
+          serialNumbersText: l.serialNumbers?.join(', ') || '',
+          macAddressesText: l.macAddresses?.join(', ') || '',
+          notesFa: l.notesFa || '',
+        }))
+      );
+    }
+    setActiveTab('CREATE_INVOICE');
+    setActionSuccess(`اطلاعات فاکتور خرید [${inv.invoiceNumber}] در فرم بارگذاری شد.`);
+  };
+
+  const handleCancelEdit = () => {
+    setEditingInvoiceNumber(null);
+    setFormSupplierInvNum('');
+    setFormNotes('');
+    setLandedFreight(0);
+    setLandedInsurance(0);
+    setLandedPackaging(0);
+    setLandedCustoms(0);
+    setLandedNonRefundableTax(0);
+    setLandedOther(0);
   };
 
   // Submit New Purchase Invoice
@@ -285,10 +370,11 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
       setActionSuccess(
         `فاکتور خرید [${data.invoice.invoiceNumber}] و رسید انبار [${data.invoice.inventoryDocNumber}] با بهای تمام‌شده مستند ثبت گردید.`
       );
+      setEditingInvoiceNumber(null);
       onRefresh();
       setActiveTab('INVOICES');
-    } catch (err: any) {
-      setActionError(err.message);
+    } catch (err: unknown) {
+      setActionError(err instanceof Error ? err.message : 'خطای ناشناخته در ثبت فاکتور.');
     } finally {
       setSubmitting(false);
     }
@@ -357,137 +443,294 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
       setActionSuccess(data.messageFa);
       setIsPaymentModalOpen(false);
       onRefresh();
-    } catch (err: any) {
-      setActionError(err.message);
+    } catch (err: unknown) {
+      setActionError(err instanceof Error ? err.message : 'خطا در ثبت پرداخت.');
     } finally {
       setSubmitting(false);
     }
   };
 
+  // Print & Export Invoice Helpers
+  const handlePrintPurchaseInvoice = async (inv: PurchaseInvoiceRecord) => {
+    const invHtml = `
+      <div style="font-family: 'Vazirmatn', Tahoma, sans-serif; direction: rtl; padding: 12px; color: #0f172a;">
+        <div style="display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #2563eb; padding-bottom: 8px; margin-bottom: 12px;">
+          <div>
+            <div style="font-size: 16px; font-weight: 900; color: #1e3a8a;">فاکتور رسمی خرید کالا و تجهیزات</div>
+            <div style="font-size: 11px; color: #64748b; margin-top: 3px;">فروشگاه سیستم‌های امنیتی و نظارت تصویری مهرگان</div>
+          </div>
+          <div style="text-align: left; font-size: 11px; font-family: monospace;">
+            <div><strong>شماره فاکتور:</strong> ${inv.invoiceNumber}</div>
+            <div><strong>تاریخ سند:</strong> ${inv.dateJalali}</div>
+            <div><strong>رسید انبار ورود:</strong> ${inv.inventoryDocNumber || '-'}</div>
+          </div>
+        </div>
+
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px; margin-bottom: 12px; font-size: 11px;">
+          <div><strong>فروشنده / تأمین‌کننده:</strong> ${inv.supplierTitleFa}</div>
+          <div><strong>انبار مقصد:</strong> ${inv.targetWarehouseTitleFa}</div>
+          <div><strong>ارز و نرخ تسعیر:</strong> ${inv.currency} @ ${inv.exchangeRateToIrr.toLocaleString()} ریال</div>
+          <div><strong>شماره فاکتور فروشنده:</strong> ${inv.supplierInvoiceNumber || '-'}</div>
+        </div>
+
+        <table style="width: 100%; border-collapse: collapse; font-size: 10px; margin-bottom: 12px;">
+          <thead>
+            <tr style="background: #f1f5f9; font-weight: 800;">
+              <th style="border: 1px solid #cbd5e1; padding: 6px; text-align: center; width: 30px;">#</th>
+              <th style="border: 1px solid #cbd5e1; padding: 6px; text-align: right;">کد و شرح کالا</th>
+              <th style="border: 1px solid #cbd5e1; padding: 6px; text-align: center; width: 50px;">تعداد</th>
+              <th style="border: 1px solid #cbd5e1; padding: 6px; text-align: left;">قیمت واحد پایه (ریال)</th>
+              <th style="border: 1px solid #cbd5e1; padding: 6px; text-align: left;">سهم سربار واحد</th>
+              <th style="border: 1px solid #cbd5e1; padding: 6px; text-align: left;">بهای تمام‌شده واحد</th>
+              <th style="border: 1px solid #cbd5e1; padding: 6px; text-align: left;">جمع کل (ریال)</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${inv.lines
+              .map(
+                (l, idx) => `
+              <tr>
+                <td style="border: 1px solid #cbd5e1; padding: 6px; text-align: center;">${idx + 1}</td>
+                <td style="border: 1px solid #cbd5e1; padding: 6px;">
+                  <strong>${l.itemTitleFa}</strong> (${l.itemCode})
+                  ${l.serialNumbers && l.serialNumbers.length > 0 ? `<br/><small style="color: #64748b;">سریال: ${l.serialNumbers.join(', ')}</small>` : ''}
+                </td>
+                <td style="border: 1px solid #cbd5e1; padding: 6px; text-align: center; font-weight: bold;">${l.quantity}</td>
+                <td style="border: 1px solid #cbd5e1; padding: 6px; text-align: left;">${l.unitPriceIrr.toLocaleString()}</td>
+                <td style="border: 1px solid #cbd5e1; padding: 6px; text-align: left; color: #4338ca;">+${l.allocatedLandedCostPerUnitIrr.toLocaleString()}</td>
+                <td style="border: 1px solid #cbd5e1; padding: 6px; text-align: left; font-weight: bold; color: #1e3a8a;">${l.finalLandedCostPerUnitIrr.toLocaleString()}</td>
+                <td style="border: 1px solid #cbd5e1; padding: 6px; text-align: left; font-weight: bold;">${(l.quantity * l.finalLandedCostPerUnitIrr).toLocaleString()}</td>
+              </tr>
+            `
+              )
+              .join('')}
+          </tbody>
+        </table>
+
+        <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px; font-size: 11px; line-height: 1.8;">
+          <div style="display: flex; justify-content: space-between;">
+            <span>ارزش خالص اقلام:</span>
+            <strong>${inv.subtotalNetItemsIrr.toLocaleString()} ریال (${(inv.subtotalNetItemsIrr / 10).toLocaleString()} تومان)</strong>
+          </div>
+          <div style="display: flex; justify-content: space-between; color: #4338ca;">
+            <span>مجموع هزینه‌های سربار تخصیص‌یافته:</span>
+            <strong>+${inv.landedCosts.totalLandedCostsIrr.toLocaleString()} ریال</strong>
+          </div>
+          <div style="display: flex; justify-content: space-between; border-top: 1px dashed #cbd5e1; padding-top: 4px; font-size: 12px; font-weight: 900; color: #1e3a8a;">
+            <span>بهای تمام‌شده کل محموله وارده به انبار:</span>
+            <span>${inv.totalInventoryValuationIrr.toLocaleString()} ریال (${(inv.totalInventoryValuationIrr / 10).toLocaleString()} تومان)</span>
+          </div>
+          <div style="display: flex; justify-content: space-between; color: #b45309; font-weight: bold;">
+            <span>مانده بدهی به تأمین‌کننده:</span>
+            <span>${inv.remainingDebtIrr.toLocaleString()} ریال</span>
+          </div>
+        </div>
+
+        <div style="display: flex; justify-content: space-between; margin-top: 30px; font-size: 11px; text-align: center;">
+          <div style="width: 45%; border: 1px dashed #94a3b8; padding: 10px; border-radius: 6px;">
+            امضا و تایید مسئول انبار<br/><br/><br/>
+          </div>
+          <div style="width: 45%; border: 1px dashed #94a3b8; padding: 10px; border-radius: 6px;">
+            امضا و تایید مدیریت تدارکات و حسابداری<br/><br/><br/>
+          </div>
+        </div>
+      </div>
+    `;
+
+    await printHtmlContent({
+      title: `فاکتور خرید ${inv.invoiceNumber}`,
+      bodyHtml: invHtml,
+      isThermal: false,
+    });
+  };
+
+  const handleDownloadInvoiceHtmlFile = (inv: PurchaseInvoiceRecord) => {
+    const invHtml = `
+      <div style="font-family: 'Vazirmatn', Tahoma, sans-serif; direction: rtl; padding: 16px; color: #0f172a;">
+        <h2>فاکتور رسمی خرید [${inv.invoiceNumber}]</h2>
+        <p>تأمین‌کننده: ${inv.supplierTitleFa} | انبار مقصد: ${inv.targetWarehouseTitleFa} | تاریخ: ${inv.dateJalali}</p>
+        <hr/>
+        <p>مبلغ قابل پرداخت به فروشنده: ${(inv.totalInvoicePayableToSupplierIrr / 10).toLocaleString()} تومان</p>
+        <p>بهای تمام‌شده نهایی انبار: ${(inv.totalInventoryValuationIrr / 10).toLocaleString()} تومان</p>
+      </div>
+    `;
+    downloadInvoiceHtml(`فاکتور_خرید_${inv.invoiceNumber}`, `فاکتور خرید ${inv.invoiceNumber}`, invHtml, false);
+  };
+
+  const handleExportInvoiceItemsExcel = (inv: PurchaseInvoiceRecord) => {
+    const rows = inv.lines.map((l, idx) => ({
+      row: idx + 1,
+      itemCode: l.itemCode,
+      title: l.itemTitleFa,
+      quantity: l.quantity,
+      baseUnitPriceIrr: l.unitPriceIrr,
+      allocatedLandedCostIrr: l.allocatedLandedCostPerUnitIrr,
+      finalCostIrr: l.finalLandedCostPerUnitIrr,
+      totalCostIrr: l.quantity * l.finalLandedCostPerUnitIrr,
+      serials: l.serialNumbers?.join(', ') || '-',
+    }));
+
+    exportToExcel(
+      `اقلام_فاکتور_خرید_${inv.invoiceNumber}`,
+      'اقلام فاکتور خرید',
+      [
+        { header: 'ردیف', key: 'row', width: 8 },
+        { header: 'کد کالا', key: 'itemCode', width: 14 },
+        { header: 'شرح کالا', key: 'title', width: 30 },
+        { header: 'تعداد', key: 'quantity', width: 10 },
+        { header: 'قیمت پایه (ریال)', key: 'baseUnitPriceIrr', width: 18 },
+        { header: 'سربار واحد (ریال)', key: 'allocatedLandedCostIrr', width: 18 },
+        { header: 'بهای تمام‌شده واحد (ریال)', key: 'finalCostIrr', width: 22 },
+        { header: 'جمع کل ردیف (ریال)', key: 'totalCostIrr', width: 22 },
+        { header: 'شماره‌های سریال', key: 'serials', width: 30 },
+      ],
+      rows
+    );
+  };
+
   return (
-    <div className="space-y-6">
-      {/* Top Header & Overview Banner */}
-      <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 pb-5">
-          <div className="flex items-center gap-3">
-            <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-blue-600 text-white shadow-sm">
+    <div className="space-y-6 text-slate-900 dark:text-slate-100">
+      {/* Top Header & Command Dashboard Banner */}
+      <Card variant="default" padding="lg" className="bg-gradient-to-br from-slate-900 via-slate-800 to-blue-950 text-white border-slate-800 shadow-md">
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-700/80 pb-5">
+          <div className="flex items-center gap-3.5">
+            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-blue-600/90 text-white shadow-lg ring-4 ring-blue-500/20">
               <ShoppingBag className="h-6 w-6" />
             </div>
             <div>
-              <h1 className="text-lg font-bold text-slate-900">
-                {uiLabels.purchasesTabTitleFa}
-              </h1>
-              <p className="text-xs text-slate-500 mt-0.5">
+              <div className="flex items-center gap-2">
+                <h1 className="text-lg sm:text-xl font-black text-white tracking-tight">
+                  {uiLabels.purchasesTabTitleFa}
+                </h1>
+                <Badge variant="secondary" size="sm" className="bg-blue-500/20 text-blue-300 border-blue-400/30 font-mono">
+                  ERP Purchases
+                </Badge>
+              </div>
+              <p className="text-xs text-slate-300 mt-1 leading-relaxed">
                 {uiLabels.purchasesTabDescFa}
               </p>
             </div>
           </div>
 
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setActiveTab('CREATE_INVOICE')}
-              className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-xs font-bold text-white shadow-xs hover:bg-blue-700 transition-colors"
+            <Button
+              variant="primary"
+              size="md"
+              onClick={() => {
+                handleCancelEdit();
+                setActiveTab('CREATE_INVOICE');
+              }}
+              leftIcon={<Plus className="h-4 w-4" />}
+              className="btn-primary-theme font-extrabold shadow-md border-0"
             >
-              <Plus className="h-4 w-4" />
               <span>ثبت فاکتور خرید جدید</span>
-            </button>
+            </Button>
           </div>
         </div>
 
-        {/* Global KPI Metrics */}
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4 pt-5">
-          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
-            <div className="text-[11px] font-medium text-slate-500 flex items-center gap-1.5">
-              <DollarSign className="h-3.5 w-3.5 text-blue-600" />
+        {/* Global KPI Metrics Cards */}
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3.5 pt-5">
+          <div className="rounded-2xl border border-slate-700/80 bg-slate-800/70 p-4 space-y-1.5 shadow-2xs">
+            <div className="text-[11px] font-bold text-slate-300 flex items-center gap-1.5">
+              <DollarSign className="h-3.5 w-3.5 text-indigo-400 shrink-0" />
               <span>کل خریدهای دوره (ارزش پایه)</span>
             </div>
-            <div className="mt-2 text-base font-extrabold text-slate-900 font-mono">
-              {totalPurchasesIrr.toLocaleString()}{' '}
-              <span className="text-xs font-normal text-slate-500">ریال</span>
+            <div className="text-base sm:text-lg font-black text-white font-mono tabular-nums">
+              {(totalPurchasesIrr / 10).toLocaleString('fa-IR')}
+              <span className="text-xs font-medium text-slate-400 mr-1 font-sans">تومان</span>
             </div>
-            <div className="mt-1 text-[11px] text-slate-600 font-mono">
-              {(totalPurchasesIrr / 10).toLocaleString()} تومان
-            </div>
-          </div>
-
-          <div className="rounded-xl border border-amber-200 bg-amber-50/50 p-4">
-            <div className="text-[11px] font-medium text-amber-800 flex items-center gap-1.5">
-              <Clock className="h-3.5 w-3.5 text-amber-600" />
-              <span>مانده کل بدهی به تأمین‌کنندگان</span>
-            </div>
-            <div className="mt-2 text-base font-extrabold text-amber-950 font-mono">
-              {totalRemainingDebtIrr.toLocaleString()}{' '}
-              <span className="text-xs font-normal text-amber-800">ریال</span>
-            </div>
-            <div className="mt-1 text-[11px] text-amber-800 font-mono">
-              بستانکاری تأمین‌کننده در سیستم
+            <div className="text-[10px] text-slate-400 font-mono">
+              {totalPurchasesIrr.toLocaleString('fa-IR')} ریال
             </div>
           </div>
 
-          <div className="rounded-xl border border-indigo-200 bg-indigo-50/50 p-4">
-            <div className="text-[11px] font-medium text-indigo-800 flex items-center gap-1.5">
-              <Calculator className="h-3.5 w-3.5 text-indigo-600" />
+          <div className="rounded-2xl border border-amber-500/30 bg-amber-950/40 p-4 space-y-1.5 shadow-2xs">
+            <div className="text-[11px] font-bold text-amber-300 flex items-center gap-1.5">
+              <Clock className="h-3.5 w-3.5 text-amber-400 shrink-0" />
+              <span>مانده بدهی به تأمین‌کنندگان</span>
+            </div>
+            <div className="text-base sm:text-lg font-black text-amber-200 font-mono tabular-nums">
+              {(totalRemainingDebtIrr / 10).toLocaleString('fa-IR')}
+              <span className="text-xs font-medium text-amber-400 mr-1 font-sans">تومان</span>
+            </div>
+            <div className="text-[10px] text-amber-300 font-mono font-semibold">
+              بستانکاری فروشندگان در سیستم
+            </div>
+          </div>
+
+          <div className="rounded-2xl border border-indigo-500/30 bg-indigo-950/40 p-4 space-y-1.5 shadow-2xs">
+            <div className="text-[11px] font-bold text-indigo-300 flex items-center gap-1.5">
+              <Calculator className="h-3.5 w-3.5 text-indigo-400 shrink-0" />
               <span>هزینه‌های سربار تخصیص‌یافته</span>
             </div>
-            <div className="mt-2 text-base font-extrabold text-indigo-950 font-mono">
-              {totalLandedCostsAllocatedIrr.toLocaleString()}{' '}
-              <span className="text-xs font-normal text-indigo-800">ریال</span>
+            <div className="text-base sm:text-lg font-black text-indigo-200 font-mono tabular-nums">
+              {(totalLandedCostsAllocatedIrr / 10).toLocaleString('fa-IR')}
+              <span className="text-xs font-medium text-indigo-400 mr-1 font-sans">تومان</span>
             </div>
-            <div className="mt-1 text-[11px] text-indigo-800">
-              حمل، بیمه، بسته‌بندی، گمرک و مالیات
+            <div className="text-[10px] text-indigo-300 font-mono font-semibold">
+              حمل، گمرک، بیمه و بسته‌بندی
             </div>
           </div>
 
-          <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-4">
-            <div className="text-[11px] font-medium text-emerald-800 flex items-center gap-1.5">
-              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
-              <span>مجموع پرداختی‌های ثبت‌شده</span>
+          <div className="rounded-2xl border border-emerald-500/30 bg-emerald-950/40 p-4 space-y-1.5 shadow-2xs">
+            <div className="text-[11px] font-bold text-emerald-300 flex items-center gap-1.5">
+              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
+              <span>پرداختی‌های ثبت‌شده</span>
             </div>
-            <div className="mt-2 text-base font-extrabold text-emerald-950 font-mono">
-              {totalPaidIrr.toLocaleString()}{' '}
-              <span className="text-xs font-normal text-emerald-800">ریال</span>
+            <div className="text-base sm:text-lg font-black text-emerald-200 font-mono tabular-nums">
+              {(totalPaidIrr / 10).toLocaleString('fa-IR')}
+              <span className="text-xs font-medium text-emerald-400 mr-1 font-sans">تومان</span>
             </div>
-            <div className="mt-1 text-[11px] text-emerald-800 font-mono">
-              تسویه از طریق حواله/ساتنا/چک
+            <div className="text-[10px] text-emerald-300 font-mono font-semibold">
+              تسویه شده دفتری
             </div>
           </div>
         </div>
-      </div>
+      </Card>
 
       {/* Global Alerts */}
       {actionSuccess && (
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-xs font-bold text-emerald-900 flex items-center justify-between">
+        <div className="rounded-2xl border border-emerald-300 bg-emerald-50 dark:bg-emerald-950/50 p-4 text-xs font-bold text-emerald-900 dark:text-emerald-200 flex items-center justify-between shadow-2xs">
           <div className="flex items-center gap-2">
             <CheckCircle2 className="h-5 w-5 text-emerald-600 shrink-0" />
             <span>{actionSuccess}</span>
           </div>
-          <button type="button" onClick={() => setActionSuccess(null)} className="text-emerald-700 hover:text-emerald-900">
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => setActionSuccess(null)}
+            className="text-emerald-700 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 h-7 w-7 p-0"
+          >
             <X className="h-4 w-4" />
-          </button>
+          </Button>
         </div>
       )}
 
       {actionError && (
-        <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-xs font-bold text-red-900 flex items-center justify-between">
+        <div className="rounded-2xl border border-rose-300 bg-rose-50 dark:bg-rose-950/50 p-4 text-xs font-bold text-rose-900 dark:text-rose-200 flex items-center justify-between shadow-2xs">
           <div className="flex items-center gap-2">
-            <AlertCircle className="h-5 w-5 text-red-600 shrink-0" />
+            <AlertCircle className="h-5 w-5 text-rose-600 shrink-0" />
             <span>{actionError}</span>
           </div>
-          <button type="button" onClick={() => setActionError(null)} className="text-red-700 hover:text-red-900">
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => setActionError(null)}
+            className="text-rose-700 hover:bg-rose-100 dark:hover:bg-rose-900/50 h-7 w-7 p-0"
+          >
             <X className="h-4 w-4" />
-          </button>
+          </Button>
         </div>
       )}
 
       {/* Navigation Sub-Tabs */}
-      <div className="flex border-b border-slate-200 bg-white rounded-xl p-1.5 shadow-xs overflow-x-auto gap-1">
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/90 dark:border-slate-800 p-2 shadow-xs flex items-center gap-1.5 overflow-x-auto scrollbar-none">
         {[
           { key: 'INVOICES', label: 'فاکتورهای خرید', icon: FileText, count: invoices.length },
           { key: 'PROFORMAS', label: 'پیش‌فاکتورها و سفارشات', icon: ShoppingBag, count: proformas.length },
-          { key: 'LANDED_COST_ENGINE', label: 'موتور تخصیص بهای تمام‌شده', icon: Calculator },
-          { key: 'CREATE_INVOICE', label: 'ثبت فاکتور خرید جدید', icon: Plus },
-          { key: 'PAYMENTS_DEBT', label: 'دفتر پرداخت و بدهی تأمین‌کنندگان', icon: CreditCard, count: suppliers.length },
+          { key: 'LANDED_COST_ENGINE', label: 'موتور بهای تمام‌شده', icon: Calculator },
+          { key: 'CREATE_INVOICE', label: editingInvoiceNumber ? `ویرایش فاکتور ${editingInvoiceNumber}` : 'ثبت فاکتور خرید جدید', icon: Plus },
+          { key: 'PAYMENTS_DEBT', label: 'دفتر پرداخت و بدهی', icon: CreditCard, count: suppliers.length },
           { key: 'RETURNS', label: 'برگشت از خرید', icon: RotateCcw, count: returns.length },
         ].map((tab) => {
           const Icon = tab.icon;
@@ -497,21 +740,23 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
               key={tab.key}
               type="button"
               onClick={() => setActiveTab(tab.key as TabType)}
-              className={`inline-flex items-center gap-2 px-3.5 py-2 text-xs font-bold rounded-lg transition-all whitespace-nowrap shrink-0 ${
+              className={`inline-flex items-center gap-2 px-3.5 py-2 text-xs font-bold rounded-xl transition-all shrink-0 ${
                 isActive
-                  ? 'bg-blue-600 text-white shadow-xs'
-                  : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                  ? 'btn-primary-theme shadow-xs'
+                  : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
               }`}
             >
               <Icon className="h-4 w-4" />
               <span>{tab.label}</span>
               {tab.count !== undefined && (
                 <span
-                  className={`rounded-full px-2 py-0.5 text-[10px] font-mono ${
-                    isActive ? 'bg-white/20 text-white' : 'bg-slate-200 text-slate-700'
+                  className={`px-1.5 py-0.5 text-[10px] rounded-md font-mono ${
+                    isActive
+                      ? 'bg-white/20 text-white'
+                      : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
                   }`}
                 >
-                  {tab.count}
+                  {tab.count.toLocaleString('fa-IR')}
                 </span>
               )}
             </button>
@@ -522,37 +767,37 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
       {/* TAB 1: PURCHASE INVOICES LIST */}
       {activeTab === 'INVOICES' && (
         <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200 bg-white p-4">
-            <div className="relative flex-1 min-w-[280px]">
-              <Search className="absolute right-3 top-2.5 h-4 w-4 text-slate-400" />
-              <input
+          <Card variant="default" padding="md" className="flex flex-wrap items-center justify-between gap-4">
+            <div className="flex-1 min-w-[280px]">
+              <Input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="جستجو بر اساس شماره فاکتور، شماره فاکتور فروشنده یا نام تأمین‌کننده..."
-                className="w-full rounded-lg border border-slate-300 pr-9 pl-4 py-2 text-xs focus:border-blue-500 focus:outline-none"
+                placeholder="جست‌وجو بر اساس شماره فاکتور، فاکتور فروشنده یا نام تأمین‌کننده..."
+                leftIcon={<Search className="h-4 w-4 text-slate-400" />}
               />
             </div>
 
-            <div className="flex items-center gap-2">
-              <span className="text-xs text-slate-500 font-semibold">فیلتر وضعیت:</span>
-              <select
+            <div className="flex items-center gap-2 min-w-[200px]">
+              <Select
+                label=""
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value)}
-                className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700 focus:border-blue-500 focus:outline-none"
+                leftIcon={<Filter className="h-4 w-4 text-slate-400" />}
               >
                 <option value="ALL">همه وضعیت‌ها</option>
                 <option value="CONFIRMED">تاییدشده (پرداخت‌نشده)</option>
                 <option value="PARTIALLY_PAID">پرداخت جزئی</option>
                 <option value="PAID">تسویه‌شده کامل</option>
-              </select>
+              </Select>
             </div>
-          </div>
+          </Card>
 
-          <div className="rounded-xl border border-slate-200 bg-white shadow-xs overflow-hidden">
+          {/* Desktop Table View */}
+          <Card variant="default" padding="none" className="hidden md:block overflow-hidden shadow-2xs">
             <div className="overflow-x-auto">
               <table className="w-full text-right text-xs">
-                <thead className="bg-slate-50 border-b border-slate-200 font-bold text-slate-700">
+                <thead className="bg-slate-50 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-700 font-extrabold text-slate-700 dark:text-slate-200">
                   <tr>
                     <ResizableTh colKey="invoiceNumber" width={purchaseInvColWidths.invoiceNumber} onStartResize={startPurchaseInvResize}>شماره فاکتور</ResizableTh>
                     <ResizableTh colKey="supplier" width={purchaseInvColWidths.supplier} onStartResize={startPurchaseInvResize}>تأمین‌کننده</ResizableTh>
@@ -566,109 +811,140 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
                     <ResizableTh colKey="actions" width={purchaseInvColWidths.actions} onStartResize={startPurchaseInvResize} className="text-center">عملیات</ResizableTh>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                   {filteredInvoices.length === 0 ? (
                     <tr>
-                      <td colSpan={10} className="px-4 py-8 text-center text-slate-400">
-                        هیچ فاکتور خریدی یافت نشد.
+                      <td colSpan={10} className="px-4 py-12 text-center text-slate-400">
+                        <Package className="h-8 w-8 mx-auto text-slate-300 mb-2" />
+                        <span className="font-bold block">هیچ فاکتور خریدی یافت نشد.</span>
                       </td>
                     </tr>
                   ) : (
                     filteredInvoices.map((inv) => (
-                      <tr key={inv.id} className="hover:bg-slate-50/80 transition-colors">
-                        <td className="px-4 py-3 font-mono font-bold text-blue-700 dir-ltr text-right">
+                      <tr key={inv.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/50 transition-colors">
+                        <td className="px-4 py-3 font-mono font-bold text-blue-700 dark:text-blue-400 dir-ltr text-right">
                           {inv.invoiceNumber}
                           {inv.supplierInvoiceNumber && (
-                            <span className="block text-[10px] text-slate-500 font-normal">
+                            <span className="block text-[10px] text-slate-500 font-normal mt-0.5">
                               فروشنده: {inv.supplierInvoiceNumber}
                             </span>
                           )}
                         </td>
-                        <td className="px-4 py-3 font-semibold text-slate-900">
+                        <td className="px-4 py-3 font-bold text-slate-900 dark:text-slate-100">
                           {inv.supplierTitleFa}
                         </td>
-                        <td className="px-4 py-3 text-slate-600">
+                        <td className="px-4 py-3 text-slate-600 dark:text-slate-300">
                           {inv.targetWarehouseTitleFa}
                           {inv.inventoryDocNumber && (
-                            <span className="block text-[10px] font-mono text-emerald-700">
+                            <span className="block text-[10px] font-mono text-emerald-600 dark:text-emerald-400 font-bold mt-0.5">
                               رسید: {inv.inventoryDocNumber}
                             </span>
                           )}
                         </td>
-                        <td className="px-4 py-3 font-mono text-slate-600">
+                        <td className="px-4 py-3 font-mono text-slate-600 dark:text-slate-300">
                           <div>{inv.dateJalali}</div>
-                          <div className="text-[10px] text-slate-500">تا: {inv.dueDateJalali}</div>
+                          <div className="text-[10px] text-slate-400">تا: {inv.dueDateJalali}</div>
                         </td>
-                        <td className="px-4 py-3 font-mono text-slate-700">
-                          <span className="rounded bg-slate-100 px-1.5 py-0.5 font-bold">
+                        <td className="px-4 py-3 font-mono text-slate-700 dark:text-slate-300">
+                          <Badge variant="subtle" size="sm" className="font-bold">
                             {inv.currency}
-                          </span>
+                          </Badge>
                           {inv.currency !== 'IRR' && (
-                            <span className="block text-[10px] text-slate-500">
-                              نرخ: {inv.exchangeRateToIrr.toLocaleString()}
+                            <span className="block text-[10px] text-slate-500 mt-0.5">
+                              نرخ: {inv.exchangeRateToIrr.toLocaleString('fa-IR')}
                             </span>
                           )}
                         </td>
-                        <td className="px-4 py-3 font-mono font-semibold text-slate-900">
-                          {inv.subtotalNetItemsIrr.toLocaleString()} ریال
+                        <td className="px-4 py-3 font-mono font-bold text-slate-900 dark:text-slate-100">
+                          {(inv.subtotalNetItemsIrr / 10).toLocaleString('fa-IR')} تومان
                         </td>
-                        <td className="px-4 py-3 font-mono font-bold text-indigo-700">
-                          +{inv.landedCosts.totalLandedCostsIrr.toLocaleString()} ریال
+                        <td className="px-4 py-3 font-mono font-bold text-indigo-700 dark:text-indigo-400">
+                          +{(inv.landedCosts.totalLandedCostsIrr / 10).toLocaleString('fa-IR')} تومان
                         </td>
-                        <td className="px-4 py-3 font-mono font-bold text-amber-800">
-                          {inv.remainingDebtIrr.toLocaleString()} ریال
+                        <td className="px-4 py-3 font-mono font-extrabold text-amber-700 dark:text-amber-400">
+                          {(inv.remainingDebtIrr / 10).toLocaleString('fa-IR')} تومان
                         </td>
                         <td className="px-4 py-3 text-center">
                           {inv.status === 'PAID' && (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-1 text-[11px] font-bold text-emerald-800">
-                              <CheckCircle2 className="h-3 w-3" />
-                              تسویه شده
-                            </span>
+                            <Badge variant="emerald" size="sm">
+                              <CheckCircle2 className="h-3 w-3 mr-1" />
+                              تسویه‌شده
+                            </Badge>
                           )}
                           {inv.status === 'PARTIALLY_PAID' && (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-1 text-[11px] font-bold text-amber-800">
-                              <Clock className="h-3 w-3" />
+                            <Badge variant="warning" size="sm">
+                              <Clock className="h-3 w-3 mr-1" />
                               پرداخت جزئی
-                            </span>
+                            </Badge>
                           )}
                           {inv.status === 'CONFIRMED' && (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-bold text-slate-800">
+                            <Badge variant="subtle" size="sm">
                               تاییدشده
-                            </span>
+                            </Badge>
                           )}
                         </td>
                         <td className="px-4 py-3 text-center">
-                          <div className="flex items-center justify-center gap-1.5">
-                            <button
+                          <div className="flex items-center justify-center gap-1">
+                            <Button
                               type="button"
+                              variant="ghost"
+                              size="sm"
                               onClick={() => setSelectedInvoice(inv)}
-                              className="rounded-lg bg-slate-100 px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-200"
+                              className="p-1 h-7 text-xs font-bold"
+                              title="مشاهده جزئیات فاکتور"
                             >
-                              جزئیات
-                            </button>
+                              <Eye className="h-3.5 w-3.5" />
+                            </Button>
+
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => handlePrintPurchaseInvoice(inv)}
+                              className="p-1 h-7 text-xs font-bold text-blue-600"
+                              title="چاپ رسمی فاکتور خرید"
+                            >
+                              <Printer className="h-3.5 w-3.5" />
+                            </Button>
+
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => handleEditInvoice(inv)}
+                              className="p-1 h-7 text-xs font-bold text-amber-600"
+                              title="ویرایش و الگوبرداری از این فاکتور"
+                            >
+                              <Edit2 className="h-3.5 w-3.5" />
+                            </Button>
 
                             {inv.remainingDebtIrr > 0 && (
-                              <button
+                              <Button
                                 type="button"
+                                variant="success"
+                                size="sm"
                                 onClick={() => {
                                   setPaymentInvoice(inv);
                                   setPayAmountIrr(inv.remainingDebtIrr);
                                   setIsPaymentModalOpen(true);
                                 }}
-                                className="rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-emerald-700"
+                                className="px-2 h-7 text-xs font-bold"
+                                title="ثبت پرداخت وجه فاکتور"
                               >
-                                ثبت پرداخت
-                              </button>
+                                تسویه
+                              </Button>
                             )}
 
-                            <button
+                            <Button
                               type="button"
+                              variant="ghost"
+                              size="sm"
                               onClick={() => handleDeleteInvoice(inv)}
-                              className="rounded-lg p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors"
+                              className="text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 p-1 h-7 w-7"
                               title="حذف فاکتور خرید"
                             >
-                              <Trash2 className="h-4 w-4" />
-                            </button>
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </Button>
                           </div>
                         </td>
                       </tr>
@@ -677,103 +953,205 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
                 </tbody>
               </table>
             </div>
+          </Card>
+
+          {/* Mobile Card-Based List */}
+          <div className="block md:hidden space-y-3">
+            {filteredInvoices.length === 0 ? (
+              <Card variant="default" padding="lg" className="text-center text-slate-400">
+                <Package className="h-8 w-8 mx-auto text-slate-300 mb-2" />
+                <span className="font-bold block text-xs">هیچ فاکتور خریدی یافت نشد.</span>
+              </Card>
+            ) : (
+              filteredInvoices.map((inv) => (
+                <Card key={inv.id} variant="default" padding="md" className="space-y-3 text-xs">
+                  <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-2.5">
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono font-bold text-blue-700 dark:text-blue-400 text-sm dir-ltr">
+                        #{inv.invoiceNumber}
+                      </span>
+                      {inv.supplierInvoiceNumber && (
+                        <span className="text-[10px] text-slate-500 font-mono">
+                          ({inv.supplierInvoiceNumber})
+                        </span>
+                      )}
+                    </div>
+                    <div>
+                      {inv.status === 'PAID' && <Badge variant="emerald" size="sm">تسویه‌شده</Badge>}
+                      {inv.status === 'PARTIALLY_PAID' && <Badge variant="warning" size="sm">پرداخت جزئی</Badge>}
+                      {inv.status === 'CONFIRMED' && <Badge variant="subtle" size="sm">تاییدشده</Badge>}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2 text-slate-700 dark:text-slate-300">
+                    <div>
+                      <span className="text-slate-400 text-[10px] block">تأمین‌کننده:</span>
+                      <span className="font-bold text-slate-900 dark:text-slate-100">{inv.supplierTitleFa}</span>
+                    </div>
+                    <div>
+                      <span className="text-slate-400 text-[10px] block">انبار مقصد:</span>
+                      <span className="font-bold">{inv.targetWarehouseTitleFa}</span>
+                    </div>
+                    <div>
+                      <span className="text-slate-400 text-[10px] block">تاریخ ثبت:</span>
+                      <span className="font-mono font-semibold">{inv.dateJalali}</span>
+                    </div>
+                    <div>
+                      <span className="text-slate-400 text-[10px] block">ارزش پایه اقلام:</span>
+                      <span className="font-mono font-bold">{(inv.subtotalNetItemsIrr / 10).toLocaleString('fa-IR')} تومان</span>
+                    </div>
+                  </div>
+
+                  <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between font-mono">
+                    <div>
+                      <span className="text-slate-400 text-[10px] block font-sans">مانده بدهی:</span>
+                      <span className="font-black text-amber-700 dark:text-amber-400 text-sm">
+                        {(inv.remainingDebtIrr / 10).toLocaleString('fa-IR')} تومان
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setSelectedInvoice(inv)}
+                        className="px-2 h-7"
+                      >
+                        جزئیات
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => handlePrintPurchaseInvoice(inv)}
+                        className="p-1 h-7 text-blue-600"
+                        title="چاپ"
+                      >
+                        <Printer className="h-3.5 w-3.5" />
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => handleEditInvoice(inv)}
+                        className="p-1 h-7 text-amber-600"
+                        title="ویرایش"
+                      >
+                        <Edit2 className="h-3.5 w-3.5" />
+                      </Button>
+                      {inv.remainingDebtIrr > 0 && (
+                        <Button
+                          type="button"
+                          variant="success"
+                          size="sm"
+                          onClick={() => {
+                            setPaymentInvoice(inv);
+                            setPayAmountIrr(inv.remainingDebtIrr);
+                            setIsPaymentModalOpen(true);
+                          }}
+                          className="px-2 h-7"
+                        >
+                          تسویه
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                </Card>
+              ))
+            )}
           </div>
         </div>
       )}
 
       {/* TAB 2: PROFORMAS */}
       {activeTab === 'PROFORMAS' && (
-        <div className="space-y-4">
-          <div className="rounded-xl border border-slate-200 bg-white p-6">
-            <h3 className="text-sm font-bold text-slate-900 mb-4 flex items-center gap-2">
+        <Card variant="default" padding="md" className="space-y-4">
+          <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
+            <h3 className="text-sm font-black text-slate-900 dark:text-slate-100 flex items-center gap-2">
               <ShoppingBag className="h-4 w-4 text-blue-600" />
               <span>پیش‌فاکتورها و سفارشات خرید ارزی (Purchase Orders & Proformas)</span>
             </h3>
-
-            <div className="overflow-x-auto">
-              <table className="w-full text-right text-xs">
-                <thead className="bg-slate-50 border-b border-slate-200 font-bold text-slate-700">
-                  <tr>
-                    <ResizableTh colKey="poNumber" width={purchasePoColWidths.poNumber} onStartResize={startPurchasePoResize}>شماره سفارش</ResizableTh>
-                    <ResizableTh colKey="supplier" width={purchasePoColWidths.supplier} onStartResize={startPurchasePoResize}>تأمین‌کننده</ResizableTh>
-                    <ResizableTh colKey="date" width={purchasePoColWidths.date} onStartResize={startPurchasePoResize}>تاریخ / اعتبار</ResizableTh>
-                    <ResizableTh colKey="currency" width={purchasePoColWidths.currency} onStartResize={startPurchasePoResize}>ارز / نرخ تبدیل</ResizableTh>
-                    <ResizableTh colKey="total" width={purchasePoColWidths.total} onStartResize={startPurchasePoResize}>مبلغ کل (ریال)</ResizableTh>
-                    <ResizableTh colKey="status" width={purchasePoColWidths.status} onStartResize={startPurchasePoResize} className="text-center">وضعیت</ResizableTh>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {proformas.map((p) => (
-                    <tr key={p.id}>
-                      <td className="px-4 py-3 font-mono font-bold text-blue-700 dir-ltr text-right">
-                        {p.proformaNumber}
-                      </td>
-                      <td className="px-4 py-3 font-semibold text-slate-900">{p.supplierTitleFa}</td>
-                      <td className="px-4 py-3 font-mono text-slate-600">
-                        {p.dateJalali} تا {p.validUntilJalali}
-                      </td>
-                      <td className="px-4 py-3 font-mono">
-                        <span className="rounded bg-slate-100 px-1.5 py-0.5 font-bold">{p.currency}</span> @{' '}
-                        {p.exchangeRateToIrr.toLocaleString()}
-                      </td>
-                      <td className="px-4 py-3 font-mono font-bold text-slate-900">
-                        {p.subtotalIrr.toLocaleString()} ریال
-                      </td>
-                      <td className="px-4 py-3 text-center">
-                        {p.status === 'CONVERTED' ? (
-                          <span className="rounded-full bg-emerald-100 px-2.5 py-1 text-[11px] font-bold text-emerald-800">
-                            تبدیل‌شده به فاکتور
-                          </span>
-                        ) : (
-                          <span className="rounded-full bg-blue-100 px-2.5 py-1 text-[11px] font-bold text-blue-800">
-                            تاییدشده
-                          </span>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <Badge variant="primary" size="sm">{proformas.length} سند</Badge>
           </div>
-        </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-right text-xs">
+              <thead className="bg-slate-50 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-700 font-extrabold text-slate-700 dark:text-slate-200">
+                <tr>
+                  <ResizableTh colKey="poNumber" width={purchasePoColWidths.poNumber} onStartResize={startPurchasePoResize}>شماره سفارش</ResizableTh>
+                  <ResizableTh colKey="supplier" width={purchasePoColWidths.supplier} onStartResize={startPurchasePoResize}>تأمین‌کننده</ResizableTh>
+                  <ResizableTh colKey="date" width={purchasePoColWidths.date} onStartResize={startPurchasePoResize}>تاریخ / اعتبار</ResizableTh>
+                  <ResizableTh colKey="currency" width={purchasePoColWidths.currency} onStartResize={startPurchasePoResize}>ارز / نرخ تبدیل</ResizableTh>
+                  <ResizableTh colKey="total" width={purchasePoColWidths.total} onStartResize={startPurchasePoResize}>مبلغ کل (تومان)</ResizableTh>
+                  <ResizableTh colKey="status" width={purchasePoColWidths.status} onStartResize={startPurchasePoResize} className="text-center">وضعیت</ResizableTh>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-mono">
+                {proformas.map((p) => (
+                  <tr key={p.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/50">
+                    <td className="px-4 py-3 font-bold text-blue-700 dark:text-blue-400 dir-ltr text-right">
+                      {p.proformaNumber}
+                    </td>
+                    <td className="px-4 py-3 font-sans font-bold text-slate-900 dark:text-slate-100">{p.supplierTitleFa}</td>
+                    <td className="px-4 py-3 text-slate-600 dark:text-slate-300">
+                      {p.dateJalali} تا {p.validUntilJalali}
+                    </td>
+                    <td className="px-4 py-3">
+                      <Badge variant="subtle" size="sm" className="mr-1">{p.currency}</Badge>
+                      @ {p.exchangeRateToIrr.toLocaleString('fa-IR')}
+                    </td>
+                    <td className="px-4 py-3 font-bold text-slate-900 dark:text-slate-100">
+                      {(p.subtotalIrr / 10).toLocaleString('fa-IR')} تومان
+                    </td>
+                    <td className="px-4 py-3 text-center font-sans">
+                      {p.status === 'CONVERTED' ? (
+                        <Badge variant="emerald" size="sm">تبدیل‌شده به فاکتور</Badge>
+                      ) : (
+                        <Badge variant="primary" size="sm">تاییدشده</Badge>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Card>
       )}
 
       {/* TAB 3: LANDED COST ALLOCATION CALCULATOR ENGINE */}
       {activeTab === 'LANDED_COST_ENGINE' && (
         <div className="space-y-6">
-          <div className="rounded-xl border border-indigo-200 bg-indigo-50/60 p-5 space-y-3">
-            <div className="flex items-center gap-2 text-indigo-900 font-bold text-sm">
-              <Calculator className="h-5 w-5 text-indigo-600" />
+          <Card variant="default" padding="md" className="border-indigo-200 dark:border-indigo-800 bg-indigo-50/50 dark:bg-indigo-950/30 space-y-3">
+            <div className="flex items-center gap-2 text-indigo-900 dark:text-indigo-200 font-black text-sm">
+              <Calculator className="h-5 w-5 text-indigo-600 dark:text-indigo-400 shrink-0" />
               <span>موتور محاسباتی بهای تمام‌شده و تخصیص هزینه‌های سربار (Landed Cost Engine)</span>
             </div>
-            <p className="text-xs text-indigo-950 leading-relaxed">
+            <p className="text-xs text-indigo-950 dark:text-indigo-300 leading-relaxed font-medium">
               هزینه‌های سربار خرید شامل **حمل و نقل، بیمه، بسته‌بندی، حقوق گمرکی و مالیات غیرقابل استرداد** طبق دو روش رسمی **«بر اساس ارزش ریالی اقلام (BY_VALUE)»** یا **«بر اساس تعداد/تراژ کالا (BY_QUANTITY)»** به بهای پایه خرید اضافه می‌شوند. برای کالاهای سریال‌دار، این عدد مستقیماً روی شناسه واحد سریال (`unitCostIrr`) درج می‌گردد.
             </p>
-          </div>
+          </Card>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
             {/* Input Controls */}
-            <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-4 shadow-xs">
-              <h4 className="text-xs font-bold text-slate-900 border-b border-slate-100 pb-2">
+            <Card variant="default" padding="md" className="space-y-4">
+              <h4 className="text-xs font-black text-slate-900 dark:text-slate-100 border-b border-slate-100 dark:border-slate-800 pb-2.5">
                 ۱. تنظیم هزینه‌های سربار محموله
               </h4>
 
-              <div className="space-y-3 text-xs">
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">روش تخصیص هزینه سربار:</label>
-                  <select
-                    value={calcMethod}
-                    onChange={(e) => setCalcMethod(e.target.value as CostAllocationMethod)}
-                    className="w-full rounded-lg border border-slate-300 p-2 font-bold text-slate-800"
-                  >
-                    <option value="BY_VALUE">بر اساس ارزش ریالی اقلام (BY_VALUE)</option>
-                    <option value="BY_QUANTITY">بر اساس تعداد کالاها (BY_QUANTITY)</option>
-                  </select>
-                </div>
+              <div className="space-y-3.5 text-xs">
+                <Select
+                  label="روش تخصیص هزینه سربار:"
+                  value={calcMethod}
+                  onChange={(e) => setCalcMethod(e.target.value as CostAllocationMethod)}
+                >
+                  <option value="BY_VALUE">بر اساس ارزش ریالی اقلام (BY_VALUE)</option>
+                  <option value="BY_QUANTITY">بر اساس تعداد کالاها (BY_QUANTITY)</option>
+                </Select>
 
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">هزینه حمل بار (ریال):</label>
+                  <label className="block text-xs font-extrabold text-slate-800 dark:text-slate-200 mb-1">
+                    هزینه حمل بار (ریال):
+                  </label>
                   <PriceInput
                     value={calcFreight}
                     onChange={(val) => setCalcFreight(val)}
@@ -783,7 +1161,9 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
                 </div>
 
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">بیمه محموله (ریال):</label>
+                  <label className="block text-xs font-extrabold text-slate-800 dark:text-slate-200 mb-1">
+                    بیمه محموله (ریال):
+                  </label>
                   <PriceInput
                     value={calcInsurance}
                     onChange={(val) => setCalcInsurance(val)}
@@ -793,7 +1173,9 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
                 </div>
 
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">حقوق و عوارض گمرک (ریال):</label>
+                  <label className="block text-xs font-extrabold text-slate-800 dark:text-slate-200 mb-1">
+                    حقوق و عوارض گمرک (ریال):
+                  </label>
                   <PriceInput
                     value={calcCustoms}
                     onChange={(val) => setCalcCustoms(val)}
@@ -803,7 +1185,9 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
                 </div>
 
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">مالیات غیرقابل استرداد (ریال):</label>
+                  <label className="block text-xs font-extrabold text-slate-800 dark:text-slate-200 mb-1">
+                    مالیات غیرقابل استرداد (ریال):
+                  </label>
                   <PriceInput
                     value={calcTax}
                     onChange={(val) => setCalcTax(val)}
@@ -812,16 +1196,18 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
                   />
                 </div>
               </div>
-            </div>
+            </Card>
 
             {/* Live Result Table */}
-            <div className="md:col-span-2 rounded-xl border border-slate-200 bg-white p-5 shadow-xs space-y-4">
-              <h4 className="text-xs font-bold text-slate-900 border-b border-slate-100 pb-2 flex items-center justify-between">
-                <span>۲. خروجی تفکیکی بهای تمام‌شده نهایی هر واحد</span>
-                <span className="font-mono text-indigo-700">
-                  مجموع سربار: {(calcFreight + calcInsurance + calcCustoms + calcTax).toLocaleString()} ریال
-                </span>
-              </h4>
+            <Card variant="default" padding="md" className="md:col-span-2 space-y-4">
+              <div className="flex flex-wrap items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-2.5 gap-2">
+                <h4 className="text-xs font-black text-slate-900 dark:text-slate-100">
+                  ۲. خروجی تفکیکی بهای تمام‌شده نهایی هر واحد
+                </h4>
+                <Badge variant="primary" size="sm" className="font-mono">
+                  مجموع سربار: {((calcFreight + calcInsurance + calcCustoms + calcTax) / 10).toLocaleString('fa-IR')} تومان
+                </Badge>
+              </div>
 
               {(() => {
                 const totalExtra = calcFreight + calcInsurance + calcCustoms + calcTax;
@@ -831,17 +1217,17 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
                 return (
                   <div className="overflow-x-auto">
                     <table className="w-full text-right text-xs">
-                      <thead className="bg-slate-50 border-b border-slate-200 font-bold text-slate-700">
+                      <thead className="bg-slate-50 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-700 font-extrabold text-slate-700 dark:text-slate-200">
                         <tr>
-                          <th className="px-3 py-2">کالا</th>
-                          <th className="px-3 py-2 text-center">تعداد</th>
-                          <th className="px-3 py-2">قیمت پایه (ریال)</th>
-                          <th className="px-3 py-2">سهم سربار هر واحد</th>
-                          <th className="px-3 py-2">بهای تمام‌شده نهایی واحد</th>
-                          <th className="px-3 py-2">جمع کل ردیف (انبار)</th>
+                          <th className="px-3 py-2.5">کالا</th>
+                          <th className="px-3 py-2.5 text-center">تعداد</th>
+                          <th className="px-3 py-2.5">قیمت پایه (تومان)</th>
+                          <th className="px-3 py-2.5">سهم سربار هر واحد</th>
+                          <th className="px-3 py-2.5">بهای تمام‌شده نهایی واحد</th>
+                          <th className="px-3 py-2.5">جمع کل ردیف (انبار)</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-slate-100 font-mono">
+                      <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-mono">
                         {calcLines.map((line, idx) => {
                           const item = foundationData.items?.find((i) => i.id === line.itemId);
                           const lineNet = line.quantity * line.unitPriceIrr;
@@ -856,20 +1242,22 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
                           const totalLineValuation = line.quantity * finalUnitCost;
 
                           return (
-                            <tr key={idx}>
-                              <td className="px-3 py-2.5 font-sans font-semibold text-slate-900">
+                            <tr key={idx} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/50">
+                              <td className="px-3 py-2.5 font-sans font-bold text-slate-900 dark:text-slate-100">
                                 {item?.titleFa || `کالا ${line.itemId}`}
                               </td>
                               <td className="px-3 py-2.5 text-center font-bold">{line.quantity}</td>
-                              <td className="px-3 py-2.5 text-slate-700">{line.unitPriceIrr.toLocaleString()}</td>
-                              <td className="px-3 py-2.5 font-bold text-indigo-700">
-                                +{extraPerUnit.toLocaleString()}
+                              <td className="px-3 py-2.5 text-slate-700 dark:text-slate-300">
+                                {(line.unitPriceIrr / 10).toLocaleString('fa-IR')}
                               </td>
-                              <td className="px-3 py-2.5 font-extrabold text-blue-900 bg-blue-50/50">
-                                {finalUnitCost.toLocaleString()}
+                              <td className="px-3 py-2.5 font-bold text-indigo-600 dark:text-indigo-400">
+                                +{(extraPerUnit / 10).toLocaleString('fa-IR')}
                               </td>
-                              <td className="px-3 py-2.5 font-bold text-slate-900">
-                                {totalLineValuation.toLocaleString()}
+                              <td className="px-3 py-2.5 font-extrabold text-blue-700 dark:text-blue-300 bg-blue-50/60 dark:bg-blue-950/40">
+                                {(finalUnitCost / 10).toLocaleString('fa-IR')}
+                              </td>
+                              <td className="px-3 py-2.5 font-bold text-slate-900 dark:text-slate-100">
+                                {(totalLineValuation / 10).toLocaleString('fa-IR')}
                               </td>
                             </tr>
                           );
@@ -879,115 +1267,164 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
                   </div>
                 );
               })()}
-            </div>
+            </Card>
           </div>
         </div>
       )}
 
-      {/* TAB 4: CREATE PURCHASE INVOICE FORM */}
+      {/* TAB 4: CREATE / EDIT PURCHASE INVOICE FORM */}
       {activeTab === 'CREATE_INVOICE' && (
-        <form onSubmit={handleSubmitInvoice} className="rounded-xl border border-slate-200 bg-white p-6 shadow-xs space-y-6">
-          <div className="flex items-center justify-between border-b border-slate-100 pb-4">
-            <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-              <Plus className="h-4 w-4 text-blue-600" />
-              <span>ثبت فاکتور قطعی خرید و صدور خودکار رسید انبار</span>
-            </h3>
-            <span className="text-xs text-slate-500 font-mono">
-              Transactional Accounting & Inventory Sync
-            </span>
-          </div>
+        <form onSubmit={handleSubmitInvoice} className="space-y-6">
+          <Card variant="default" padding="md" className="space-y-6">
+            <div className="flex flex-wrap items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-4 gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="p-2 rounded-xl bg-blue-100 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300">
+                  <Plus className="h-5 w-5" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-black text-slate-900 dark:text-slate-100">
+                    {editingInvoiceNumber
+                      ? `ویرایش و اصلاح فاکتور خرید [${editingInvoiceNumber}]`
+                      : 'ثبت فاکتور قطعی خرید و صدور خودکار رسید انبار'}
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    تولید سند حسابداری دوبل، ورود قطعی کالا به کاردکس انبار و ثبت مطالبات تأمین‌کننده
+                  </p>
+                </div>
+              </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 text-xs">
-            <div className="min-w-0 space-y-1.5 bg-slate-50/80 p-3 rounded-xl border border-slate-200">
-              <label className="block font-bold text-slate-700 flex items-center justify-between gap-1 flex-wrap">
-                <span className="truncate">انتخاب تأمین‌کننده (فروشنده):</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setQuickMasterRole('SUPPLIER');
-                    setQuickMasterType('PARTY');
-                  }}
-                  className="text-[10px] text-emerald-700 hover:text-emerald-900 font-bold flex items-center gap-0.5 cursor-pointer shrink-0"
-                  title="افزودن سریع تأمین‌کننده جدید"
-                >
-                  <Plus className="w-3 h-3" />
-                  <span>تأمین‌کننده جدید</span>
-                </button>
-              </label>
-              <div className="flex items-center gap-1.5 min-w-0 w-full">
-                <select
-                  value={formSupplierId}
-                  onChange={(e) => setFormSupplierId(Number(e.target.value))}
-                  className="w-full min-w-0 flex-1 truncate rounded-lg border border-slate-300 bg-white p-2 font-semibold text-slate-800 text-xs focus:ring-2 focus:ring-blue-500 focus:outline-hidden"
-                  required
-                >
-                  {suppliers.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.fullName} ({s.partyCode}) {s.mobile ? `· ${s.mobile}` : ''}
-                    </option>
-                  ))}
-                </select>
-                <div className="shrink-0">
-                  <QuickAddButton
+              <div className="flex items-center gap-2">
+                {editingInvoiceNumber && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={handleCancelEdit}
+                    className="text-xs font-bold"
+                  >
+                    انصراف از ویرایش
+                  </Button>
+                )}
+                <Badge variant="primary" size="sm" className="font-mono">
+                  Inventory & Accounting Sync
+                </Badge>
+              </div>
+            </div>
+
+            {/* Header Form Controls */}
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 text-xs">
+              <div className="min-w-0 space-y-1.5 bg-slate-50/80 dark:bg-slate-800/40 p-3.5 rounded-2xl border border-slate-200 dark:border-slate-700">
+                <div className="flex items-center justify-between gap-1 flex-wrap mb-1">
+                  <label className="font-extrabold text-slate-800 dark:text-slate-200 text-xs">
+                    انتخاب تأمین‌کننده (فروشنده):
+                  </label>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
                     onClick={() => {
                       setQuickMasterRole('SUPPLIER');
                       setQuickMasterType('PARTY');
                     }}
-                    title="افزودن سریع تأمین‌کننده جدید"
-                  />
+                    leftIcon={<Plus className="w-3 h-3 text-emerald-600" />}
+                    className="text-[10px] text-emerald-700 dark:text-emerald-400 p-1 h-6"
+                  >
+                    تأمین‌کننده جدید
+                  </Button>
+                </div>
+                <div className="flex items-center gap-1.5 min-w-0 w-full">
+                  <Select
+                    value={formSupplierId}
+                    onChange={(e) => setFormSupplierId(Number(e.target.value))}
+                    required
+                  >
+                    {suppliers.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.fullName} ({s.partyCode}) {s.mobile ? `· ${s.mobile}` : ''}
+                      </option>
+                    ))}
+                  </Select>
+                  <div className="shrink-0">
+                    <QuickAddButton
+                      onClick={() => {
+                        setQuickMasterRole('SUPPLIER');
+                        setQuickMasterType('PARTY');
+                      }}
+                      title="افزودن سریع تأمین‌کننده جدید"
+                    />
+                  </div>
                 </div>
               </div>
-            </div>
 
-            <div className="min-w-0 space-y-1.5 bg-slate-50/80 p-3 rounded-xl border border-slate-200">
-              <label className="block font-bold text-slate-700 flex items-center justify-between gap-1 flex-wrap">
-                <span className="truncate">انبار مقصد جهت ورود کالا:</span>
-                <button
-                  type="button"
-                  onClick={() => setQuickMasterType('WAREHOUSE')}
-                  className="text-[10px] text-blue-700 hover:text-blue-900 font-bold flex items-center gap-0.5 cursor-pointer shrink-0"
-                  title="افزودن سریع انبار جدید"
-                >
-                  <Plus className="w-3 h-3" />
-                  <span>انبار جدید</span>
-                </button>
-              </label>
-              <div className="flex items-center gap-1.5 min-w-0 w-full">
-                <select
-                  value={formWarehouseId}
-                  onChange={(e) => setFormWarehouseId(Number(e.target.value))}
-                  className="w-full min-w-0 flex-1 truncate rounded-lg border border-slate-300 bg-white p-2 font-semibold text-slate-800 text-xs focus:ring-2 focus:ring-blue-500 focus:outline-hidden"
-                  required
-                >
-                  {foundationData.warehouses?.map((w) => (
-                    <option key={w.id} value={w.id}>
-                      {w.titleFa} ({w.warehouseCode})
-                    </option>
-                  ))}
-                </select>
-                <div className="shrink-0">
-                  <QuickAddButton
+              <div className="min-w-0 space-y-1.5 bg-slate-50/80 dark:bg-slate-800/40 p-3.5 rounded-2xl border border-slate-200 dark:border-slate-700">
+                <div className="flex items-center justify-between gap-1 flex-wrap mb-1">
+                  <label className="font-extrabold text-slate-800 dark:text-slate-200 text-xs">
+                    انبار مقصد جهت ورود کالا:
+                  </label>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
                     onClick={() => setQuickMasterType('WAREHOUSE')}
-                    title="افزودن سریع انبار جدید"
-                  />
+                    leftIcon={<Plus className="w-3 h-3 text-blue-600" />}
+                    className="text-[10px] text-blue-700 dark:text-blue-400 p-1 h-6"
+                  >
+                    انبار جدید
+                  </Button>
+                </div>
+                <div className="flex items-center gap-1.5 min-w-0 w-full">
+                  <Select
+                    value={formWarehouseId}
+                    onChange={(e) => setFormWarehouseId(Number(e.target.value))}
+                    required
+                  >
+                    {foundationData.warehouses?.map((w) => (
+                      <option key={w.id} value={w.id}>
+                        {w.titleFa} ({w.warehouseCode})
+                      </option>
+                    ))}
+                  </Select>
+                  <div className="shrink-0">
+                    <QuickAddButton
+                      onClick={() => setQuickMasterType('WAREHOUSE')}
+                      title="افزودن سریع انبار جدید"
+                    />
+                  </div>
                 </div>
               </div>
-            </div>
 
-            <div className="min-w-0 space-y-1.5 bg-slate-50/80 p-3 rounded-xl border border-slate-200">
-              <label className="block font-bold text-slate-700 truncate">شماره فاکتور فروشنده:</label>
-              <input
-                type="text"
-                value={formSupplierInvNum}
-                onChange={(e) => setFormSupplierInvNum(e.target.value)}
-                placeholder="مثلاً INV-PARS-9912"
-                className="w-full rounded-lg border border-slate-300 bg-white p-2 font-mono text-xs focus:ring-2 focus:ring-blue-500 focus:outline-hidden"
-              />
-            </div>
+              <div className="min-w-0 space-y-1.5 bg-slate-50/80 dark:bg-slate-800/40 p-3.5 rounded-2xl border border-slate-200 dark:border-slate-700">
+                <Input
+                  label="شماره فاکتور فروشنده:"
+                  type="text"
+                  value={formSupplierInvNum}
+                  onChange={(e) => setFormSupplierInvNum(e.target.value)}
+                  placeholder="مثلاً INV-PARS-9912"
+                  className="font-mono text-xs"
+                />
+              </div>
 
-            <div>
-              <label className="block font-semibold text-slate-700 mb-1">ارز فاکتور:</label>
-              <select
+              <div className="grid grid-cols-2 gap-2">
+                <Input
+                  label="تاریخ ثبت فاکتور:"
+                  type="text"
+                  value={formDateJalali}
+                  onChange={(e) => setFormDateJalali(e.target.value)}
+                  className="font-mono text-xs"
+                  required
+                />
+                <Input
+                  label="تاریخ سررسید تسویه:"
+                  type="text"
+                  value={formDueDateJalali}
+                  onChange={(e) => setFormDueDateJalali(e.target.value)}
+                  className="font-mono text-xs"
+                  required
+                />
+              </div>
+
+              <Select
+                label="ارز فاکتور:"
                 value={formCurrency}
                 onChange={(e) => {
                   const curr = e.target.value as ForeignCurrencyCode;
@@ -997,218 +1434,393 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
                   else if (curr === 'EUR') setFormExchangeRate(1000000);
                   else setFormExchangeRate(1);
                 }}
-                className="w-full rounded-lg border border-slate-300 p-2 font-bold text-slate-800"
               >
                 <option value="IRR">ریال ایران (IRR)</option>
                 <option value="AED">درهم امارات (AED)</option>
                 <option value="USD">دلار آمریکا (USD)</option>
                 <option value="EUR">یورو (EUR)</option>
-              </select>
-            </div>
+              </Select>
 
-            <div>
-              <label className="block font-semibold text-slate-700 mb-1">نرخ تبدیل به ریال:</label>
-              <PriceInput
-                value={formExchangeRate}
-                onChange={(val) => setFormExchangeRate(val)}
-                className="w-full font-bold"
-                unit="ریال"
-              />
-            </div>
+              <div>
+                <label className="block text-xs font-extrabold text-slate-800 dark:text-slate-200 mb-1">
+                  نرخ تبدیل ارز به ریال:
+                </label>
+                <PriceInput
+                  value={formExchangeRate}
+                  onChange={(val) => setFormExchangeRate(val)}
+                  className="w-full font-bold"
+                  unit="ریال"
+                />
+              </div>
 
-            <div>
-              <label className="block font-semibold text-slate-700 mb-1">روش تخصیص سربار:</label>
-              <select
+              <Select
+                label="روش تخصیص هزینه سربار به اقلام:"
                 value={formAllocationMethod}
                 onChange={(e) => setFormAllocationMethod(e.target.value as CostAllocationMethod)}
-                className="w-full rounded-lg border border-slate-300 p-2 font-semibold text-slate-800"
               >
                 <option value="BY_VALUE">بر اساس ارزش ریالی اقلام (BY_VALUE)</option>
                 <option value="BY_QUANTITY">بر اساس تعداد کالاها (BY_QUANTITY)</option>
-              </select>
-            </div>
-          </div>
+              </Select>
 
-          {/* Add-on Landed Costs Inputs */}
-          <div className="rounded-xl border border-indigo-200 bg-indigo-50/40 p-4 space-y-3">
-            <h4 className="text-xs font-bold text-indigo-900 flex items-center gap-2">
-              <Truck className="h-4 w-4 text-indigo-600" />
-              <span>هزینه‌های سربار و بهای تمام‌شده خرید (Landed Costs)</span>
-            </h4>
-
-            <div className="grid grid-cols-2 md:grid-cols-6 gap-3 text-xs">
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">حمل و نقل (ریال):</label>
-                <PriceInput
-                  value={landedFreight}
-                  onChange={(val) => setLandedFreight(val)}
-                  className="w-full"
-                />
-              </div>
-
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">بیمه محموله (ریال):</label>
-                <PriceInput
-                  value={landedInsurance}
-                  onChange={(val) => setLandedInsurance(val)}
-                  className="w-full"
-                />
-              </div>
-
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">بسته‌بندی (ریال):</label>
-                <PriceInput
-                  value={landedPackaging}
-                  onChange={(val) => setLandedPackaging(val)}
-                  className="w-full"
-                />
-              </div>
-
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">گمرک و عوارض (ریال):</label>
-                <PriceInput
-                  value={landedCustoms}
-                  onChange={(val) => setLandedCustoms(val)}
-                  className="w-full"
-                />
-              </div>
-
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">مالیات غیرقابل‌استرداد:</label>
-                <PriceInput
-                  value={landedNonRefundableTax}
-                  onChange={(val) => setLandedNonRefundableTax(val)}
-                  className="w-full"
-                />
-              </div>
-
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">سایر هزینه‌ها (ریال):</label>
-                <PriceInput
-                  value={landedOther}
-                  onChange={(val) => setLandedOther(val)}
-                  className="w-full"
+              <div className="md:col-span-2">
+                <Input
+                  label="یادداشت و توضیحات فاکتور خرید:"
+                  type="text"
+                  value={formNotes}
+                  onChange={(e) => setFormNotes(e.target.value)}
+                  placeholder="توضیحات تکمیلی سند، شرایط تحویل یا گارانتی محموله..."
                 />
               </div>
             </div>
-          </div>
 
-          {/* Item Lines Builder */}
-          <div className="space-y-3">
-            <div className="flex items-center justify-between border-b border-slate-200 pb-2">
-              <h4 className="text-xs font-bold text-slate-900">اقلام فاکتور خرید و شماره‌های سریال</h4>
-              <button
-                type="button"
-                onClick={handleAddLine}
-                className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-200"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                <span>افزودن ردیف کالا</span>
-              </button>
-            </div>
+            {/* Landed Costs Inputs */}
+            <Card variant="default" padding="md" className="border-indigo-200 dark:border-indigo-800 bg-indigo-50/40 dark:bg-indigo-950/20 space-y-3">
+              <div className="flex items-center justify-between border-b border-indigo-100 dark:border-indigo-800/60 pb-2">
+                <h4 className="text-xs font-black text-indigo-900 dark:text-indigo-200 flex items-center gap-2">
+                  <Truck className="h-4 w-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                  <span>هزینه‌های سربار و بهای تمام‌شده خرید (Landed Costs)</span>
+                </h4>
+                <Badge variant="primary" size="sm" className="font-mono">
+                  جمع کل سربار: {(totalLandedCostsFormIrr / 10).toLocaleString('fa-IR')} تومان
+                </Badge>
+              </div>
 
-            {invoiceLines.map((line, idx) => {
-              const selectedItem = foundationData.items?.find((i) => i.id === line.itemId);
-              return (
-                <div key={idx} className="rounded-xl border border-slate-200 bg-slate-50/50 p-4 space-y-3 text-xs">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-bold text-slate-700">ردیف {idx + 1}</span>
-                    {invoiceLines.length > 1 && (
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveLine(idx)}
-                        className="text-red-600 hover:text-red-800 text-[11px] font-bold"
-                      >
-                        حذف ردیف
-                      </button>
-                    )}
-                  </div>
-
-                  <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
-                    <div className="md:col-span-2">
-                      <label className="block font-semibold text-slate-700 mb-1">کالا:</label>
-                      <select
-                        value={line.itemId}
-                        onChange={(e) => {
-                          const newLines = [...invoiceLines];
-                          newLines[idx].itemId = Number(e.target.value);
-                          setInvoiceLines(newLines);
-                        }}
-                        className="w-full rounded-lg border border-slate-300 p-2 font-semibold text-slate-800 bg-white"
-                      >
-                        {foundationData.items?.map((item) => (
-                          <option key={item.id} value={item.id}>
-                            {item.titleFa} ({item.itemCode}) {item.isSerialized ? '[سریال‌دار]' : ''}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-
-                    <div>
-                      <label className="block font-semibold text-slate-700 mb-1">تعداد:</label>
-                      <input
-                        type="number"
-                        min="1"
-                        value={line.quantity}
-                        onChange={(e) => {
-                          const newLines = [...invoiceLines];
-                          newLines[idx].quantity = Number(e.target.value);
-                          setInvoiceLines(newLines);
-                        }}
-                        className="w-full rounded-lg border border-slate-300 p-2 font-mono font-bold bg-white"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block font-semibold text-slate-700 mb-1">
-                        قیمت واحد ({formCurrency}):
-                      </label>
-                      <PriceInput
-                        value={line.unitPriceForeign}
-                        onChange={(val) => {
-                          const newLines = [...invoiceLines];
-                          newLines[idx].unitPriceForeign = val;
-                          setInvoiceLines(newLines);
-                        }}
-                        className="w-full"
-                        unit={formCurrency === 'IRR' ? 'ریال' : formCurrency}
-                      />
-                    </div>
-                  </div>
-
-                  {selectedItem?.isSerialized && (
-                    <div className="rounded-lg border border-amber-200 bg-amber-50/60 p-3 space-y-1">
-                      <label className="block font-bold text-amber-900 text-[11px]">
-                        شماره‌های سریال این کالا (دقیقاً {line.quantity} عدد با کاما یا خط جدید جدا شوند):
-                      </label>
-                      <textarea
-                        rows={2}
-                        value={line.serialNumbersText}
-                        onChange={(e) => {
-                          const newLines = [...invoiceLines];
-                          newLines[idx].serialNumbersText = e.target.value;
-                          setInvoiceLines(newLines);
-                        }}
-                        placeholder="SN-DH-1001, SN-DH-1002, ..."
-                        className="w-full rounded border border-amber-300 p-2 font-mono text-xs bg-white dir-ltr text-left"
-                      />
-                    </div>
-                  )}
+              <div className="grid grid-cols-2 md:grid-cols-6 gap-3 text-xs">
+                <div>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">حمل و نقل (ریال):</label>
+                  <PriceInput
+                    value={landedFreight}
+                    onChange={(val) => setLandedFreight(val)}
+                    className="w-full"
+                  />
                 </div>
-              );
-            })}
-          </div>
 
-          <div className="flex justify-end pt-4 border-t border-slate-200">
-            <button
-              type="submit"
-              disabled={submitting}
-              className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-6 py-3 text-xs font-bold text-white hover:bg-blue-700 disabled:opacity-50"
-            >
-              <CheckCircle2 className="h-4 w-4" />
-              <span>{submitting ? 'در حال ثبت...' : 'ثبت قطعی فاکتور خرید و صدور رسید انبار'}</span>
-            </button>
-          </div>
+                <div>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">بیمه محموله (ریال):</label>
+                  <PriceInput
+                    value={landedInsurance}
+                    onChange={(val) => setLandedInsurance(val)}
+                    className="w-full"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">بسته‌بندی (ریال):</label>
+                  <PriceInput
+                    value={landedPackaging}
+                    onChange={(val) => setLandedPackaging(val)}
+                    className="w-full"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">گمرک و ترخیص (ریال):</label>
+                  <PriceInput
+                    value={landedCustoms}
+                    onChange={(val) => setLandedCustoms(val)}
+                    className="w-full"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">مالیات غیرقابل‌استرداد:</label>
+                  <PriceInput
+                    value={landedNonRefundableTax}
+                    onChange={(val) => setLandedNonRefundableTax(val)}
+                    className="w-full"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">سایر هزینه‌ها (ریال):</label>
+                  <PriceInput
+                    value={landedOther}
+                    onChange={(val) => setLandedOther(val)}
+                    className="w-full"
+                  />
+                </div>
+              </div>
+            </Card>
+
+            {/* Item Lines Builder with Discounts & VAT */}
+            <div className="space-y-3">
+              <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-2">
+                <div>
+                  <h4 className="text-xs font-black text-slate-900 dark:text-slate-100">
+                    اقلام فاکتور خرید، قیمت، تخفیف، مالیات و شماره‌های سریال
+                  </h4>
+                  <p className="text-[11px] text-slate-500">
+                    {invoiceLines.length} قلم کالا ثبت شده است
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={handleAddLine}
+                  leftIcon={<Plus className="h-4 w-4" />}
+                >
+                  افزودن ردیف کالا
+                </Button>
+              </div>
+
+              {invoiceLines.map((line, idx) => {
+                const selectedItem = foundationData.items?.find((i) => i.id === line.itemId);
+                const lineGrossIrr = Number(line.quantity || 0) * Number(line.unitPriceForeign || 0) * Number(formExchangeRate || 1);
+                const lineNetIrr = Math.max(0, lineGrossIrr - Number(line.discountIrr || 0) + Number(line.vatAmountIrr || 0));
+
+                return (
+                  <Card key={idx} variant="default" padding="md" className="space-y-3.5 text-xs border-slate-200 dark:border-slate-800">
+                    <div className="flex items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-2">
+                      <div className="flex items-center gap-2">
+                        <span className="font-extrabold text-slate-800 dark:text-slate-200">ردیف {idx + 1}</span>
+                        {selectedItem?.isSerialized && (
+                          <Badge variant="warning" size="sm">سریال‌دار</Badge>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono font-bold text-slate-700 dark:text-slate-300">
+                          جمع خالص این ردیف: {(lineNetIrr / 10).toLocaleString('fa-IR')} تومان
+                        </span>
+                        {invoiceLines.length > 1 && (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => handleRemoveLine(idx)}
+                            className="text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-xs p-1 h-7"
+                            leftIcon={<Trash2 className="h-3.5 w-3.5" />}
+                          >
+                            حذف
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-6 gap-3">
+                      {/* Item Selector */}
+                      <div className="md:col-span-2">
+                        <Select
+                          label="شرح کالا:"
+                          value={line.itemId}
+                          onChange={(e) => {
+                            const newLines = [...invoiceLines];
+                            newLines[idx].itemId = Number(e.target.value);
+                            setInvoiceLines(newLines);
+                          }}
+                        >
+                          {foundationData.items?.map((item) => (
+                            <option key={item.id} value={item.id}>
+                              {item.titleFa} ({item.itemCode}) {item.isSerialized ? '[سریال‌دار]' : ''}
+                            </option>
+                          ))}
+                        </Select>
+                      </div>
+
+                      {/* Quantity Stepper */}
+                      <div>
+                        <label className="block text-xs font-extrabold text-slate-800 dark:text-slate-200 mb-1">
+                          تعداد:
+                        </label>
+                        <QuantityStepper
+                          value={line.quantity}
+                          onChange={(val) => {
+                            const newLines = [...invoiceLines];
+                            newLines[idx].quantity = val;
+                            setInvoiceLines(newLines);
+                          }}
+                          min={1}
+                          size="md"
+                        />
+                      </div>
+
+                      {/* Unit Price */}
+                      <div>
+                        <label className="block text-xs font-extrabold text-slate-800 dark:text-slate-200 mb-1">
+                          قیمت واحد ({formCurrency}):
+                        </label>
+                        <PriceInput
+                          value={line.unitPriceForeign}
+                          onChange={(val) => {
+                            const newLines = [...invoiceLines];
+                            newLines[idx].unitPriceForeign = val;
+                            setInvoiceLines(newLines);
+                          }}
+                          className="w-full"
+                          unit={formCurrency === 'IRR' ? 'ریال' : formCurrency}
+                        />
+                      </div>
+
+                      {/* Line Discount */}
+                      <div>
+                        <label className="block text-xs font-extrabold text-slate-800 dark:text-slate-200 mb-1">
+                          تخفیف ردیف (ریال):
+                        </label>
+                        <PriceInput
+                          value={line.discountIrr}
+                          onChange={(val) => {
+                            const newLines = [...invoiceLines];
+                            newLines[idx].discountIrr = val;
+                            setInvoiceLines(newLines);
+                          }}
+                          className="w-full"
+                          unit="ریال"
+                        />
+                      </div>
+
+                      {/* VAT Amount with 10% auto-calc shortcut */}
+                      <div>
+                        <div className="flex items-center justify-between mb-1">
+                          <label className="text-xs font-extrabold text-slate-800 dark:text-slate-200">
+                            مالیات (VAT):
+                          </label>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const baseForTax = Math.max(0, lineGrossIrr - Number(line.discountIrr || 0));
+                              const tax10 = Math.round(baseForTax * 0.1);
+                              const newLines = [...invoiceLines];
+                              newLines[idx].vatAmountIrr = tax10;
+                              setInvoiceLines(newLines);
+                            }}
+                            className="text-[10px] text-blue-600 hover:text-blue-800 font-bold flex items-center gap-0.5 cursor-pointer"
+                            title="محاسبه ۱۰٪ مالیات قانونی ارزش افزوده"
+                          >
+                            <Percent className="w-2.5 h-2.5" />
+                            <span>۱۰٪ خودکار</span>
+                          </button>
+                        </div>
+                        <PriceInput
+                          value={line.vatAmountIrr}
+                          onChange={(val) => {
+                            const newLines = [...invoiceLines];
+                            newLines[idx].vatAmountIrr = val;
+                            setInvoiceLines(newLines);
+                          }}
+                          className="w-full"
+                          unit="ریال"
+                        />
+                      </div>
+                    </div>
+
+                    {/* Serial Numbers Box for Serialized Items */}
+                    {selectedItem?.isSerialized && (
+                      <div className="rounded-2xl border border-amber-300 dark:border-amber-700 bg-amber-50/60 dark:bg-amber-950/30 p-3.5 space-y-1.5">
+                        <label className="block font-bold text-amber-900 dark:text-amber-300 text-[11px]">
+                          شماره‌های سریال این کالا (دقیقاً {line.quantity} عدد با کاما یا خط جدید جدا شوند):
+                        </label>
+                        <textarea
+                          rows={2}
+                          value={line.serialNumbersText}
+                          onChange={(e) => {
+                            const newLines = [...invoiceLines];
+                            newLines[idx].serialNumbersText = e.target.value;
+                            setInvoiceLines(newLines);
+                          }}
+                          placeholder="SN-DH-1001, SN-DH-1002, ..."
+                          className="w-full rounded-xl border border-amber-300 dark:border-amber-700 p-2 font-mono text-xs bg-white dark:bg-slate-900 dir-ltr text-left focus-ring"
+                        />
+                      </div>
+                    )}
+                  </Card>
+                );
+              })}
+            </div>
+
+            {/* Comprehensive Invoice Financial Summary Panel */}
+            <Card variant="default" padding="md" className="bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-4">
+              <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-700 pb-2">
+                <span className="text-xs font-black text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
+                  <Calculator className="w-4 h-4 text-blue-600" />
+                  خلاصه صورت‌حساب مالی و بهای تمام‌شده انبار
+                </span>
+                <span className="text-[11px] text-slate-500 font-mono">
+                  {invoiceLines.length} قلم کالا
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs font-mono">
+                <div className="space-y-1">
+                  <span className="text-slate-400 font-sans block text-[11px]">جمع ناخالص اقلام:</span>
+                  <span className="font-bold text-slate-900 dark:text-slate-100 text-sm block">
+                    {(formGrossSubtotalIrr / 10).toLocaleString('fa-IR')}
+                    <span className="text-[10px] text-slate-400 font-sans mr-1">تومان</span>
+                  </span>
+                </div>
+
+                <div className="space-y-1">
+                  <span className="text-slate-400 font-sans block text-[11px]">مجموع تخفیفات:</span>
+                  <span className="font-bold text-rose-600 dark:text-rose-400 text-sm block">
+                    -{(formTotalDiscountsIrr / 10).toLocaleString('fa-IR')}
+                    <span className="text-[10px] text-slate-400 font-sans mr-1">تومان</span>
+                  </span>
+                </div>
+
+                <div className="space-y-1">
+                  <span className="text-slate-400 font-sans block text-[11px]">مالیات بر ارزش افزوده:</span>
+                  <span className="font-bold text-blue-600 dark:text-blue-400 text-sm block">
+                    +{(formTotalVatIrr / 10).toLocaleString('fa-IR')}
+                    <span className="text-[10px] text-slate-400 font-sans mr-1">تومان</span>
+                  </span>
+                </div>
+
+                <div className="space-y-1">
+                  <span className="text-slate-400 font-sans block text-[11px]">مجموع هزینه‌های سربار:</span>
+                  <span className="font-bold text-indigo-600 dark:text-indigo-400 text-sm block">
+                    +{(totalLandedCostsFormIrr / 10).toLocaleString('fa-IR')}
+                    <span className="text-[10px] text-slate-400 font-sans mr-1">تومان</span>
+                  </span>
+                </div>
+              </div>
+
+              <div className="pt-3 border-t border-slate-200 dark:border-slate-700 flex flex-wrap items-center justify-between gap-4">
+                <div className="space-y-1">
+                  <span className="text-xs text-slate-500 font-bold block">
+                    مبلغ قابل پرداخت به فروشنده (بدهی ما):
+                  </span>
+                  <span className="text-base sm:text-lg font-black text-amber-700 dark:text-amber-400 font-mono">
+                    {(formFinalPayableToSupplierIrr / 10).toLocaleString('fa-IR')} تومان
+                  </span>
+                </div>
+
+                <div className="space-y-1 text-left">
+                  <span className="text-xs text-slate-500 font-bold block">
+                    بهای تمام‌شده کل محموله در انبار:
+                  </span>
+                  <span className="text-base sm:text-lg font-black text-emerald-700 dark:text-emerald-400 font-mono">
+                    {(formTotalInventoryValuationIrr / 10).toLocaleString('fa-IR')} تومان
+                  </span>
+                </div>
+              </div>
+            </Card>
+
+            <div className="flex justify-end gap-2 pt-4 border-t border-slate-200 dark:border-slate-800">
+              {editingInvoiceNumber && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="lg"
+                  onClick={handleCancelEdit}
+                >
+                  انصراف
+                </Button>
+              )}
+              <Button
+                type="submit"
+                variant="primary"
+                size="lg"
+                isLoading={submitting}
+                leftIcon={<CheckCircle2 className="h-4 w-4" />}
+                className="font-black px-8"
+              >
+                <span>
+                  {editingInvoiceNumber
+                    ? 'ذخیره تغییرات و صدور مجدد رسید انبار'
+                    : 'ثبت قطعی فاکتور خرید و صدور رسید انبار'}
+                </span>
+              </Button>
+            </div>
+          </Card>
         </form>
       )}
 
@@ -1216,15 +1828,15 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
       {activeTab === 'PAYMENTS_DEBT' && (
         <div className="space-y-6">
           {/* Supplier Balances Summary Table */}
-          <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs space-y-4">
-            <h3 className="text-sm font-bold text-slate-900 border-b border-slate-100 pb-3 flex items-center gap-2">
+          <Card variant="default" padding="md" className="space-y-4">
+            <h3 className="text-sm font-black text-slate-900 dark:text-slate-100 border-b border-slate-100 dark:border-slate-800 pb-3 flex items-center gap-2">
               <Building2 className="h-4 w-4 text-blue-600" />
               <span>دفتر حساب و وضعیت بدهی به تأمین‌کنندگان (بستانکاری فروشندگان)</span>
             </h3>
 
             <div className="overflow-x-auto">
               <table className="w-full text-right text-xs">
-                <thead className="bg-slate-50 border-b border-slate-200 font-bold text-slate-700">
+                <thead className="bg-slate-50 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-700 font-extrabold text-slate-700 dark:text-slate-200">
                   <tr>
                     <th className="px-4 py-3">کد / نام تأمین‌کننده</th>
                     <th className="px-4 py-3">تلفن و شهر</th>
@@ -1234,29 +1846,31 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
                     <th className="px-4 py-3 text-center">عملیات</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100 font-mono">
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-mono">
                   {suppliers.map((s) => {
                     const netBalance = s.transactionsSummary?.netBalanceIrr || 0;
                     return (
-                      <tr key={s.id}>
-                        <td className="px-4 py-3 font-sans font-bold text-slate-900">
+                      <tr key={s.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/50">
+                        <td className="px-4 py-3 font-sans font-bold text-slate-900 dark:text-slate-100">
                           {s.fullName} ({s.partyCode})
                         </td>
-                        <td className="px-4 py-3 font-sans text-slate-600">
+                        <td className="px-4 py-3 font-sans text-slate-600 dark:text-slate-300">
                           {s.city} · {s.mobile}
                         </td>
-                        <td className="px-4 py-3 text-slate-900 font-semibold">
-                          {(s.transactionsSummary?.totalPurchasesIrr || 0).toLocaleString()} ریال
+                        <td className="px-4 py-3 text-slate-900 dark:text-slate-100 font-bold">
+                          {((s.transactionsSummary?.totalPurchasesIrr || 0) / 10).toLocaleString('fa-IR')} تومان
                         </td>
-                        <td className="px-4 py-3 text-emerald-700 font-semibold">
-                          {(s.transactionsSummary?.totalPaymentsIrr || 0).toLocaleString()} ریال
+                        <td className="px-4 py-3 text-emerald-700 dark:text-emerald-400 font-bold">
+                          {((s.transactionsSummary?.totalPaymentsIrr || 0) / 10).toLocaleString('fa-IR')} تومان
                         </td>
-                        <td className="px-4 py-3 font-extrabold text-amber-800">
-                          {netBalance.toLocaleString()} ریال
+                        <td className="px-4 py-3 font-extrabold text-amber-700 dark:text-amber-400">
+                          {(netBalance / 10).toLocaleString('fa-IR')} تومان
                         </td>
-                        <td className="px-4 py-3 text-center">
-                          <button
+                        <td className="px-4 py-3 text-center font-sans">
+                          <Button
                             type="button"
+                            variant="success"
+                            size="sm"
                             onClick={() => {
                               const inv = invoices.find(
                                 (i) => i.supplierId === s.id && i.remainingDebtIrr > 0
@@ -1270,10 +1884,9 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
                               }
                               setIsPaymentModalOpen(true);
                             }}
-                            className="rounded-lg bg-emerald-600 px-3 py-1 text-[11px] font-bold text-white hover:bg-emerald-700"
                           >
                             پرداخت وجه
-                          </button>
+                          </Button>
                         </td>
                       </tr>
                     );
@@ -1281,18 +1894,18 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
                 </tbody>
               </table>
             </div>
-          </div>
+          </Card>
 
           {/* Payment Records History */}
-          <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs space-y-4">
-            <h3 className="text-sm font-bold text-slate-900 border-b border-slate-100 pb-3 flex items-center gap-2">
+          <Card variant="default" padding="md" className="space-y-4">
+            <h3 className="text-sm font-black text-slate-900 dark:text-slate-100 border-b border-slate-100 dark:border-slate-800 pb-3 flex items-center gap-2">
               <CreditCard className="h-4 w-4 text-emerald-600" />
               <span>تاریخچه پرداخت‌های ثبت‌شده به تأمین‌کنندگان</span>
             </h3>
 
             <div className="overflow-x-auto">
               <table className="w-full text-right text-xs">
-                <thead className="bg-slate-50 border-b border-slate-200 font-bold text-slate-700">
+                <thead className="bg-slate-50 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-700 font-extrabold text-slate-700 dark:text-slate-200">
                   <tr>
                     <th className="px-4 py-3">شماره رسید پرداخت</th>
                     <th className="px-4 py-3">تأمین‌کننده</th>
@@ -1300,183 +1913,214 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
                     <th className="px-4 py-3">تاریخ</th>
                     <th className="px-4 py-3">روش و حساب مبدا</th>
                     <th className="px-4 py-3">شماره پیگیری</th>
-                    <th className="px-4 py-3">مبلغ (ریال)</th>
+                    <th className="px-4 py-3">مبلغ (تومان)</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100 font-mono">
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-mono">
                   {payments.map((p) => (
-                    <tr key={p.id}>
-                      <td className="px-4 py-3 font-bold text-emerald-700">{p.paymentNumber}</td>
-                      <td className="px-4 py-3 font-sans font-semibold text-slate-900">
+                    <tr key={p.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/50">
+                      <td className="px-4 py-3 font-bold text-emerald-700 dark:text-emerald-400">{p.paymentNumber}</td>
+                      <td className="px-4 py-3 font-sans font-bold text-slate-900 dark:text-slate-100">
                         {p.supplierTitleFa}
                       </td>
-                      <td className="px-4 py-3 text-blue-700 font-bold">
+                      <td className="px-4 py-3 text-blue-700 dark:text-blue-400 font-bold">
                         {p.invoiceNumber || 'پرداخت علی‌الحساب'}
                       </td>
-                      <td className="px-4 py-3 text-slate-600">{p.paymentDateJalali}</td>
-                      <td className="px-4 py-3 font-sans text-slate-700">
+                      <td className="px-4 py-3 text-slate-600 dark:text-slate-300">{p.paymentDateJalali}</td>
+                      <td className="px-4 py-3 font-sans text-slate-700 dark:text-slate-300">
                         {p.paymentMethod} · {p.sourceAccountOrBank}
                       </td>
-                      <td className="px-4 py-3 font-bold text-slate-800">{p.trackingReference}</td>
-                      <td className="px-4 py-3 font-extrabold text-emerald-800">
-                        {p.amountIrr.toLocaleString()} ریال
+                      <td className="px-4 py-3 font-bold text-slate-800 dark:text-slate-200">{p.trackingReference}</td>
+                      <td className="px-4 py-3 font-extrabold text-emerald-800 dark:text-emerald-300">
+                        {(p.amountIrr / 10).toLocaleString('fa-IR')} تومان
                       </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
-          </div>
+          </Card>
         </div>
       )}
 
       {/* TAB 6: RETURNS */}
       {activeTab === 'RETURNS' && (
-        <div className="space-y-4">
-          <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-xs space-y-4">
-            <h3 className="text-sm font-bold text-slate-900 border-b border-slate-100 pb-3 flex items-center gap-2">
-              <RotateCcw className="h-4 w-4 text-red-600" />
-              <span>اسناد برگشت از خرید به تأمین‌کنندگان (Purchase Returns)</span>
-            </h3>
+        <Card variant="default" padding="md" className="space-y-4">
+          <h3 className="text-sm font-black text-slate-900 dark:text-slate-100 border-b border-slate-100 dark:border-slate-800 pb-3 flex items-center gap-2">
+            <RotateCcw className="h-4 w-4 text-rose-600" />
+            <span>اسناد برگشت از خرید به تأمین‌کنندگان (Purchase Returns)</span>
+          </h3>
 
-            <div className="overflow-x-auto">
-              <table className="w-full text-right text-xs">
-                <thead className="bg-slate-50 border-b border-slate-200 font-bold text-slate-700">
+          <div className="overflow-x-auto">
+            <table className="w-full text-right text-xs">
+              <thead className="bg-slate-50 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-700 font-extrabold text-slate-700 dark:text-slate-200">
+                <tr>
+                  <th className="px-4 py-3">شماره برگشتی</th>
+                  <th className="px-4 py-3">عطف به فاکتور خرید</th>
+                  <th className="px-4 py-3">تأمین‌کننده</th>
+                  <th className="px-4 py-3">انبار خروج</th>
+                  <th className="px-4 py-3">تاریخ</th>
+                  <th className="px-4 py-3">مبلغ بستانکاری (تومان)</th>
+                  <th className="px-4 py-3">رسید انبار خروج</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-mono">
+                {returns.length === 0 ? (
                   <tr>
-                    <th className="px-4 py-3">شماره برگشتی</th>
-                    <th className="px-4 py-3">عطف به فاکتور خرید</th>
-                    <th className="px-4 py-3">تأمین‌کننده</th>
-                    <th className="px-4 py-3">انبار خروج</th>
-                    <th className="px-4 py-3">تاریخ</th>
-                    <th className="px-4 py-3">مبلغ بستانکاری (ریال)</th>
-                    <th className="px-4 py-3">رسید انبار خروج</th>
+                    <td colSpan={7} className="px-4 py-8 text-center text-slate-400 font-sans font-bold">
+                      هیچ سند برگشت از خریدی تاکنون ثبت نشده است.
+                    </td>
                   </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 font-mono">
-                  {returns.length === 0 ? (
-                    <tr>
-                      <td colSpan={7} className="px-4 py-8 text-center text-slate-400 font-sans">
-                        هیچ سند برگشت از خریدی تاکنون ثبت نشده است.
+                ) : (
+                  returns.map((r) => (
+                    <tr key={r.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/50">
+                      <td className="px-4 py-3 font-bold text-rose-700 dark:text-rose-400">{r.returnNumber}</td>
+                      <td className="px-4 py-3 font-bold text-blue-700 dark:text-blue-400">{r.invoiceNumber}</td>
+                      <td className="px-4 py-3 font-sans font-bold text-slate-900 dark:text-slate-100">
+                        {r.supplierTitleFa}
                       </td>
+                      <td className="px-4 py-3 font-sans text-slate-700 dark:text-slate-300">
+                        {r.sourceWarehouseTitleFa}
+                      </td>
+                      <td className="px-4 py-3 text-slate-600 dark:text-slate-300">{r.dateJalali}</td>
+                      <td className="px-4 py-3 font-extrabold text-rose-800 dark:text-rose-300">
+                        {(r.totalReturnCreditIrr / 10).toLocaleString('fa-IR')} تومان
+                      </td>
+                      <td className="px-4 py-3 text-emerald-600 font-bold">{r.inventoryDocNumber}</td>
                     </tr>
-                  ) : (
-                    returns.map((r) => (
-                      <tr key={r.id}>
-                        <td className="px-4 py-3 font-bold text-red-700">{r.returnNumber}</td>
-                        <td className="px-4 py-3 font-bold text-blue-700">{r.invoiceNumber}</td>
-                        <td className="px-4 py-3 font-sans font-semibold text-slate-900">
-                          {r.supplierTitleFa}
-                        </td>
-                        <td className="px-4 py-3 font-sans text-slate-700">
-                          {r.sourceWarehouseTitleFa}
-                        </td>
-                        <td className="px-4 py-3 text-slate-600">{r.dateJalali}</td>
-                        <td className="px-4 py-3 font-extrabold text-red-800">
-                          {r.totalReturnCreditIrr.toLocaleString()} ریال
-                        </td>
-                        <td className="px-4 py-3 text-emerald-700 font-bold">{r.inventoryDocNumber}</td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
+                  ))
+                )}
+              </tbody>
+            </table>
           </div>
-        </div>
+        </Card>
       )}
 
-      {/* MODAL 1: INVOICE DETAIL VIEW */}
+      {/* MODAL 1: INVOICE DETAIL VIEW WITH PRINT & EXCEL */}
       {selectedInvoice && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-          <div className="w-full max-w-4xl max-h-[90vh] overflow-y-auto rounded-2xl bg-white p-6 shadow-xl space-y-5 text-xs">
-            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-3 sm:p-4 overflow-y-auto">
+          <Card variant="default" padding="lg" className="w-full max-w-4xl max-h-[92vh] overflow-y-auto space-y-5 text-xs shadow-2xl">
+            <div className="flex flex-wrap items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3 gap-2">
               <div className="flex items-center gap-2">
                 <FileText className="h-5 w-5 text-blue-600" />
-                <h3 className="font-bold text-sm text-slate-900">
+                <h3 className="font-black text-sm text-slate-900 dark:text-slate-100">
                   جزئیات فاکتور قطعی خرید [{selectedInvoice.invoiceNumber}]
                 </h3>
               </div>
-              <button
-                type="button"
-                onClick={() => setSelectedInvoice(null)}
-                className="text-slate-400 hover:text-slate-600"
-              >
-                <X className="h-5 w-5" />
-              </button>
+              <div className="flex items-center gap-1.5">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => handlePrintPurchaseInvoice(selectedInvoice)}
+                  leftIcon={<Printer className="h-3.5 w-3.5 text-blue-600" />}
+                >
+                  چاپ A4 فاکتور
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => handleDownloadInvoiceHtmlFile(selectedInvoice)}
+                  leftIcon={<Download className="h-3.5 w-3.5 text-slate-600" />}
+                >
+                  دانلود HTML
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => handleExportInvoiceItemsExcel(selectedInvoice)}
+                  leftIcon={<FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600" />}
+                >
+                  اکسل
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setSelectedInvoice(null)}
+                  className="h-8 w-8 p-0"
+                >
+                  <X className="h-5 w-5" />
+                </Button>
+              </div>
             </div>
 
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-3 bg-slate-50 p-3 rounded-xl font-mono">
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3 bg-slate-50 dark:bg-slate-800/60 p-3.5 rounded-2xl font-mono border border-slate-200 dark:border-slate-700">
               <div>
-                <span className="text-slate-500 font-sans block">تأمین‌کننده:</span>
-                <span className="font-bold text-slate-900 font-sans">
+                <span className="text-slate-400 font-sans block text-[10px]">تأمین‌کننده:</span>
+                <span className="font-bold text-slate-900 dark:text-slate-100 font-sans">
                   {selectedInvoice.supplierTitleFa}
                 </span>
               </div>
               <div>
-                <span className="text-slate-500 font-sans block">انبار ورود:</span>
-                <span className="font-bold text-slate-900 font-sans">
+                <span className="text-slate-400 font-sans block text-[10px]">انبار ورود:</span>
+                <span className="font-bold text-slate-900 dark:text-slate-100 font-sans">
                   {selectedInvoice.targetWarehouseTitleFa}
                 </span>
               </div>
               <div>
-                <span className="text-slate-500 font-sans block">ارز و نرخ:</span>
-                <span className="font-bold text-slate-900">
-                  {selectedInvoice.currency} @ {selectedInvoice.exchangeRateToIrr.toLocaleString()}
+                <span className="text-slate-400 font-sans block text-[10px]">ارز و نرخ:</span>
+                <span className="font-bold text-slate-900 dark:text-slate-100">
+                  {selectedInvoice.currency} @ {selectedInvoice.exchangeRateToIrr.toLocaleString('fa-IR')}
                 </span>
               </div>
               <div>
-                <span className="text-slate-500 font-sans block">رسید انبار صادرشده:</span>
-                <span className="font-bold text-emerald-700">
+                <span className="text-slate-400 font-sans block text-[10px]">رسید انبار صادرشده:</span>
+                <span className="font-bold text-emerald-600 dark:text-emerald-400">
                   {selectedInvoice.inventoryDocNumber}
                 </span>
               </div>
             </div>
 
             {/* Landed cost summary breakdown */}
-            <div className="rounded-xl border border-indigo-200 bg-indigo-50/50 p-3 space-y-1">
-              <span className="font-bold text-indigo-900 block">
+            <div className="rounded-2xl border border-indigo-200 dark:border-indigo-800 bg-indigo-50/50 dark:bg-indigo-950/30 p-3.5 space-y-1.5">
+              <span className="font-bold text-indigo-900 dark:text-indigo-200 block text-xs">
                 تفکیک هزینه‌های سربار بهای تمام‌شده (Landed Costs):
               </span>
-              <div className="grid grid-cols-3 md:grid-cols-6 gap-2 font-mono text-[11px]">
-                <div>حمل: {selectedInvoice.landedCosts.freightCostIrr.toLocaleString()}</div>
-                <div>بیمه: {selectedInvoice.landedCosts.insuranceCostIrr.toLocaleString()}</div>
-                <div>گمرک: {selectedInvoice.landedCosts.customsCostIrr.toLocaleString()}</div>
-                <div>مالیات: {selectedInvoice.landedCosts.nonRefundableTaxIrr.toLocaleString()}</div>
-                <div>بسته‌بندی: {selectedInvoice.landedCosts.packagingCostIrr.toLocaleString()}</div>
-                <div className="font-bold text-indigo-900">
-                  جمع: {selectedInvoice.landedCosts.totalLandedCostsIrr.toLocaleString()}
+              <div className="grid grid-cols-3 md:grid-cols-6 gap-2 font-mono text-[11px] text-indigo-950 dark:text-indigo-300">
+                <div>حمل: {(selectedInvoice.landedCosts.freightCostIrr / 10).toLocaleString('fa-IR')}</div>
+                <div>بیمه: {(selectedInvoice.landedCosts.insuranceCostIrr / 10).toLocaleString('fa-IR')}</div>
+                <div>گمرک: {(selectedInvoice.landedCosts.customsCostIrr / 10).toLocaleString('fa-IR')}</div>
+                <div>مالیات: {(selectedInvoice.landedCosts.nonRefundableTaxIrr / 10).toLocaleString('fa-IR')}</div>
+                <div>بسته‌بندی: {(selectedInvoice.landedCosts.packagingCostIrr / 10).toLocaleString('fa-IR')}</div>
+                <div className="font-black text-indigo-900 dark:text-indigo-200">
+                  جمع: {(selectedInvoice.landedCosts.totalLandedCostsIrr / 10).toLocaleString('fa-IR')} تومان
                 </div>
               </div>
             </div>
 
             {/* Lines table */}
             <div className="overflow-x-auto">
-              <table className="w-full text-right text-xs border border-slate-200 rounded-lg">
-                <thead className="bg-slate-100 font-bold text-slate-700">
+              <table className="w-full text-right text-xs border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+                <thead className="bg-slate-100 dark:bg-slate-800 font-extrabold text-slate-700 dark:text-slate-200">
                   <tr>
-                    <th className="px-3 py-2">کالا</th>
-                    <th className="px-3 py-2 text-center">تعداد</th>
-                    <th className="px-3 py-2">قیمت پایه (ریال)</th>
-                    <th className="px-3 py-2">سهم سربار واحد</th>
-                    <th className="px-3 py-2">بهای تمام‌شده واحد</th>
-                    <th className="px-3 py-2">شماره‌های سریال</th>
+                    <th className="px-3 py-2.5">کالا</th>
+                    <th className="px-3 py-2.5 text-center">تعداد</th>
+                    <th className="px-3 py-2.5">قیمت پایه (تومان)</th>
+                    <th className="px-3 py-2.5">سهم سربار واحد</th>
+                    <th className="px-3 py-2.5">بهای تمام‌شده واحد</th>
+                    <th className="px-3 py-2.5">شماره‌های سریال</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100 font-mono">
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-mono">
                   {selectedInvoice.lines.map((line) => (
-                    <tr key={line.id}>
-                      <td className="px-3 py-2 font-sans font-semibold text-slate-900">
+                    <tr key={line.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/50">
+                      <td className="px-3 py-2.5 font-sans font-bold text-slate-900 dark:text-slate-100">
                         {line.itemTitleFa} ({line.itemCode})
                       </td>
-                      <td className="px-3 py-2 text-center font-bold">{line.quantity}</td>
-                      <td className="px-3 py-2 text-slate-700">{line.unitPriceIrr.toLocaleString()}</td>
-                      <td className="px-3 py-2 text-indigo-700 font-bold">
-                        +{line.allocatedLandedCostPerUnitIrr.toLocaleString()}
+                      <td className="px-3 py-2.5 text-center font-bold">{line.quantity}</td>
+                      <td className="px-3 py-2.5 text-slate-700 dark:text-slate-300">
+                        {(line.unitPriceIrr / 10).toLocaleString('fa-IR')}
                       </td>
-                      <td className="px-3 py-2 font-extrabold text-blue-900 bg-blue-50/50">
-                        {line.finalLandedCostPerUnitIrr.toLocaleString()}
+                      <td className="px-3 py-2.5 text-indigo-600 dark:text-indigo-400 font-bold">
+                        +{(line.allocatedLandedCostPerUnitIrr / 10).toLocaleString('fa-IR')}
                       </td>
-                      <td className="px-3 py-2 text-[11px]">
+                      <td className="px-3 py-2.5 font-extrabold text-blue-700 dark:text-blue-300 bg-blue-50/60 dark:bg-blue-950/40">
+                        {(line.finalLandedCostPerUnitIrr / 10).toLocaleString('fa-IR')}
+                      </td>
+                      <td className="px-3 py-2.5 text-[11px] text-slate-500">
                         {line.serialNumbers?.join(', ') || 'بدون سریال'}
                       </td>
                     </tr>
@@ -1485,168 +2129,196 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
               </table>
             </div>
 
-            <div className="flex justify-end pt-2">
-              <button
+            <div className="flex flex-wrap items-center justify-between pt-2 gap-2 border-t border-slate-200 dark:border-slate-800">
+              <Button
                 type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  const inv = selectedInvoice;
+                  setSelectedInvoice(null);
+                  handleEditInvoice(inv);
+                }}
+                leftIcon={<Edit2 className="h-3.5 w-3.5" />}
+              >
+                ویرایش و بارگذاری در فرم
+              </Button>
+
+              <Button
+                type="button"
+                variant="primary"
+                size="md"
                 onClick={() => setSelectedInvoice(null)}
-                className="rounded-lg bg-slate-800 px-4 py-2 font-bold text-white hover:bg-slate-900"
               >
                 بستن
-              </button>
+              </Button>
             </div>
-          </div>
+          </Card>
         </div>
       )}
 
       {/* MODAL 2: REGISTER PAYMENT */}
       {isPaymentModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-          <form
-            onSubmit={handleSubmitPayment}
-            className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-xl space-y-4 text-xs"
-          >
-            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-              <h3 className="font-bold text-sm text-slate-900 flex items-center gap-2">
-                <CreditCard className="h-5 w-5 text-emerald-600" />
-                <span>ثبت پرداخت وجه و تسویه بدهی تأمین‌کننده</span>
-              </h3>
-              <button
-                type="button"
-                onClick={() => setIsPaymentModalOpen(false)}
-                className="text-slate-400 hover:text-slate-600"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            {paymentInvoice && (
-              <div className="rounded-xl border border-blue-200 bg-blue-50 p-3 space-y-1 font-mono">
-                <span className="font-bold font-sans text-blue-900 block">
-                  عطف به فاکتور خرید: {paymentInvoice.invoiceNumber}
-                </span>
-                <span className="block text-slate-700 font-sans">
-                  تأمین‌کننده: {paymentInvoice.supplierTitleFa}
-                </span>
-                <span className="block text-amber-800 font-bold">
-                  مانده بدهی این فاکتور: {paymentInvoice.remainingDebtIrr.toLocaleString()} ریال
-                </span>
-              </div>
-            )}
-
-            <div className="space-y-3">
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">مبلغ پرداختی (ریال):</label>
-                <PriceInput
-                  value={payAmountIrr}
-                  onChange={(val) => setPayAmountIrr(val)}
-                  className="w-full"
-                  unit="ریال"
-                  required
-                />
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-3 sm:p-4 overflow-y-auto">
+          <Card variant="default" padding="lg" className="w-full max-w-lg shadow-2xl">
+            <form onSubmit={handleSubmitPayment} className="space-y-4 text-xs">
+              <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
+                <h3 className="font-black text-sm text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                  <CreditCard className="h-5 w-5 text-emerald-600" />
+                  <span>ثبت پرداخت وجه و تسویه بدهی تأمین‌کننده</span>
+                </h3>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setIsPaymentModalOpen(false)}
+                  className="h-8 w-8 p-0"
+                >
+                  <X className="h-5 w-5" />
+                </Button>
               </div>
 
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">روش پرداخت:</label>
-                <select
+              {paymentInvoice && (
+                <div className="rounded-2xl border border-blue-200 dark:border-blue-800 bg-blue-50/60 dark:bg-blue-950/40 p-3.5 space-y-1 font-mono">
+                  <span className="font-bold font-sans text-blue-900 dark:text-blue-200 block">
+                    عطف به فاکتور خرید: {paymentInvoice.invoiceNumber}
+                  </span>
+                  <span className="block text-slate-700 dark:text-slate-300 font-sans">
+                    تأمین‌کننده: {paymentInvoice.supplierTitleFa}
+                  </span>
+                  <span className="block text-amber-700 dark:text-amber-400 font-extrabold mt-1">
+                    مانده بدهی این فاکتور: {(paymentInvoice.remainingDebtIrr / 10).toLocaleString('fa-IR')} تومان
+                  </span>
+                </div>
+              )}
+
+              <div className="space-y-3">
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="text-xs font-extrabold text-slate-800 dark:text-slate-200">
+                      مبلغ پرداختی (ریال):
+                    </label>
+                    {paymentInvoice && paymentInvoice.remainingDebtIrr > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setPayAmountIrr(paymentInvoice.remainingDebtIrr)}
+                        className="text-[10px] text-emerald-700 hover:text-emerald-900 font-bold cursor-pointer"
+                      >
+                        تسویه کامل مانده فاکتور
+                      </button>
+                    )}
+                  </div>
+                  <PriceInput
+                    value={payAmountIrr}
+                    onChange={(val) => setPayAmountIrr(val)}
+                    className="w-full"
+                    unit="ریال"
+                    required
+                  />
+                </div>
+
+                <Select
+                  label="روش پرداخت:"
                   value={payMethod}
                   onChange={(e) => setPayMethod(e.target.value as PurchasePaymentMethod)}
-                  className="w-full rounded-lg border border-slate-300 p-2 font-semibold text-slate-800"
                 >
                   <option value="SATNA_PAYA">حواله ساتنا / پایا</option>
                   <option value="BANK_TRANSFER">حواله کارت به کارت / حساب</option>
                   <option value="CHEQUE">چک صیادی بانکی</option>
                   <option value="POS">کارتخوان / پوز</option>
                   <option value="CASH">نقد و صندوق</option>
-                </select>
-              </div>
+                </Select>
 
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1 flex items-center justify-between">
-                  <span>بانک / حساب مبدا پرداخت:</span>
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => setQuickMasterType('BANK_ACCOUNT')}
-                      className="text-[10px] text-indigo-600 hover:text-indigo-800 font-bold"
-                    >
-                      + بانک
-                    </button>
-                    <span className="text-slate-300">|</span>
-                    <button
-                      type="button"
-                      onClick={() => setQuickMasterType('CASH_BOX')}
-                      className="text-[10px] text-amber-600 hover:text-amber-800 font-bold"
-                    >
-                      + صندوق
-                    </button>
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="text-xs font-extrabold text-slate-800 dark:text-slate-200">
+                      بانک / حساب مبدا پرداخت:
+                    </label>
+                    <div className="flex items-center gap-1.5">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setQuickMasterType('BANK_ACCOUNT')}
+                        className="text-[10px] text-indigo-600 dark:text-indigo-400 p-0.5 h-5"
+                      >
+                        + بانک
+                      </Button>
+                      <span className="text-slate-300">|</span>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setQuickMasterType('CASH_BOX')}
+                        className="text-[10px] text-amber-600 dark:text-amber-400 p-0.5 h-5"
+                      >
+                        + صندوق
+                      </Button>
+                    </div>
                   </div>
-                </label>
-                <div className="flex items-center gap-1.5">
-                  <input
-                    type="text"
-                    list="purchase-pay-source-list"
-                    value={paySourceBank}
-                    onChange={(e) => setPaySourceBank(e.target.value)}
-                    placeholder="انتخاب یا تایپ نام بانک یا صندوق..."
-                    className="flex-1 rounded-lg border border-slate-300 p-2 text-xs"
-                    required
-                  />
-                  <datalist id="purchase-pay-source-list">
-                    {(foundationData.bankAccounts || []).map((b) => (
-                      <option key={b.id} value={`${b.bankNameFa} (${b.accountNumber})`} />
-                    ))}
-                    {(foundationData.cashBoxes || []).map((c) => (
-                      <option key={c.id} value={`صندوق ${c.titleFa} (${c.boxCode})`} />
-                    ))}
-                  </datalist>
-                  <QuickAddButton
-                    onClick={() => setQuickMasterType(payMethod === 'CASH' ? 'CASH_BOX' : 'BANK_ACCOUNT')}
-                    title="افزودن حساب بانکی یا صندوق جدید"
-                  />
+                  <div className="flex items-center gap-1.5">
+                    <Input
+                      type="text"
+                      list="purchase-pay-source-list"
+                      value={paySourceBank}
+                      onChange={(e) => setPaySourceBank(e.target.value)}
+                      placeholder="انتخاب یا تایپ نام بانک یا صندوق..."
+                      required
+                    />
+                    <datalist id="purchase-pay-source-list">
+                      {(foundationData.bankAccounts || []).map((b) => (
+                        <option key={b.id} value={`${b.bankNameFa} (${b.accountNumber})`} />
+                      ))}
+                      {(foundationData.cashBoxes || []).map((c) => (
+                        <option key={c.id} value={`صندوق ${c.titleFa} (${c.boxCode})`} />
+                      ))}
+                    </datalist>
+                    <QuickAddButton
+                      onClick={() => setQuickMasterType(payMethod === 'CASH' ? 'CASH_BOX' : 'BANK_ACCOUNT')}
+                      title="افزودن حساب بانکی یا صندوق جدید"
+                    />
+                  </div>
                 </div>
-              </div>
 
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">شماره پیگیری / فیش / شناسه صیاد:</label>
-                <input
+                <Input
+                  label="شماره پیگیری / فیش / شناسه صیاد:"
                   type="text"
                   value={payRef}
                   onChange={(e) => setPayRef(e.target.value)}
                   placeholder="مثلاً PAYA-991823"
-                  className="w-full rounded-lg border border-slate-300 p-2 font-mono"
+                  className="font-mono"
                   required
                 />
-              </div>
 
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">توضیحات و بابت:</label>
-                <input
+                <Input
+                  label="توضیحات و بابت:"
                   type="text"
                   value={payNotes}
                   onChange={(e) => setPayNotes(e.target.value)}
                   placeholder="توضیحات تکمیلی سند پرداخت"
-                  className="w-full rounded-lg border border-slate-300 p-2"
                 />
               </div>
-            </div>
 
-            <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">
-              <button
-                type="button"
-                onClick={() => setIsPaymentModalOpen(false)}
-                className="rounded-lg bg-slate-100 px-4 py-2 font-bold text-slate-700 hover:bg-slate-200"
-              >
-                انصراف
-              </button>
-              <button
-                type="submit"
-                disabled={submitting}
-                className="rounded-lg bg-emerald-600 px-5 py-2 font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
-              >
-                {submitting ? 'در حال ثبت...' : 'ثبت قطعی پرداخت'}
-              </button>
-            </div>
-          </form>
+              <div className="flex justify-end gap-2 pt-3 border-t border-slate-200 dark:border-slate-800">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="md"
+                  onClick={() => setIsPaymentModalOpen(false)}
+                >
+                  انصراف
+                </Button>
+                <Button
+                  type="submit"
+                  variant="success"
+                  size="md"
+                  isLoading={submitting}
+                >
+                  ثبت قطعی پرداخت
+                </Button>
+              </div>
+            </form>
+          </Card>
         </div>
       )}
 
@@ -1677,7 +2349,7 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
         isOpen={invoiceToDelete !== null}
         title="تایید حذف فاکتور خرید"
         message={`آیا از حذف دائمی فاکتور خرید «${invoiceToDelete?.invoiceNumber}» اطمینان دارید؟`}
-        details={`این عملیات کالاها را از انبار خارج و مانده حساب تأمین‌کننده را تعدیل خواهد کرد.\nمبلغ فاکتور: ${(invoiceToDelete?.totalInvoicePayableToSupplierIrr || 0).toLocaleString('fa-IR')} ریال`}
+        details={`این عملیات کالاها را از انبار خارج و مانده حساب تأمین‌کننده را تعدیل خواهد کرد.\nمبلغ فاکتور: ${((invoiceToDelete?.totalInvoicePayableToSupplierIrr || 0) / 10).toLocaleString('fa-IR')} تومان`}
         errorMessage={deleteError}
         confirmText="حذف فاکتور خرید"
         cancelText="انصراف"

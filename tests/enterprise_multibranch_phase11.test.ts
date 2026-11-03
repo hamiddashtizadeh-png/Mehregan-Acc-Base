@@ -29,7 +29,7 @@ describe('فاز ۱۱: انبارداری چندگانه، انتقال بین �
     // Create inter-warehouse transfer
     const items = foundationStore.getItems();
     assert.ok(items.length > 0);
-    const item = items[0];
+    const item = items.find((i) => i.id === 5) || items[0];
 
     const transfer = foundationStore.createInventoryTransferRequisition(
       {

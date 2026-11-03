@@ -17,8 +17,8 @@ if not exist "%~dp0.mehregan-data\" (
 set "BACKUP_DIR=%~dp0mehregan-data-backups"
 if not exist "%BACKUP_DIR%" mkdir "%BACKUP_DIR%"
 
-for /f "tokens=2 delims==" %%I in ('wmic os get localdatetime /value') do set "dt=%%I"
-set "TIMESTAMP=%dt:~0,4%-%dt:~4,2%-%dt:~6,2%_%dt:~8,2%-%dt:~10,2%"
+for /f %%I in ('powershell -NoProfile -Command "Get-Date -Format yyyy-MM-dd_HH-mm-ss"') do set "TIMESTAMP=%%I"
+if "%TIMESTAMP%"=="" set "TIMESTAMP=backup_latest"
 set "TARGET_FOLDER=%BACKUP_DIR%\backup_%TIMESTAMP%"
 
 echo در حال کپی از پوشه .mehregan-data به مسیر پشتیبان:

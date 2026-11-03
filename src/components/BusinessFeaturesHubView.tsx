@@ -26,7 +26,6 @@ import {
   FeatureStatus,
 } from '../config/businessFeaturesRegistry';
 import { FoundationDataResponse } from '../types/foundation';
-import { CustomUiDesignsModal, DESIGN_REFERENCES } from './CustomUiDesignsModal';
 
 interface BusinessFeaturesHubViewProps {
   foundationData: FoundationDataResponse | null;
@@ -43,15 +42,6 @@ export const BusinessFeaturesHubView: React.FC<BusinessFeaturesHubViewProps> = (
   const [activeCategory, setActiveCategory] = useState<FeatureCategory | 'ALL'>('ALL');
   const [activeStatus, setActiveStatus] = useState<FeatureStatus | 'ALL'>('ALL');
   const [selectedModalFeature, setSelectedModalFeature] = useState<BusinessFeatureItem | null>(null);
-  const [isUiDesignModalOpen, setIsUiDesignModalOpen] = useState(false);
-  const [activeTheme, setActiveTheme] = useState(() => {
-    return localStorage.getItem('mehregan_active_ui_theme') || 'isee_smart_hub';
-  });
-
-  const handleSelectTheme = (themeId: string) => {
-    setActiveTheme(themeId);
-    localStorage.setItem('mehregan_active_ui_theme', themeId);
-  };
 
   const activeUser = foundationData?.activeUser;
   const profileCode = foundationData?.industryProfile?.code || 'CCTV_SECURITY';
@@ -215,69 +205,6 @@ export const BusinessFeaturesHubView: React.FC<BusinessFeaturesHubViewProps> = (
               <div className="text-lg font-black text-slate-300 font-mono tabular-nums">{stats.planned}</div>
             </div>
           </div>
-        </div>
-      </div>
-
-      {/* DESIGN TEMPLATES FROM USER UPLOADED IMAGES SHOWCASE */}
-      <div className="bg-white p-5 rounded-3xl border border-slate-200 shadow-xs space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
-          <div className="flex items-center gap-2.5">
-            <div className="p-2.5 bg-purple-50 text-purple-700 rounded-2xl border border-purple-200">
-              <Palette className="w-5 h-5" />
-            </div>
-            <div>
-              <h3 className="text-xs font-black text-slate-900 flex items-center gap-2">
-                <span>الگوها و تم‌های UI اختصاصی (بر اساس تصاویر ارسالی شما)</span>
-                <span className="text-[10px] bg-purple-100 text-purple-800 font-extrabold px-2 py-0.5 rounded-full">
-                  ۳ الگوی فعال
-                </span>
-              </h3>
-              <p className="text-[11px] text-slate-500 mt-0.5">
-                تطبیق ۱۰۰٪ استایل گرافیکی، فرم‌ها، کارت‌ها و لیست‌های برنامه‌ریزی بر اساس ۳ عکس ارسالی شما.
-              </p>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => setIsUiDesignModalOpen(true)}
-            className="px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white text-xs font-extrabold rounded-2xl shadow-xs transition-colors cursor-pointer flex items-center gap-1.5 shrink-0"
-          >
-            <Maximize2 className="w-4 h-4" />
-            <span>مشاهده گالری الگوهای UI</span>
-          </button>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          {DESIGN_REFERENCES.map((design) => (
-            <div
-              key={design.id}
-              onClick={() => setIsUiDesignModalOpen(true)}
-              className="group relative rounded-2xl border border-slate-200 hover:border-purple-400 p-3 bg-slate-50/60 hover:bg-white transition-all cursor-pointer space-y-2.5 shadow-2xs"
-            >
-              <div className="relative aspect-16/9 rounded-xl overflow-hidden bg-slate-900">
-                <img
-                  src={design.imagePath}
-                  alt={design.titleFa}
-                  className="w-full h-full object-cover object-top group-hover:scale-105 transition-transform duration-300"
-                  onError={(e) => {
-                    (e.target as HTMLImageElement).src = design.imagePath.replace('/assets/', '/public/assets/');
-                  }}
-                />
-                <div className="absolute inset-0 bg-slate-900/30 group-hover:bg-slate-900/10 transition-colors" />
-                {activeTheme === design.id && (
-                  <span className="absolute top-2 right-2 bg-emerald-600 text-white text-[9px] font-black px-2 py-0.5 rounded-full shadow-xs">
-                    تم فعال
-                  </span>
-                )}
-              </div>
-
-              <div>
-                <h4 className="text-xs font-bold text-slate-900 line-clamp-1">{design.titleFa}</h4>
-                <p className="text-[10px] text-slate-500 line-clamp-1 mt-0.5">{design.subtitleFa}</p>
-              </div>
-            </div>
-          ))}
         </div>
       </div>
 
@@ -560,13 +487,6 @@ export const BusinessFeaturesHubView: React.FC<BusinessFeaturesHubViewProps> = (
           </div>
         </div>
       )}
-      {/* Custom UI Designs Modal */}
-      <CustomUiDesignsModal
-        isOpen={isUiDesignModalOpen}
-        onClose={() => setIsUiDesignModalOpen(false)}
-        activeTheme={activeTheme}
-        onSelectTheme={handleSelectTheme}
-      />
     </div>
   );
 };

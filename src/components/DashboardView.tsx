@@ -673,7 +673,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   onNavigateTab('SALES');
                 }
               }}
-              className="text-[11px] font-extrabold text-blue-600 hover:text-blue-800 flex items-center gap-0.5 cursor-pointer"
+              className="text-[11px] font-extrabold text-[var(--theme-primary,#0891b2)] hover:text-[var(--theme-primary-hover,#0e7490)] flex items-center gap-0.5 cursor-pointer"
             >
               <span>مشاهده همه عملیات</span>
               <ChevronLeft className="w-3.5 h-3.5" />
@@ -795,7 +795,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       ? 'bg-rose-50/50 border-rose-200 hover:border-rose-400'
                       : item.urgency === 'MEDIUM'
                       ? 'bg-amber-50/50 border-amber-200 hover:border-amber-400'
-                      : 'bg-blue-50/50 border-blue-200 hover:border-blue-400'
+                      : 'bg-[color-mix(in_srgb,var(--theme-primary,#0891b2)_8%,white)] border-[color-mix(in_srgb,var(--theme-primary,#0891b2)_25%,transparent)] hover:border-[var(--theme-primary,#0891b2)]'
                   }`}
                 >
                   <div className="min-w-0 space-y-0.5">
@@ -806,7 +806,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                             ? 'text-rose-600'
                             : item.urgency === 'MEDIUM'
                             ? 'text-amber-600'
-                            : 'text-blue-600'
+                            : 'text-[var(--theme-primary,#0891b2)]'
                         }`}
                       />
                       <span className="font-black text-xs text-slate-900 truncate">{item.titleFa}</span>
@@ -816,7 +816,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                             ? 'bg-rose-100 text-rose-800'
                             : item.urgency === 'MEDIUM'
                             ? 'bg-amber-100 text-amber-800'
-                            : 'bg-blue-100 text-blue-800'
+                            : 'badge-primary-theme'
                         }`}
                       >
                         {item.badgeText}
@@ -850,7 +850,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <button
             type="button"
             onClick={() => onNavigateTab('TREASURY')}
-            className="px-3 py-1.5 rounded-xl bg-blue-50 text-blue-800 font-extrabold hover:bg-blue-100 transition-colors cursor-pointer text-xs"
+            className="px-3 py-1.5 rounded-xl badge-primary-theme font-extrabold hover:brightness-95 transition-all cursor-pointer text-xs"
           >
             مشاهده
           </button>
@@ -1281,15 +1281,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <button
               type="button"
               onClick={() => onNavigateTab('PARTIES')}
-              className="p-3 rounded-2xl bg-slate-50 hover:bg-blue-50/80 border border-slate-200/80 hover:border-blue-300 transition-all text-center flex flex-col items-center justify-center gap-2 group cursor-pointer min-h-[58px] active:scale-95 touch-manipulation"
+              className="p-3 rounded-2xl bg-slate-50 hover:bg-[color-mix(in_srgb,var(--theme-primary,#0891b2)_8%,white)] border border-slate-200/80 hover:border-[var(--theme-primary,#0891b2)] transition-all text-center flex flex-col items-center justify-center gap-2 group cursor-pointer min-h-[58px] active:scale-95 touch-manipulation"
             >
-              <div className="p-2.5 bg-blue-100 text-blue-800 rounded-xl group-hover:bg-blue-600 group-hover:text-white transition-colors">
+              <div className="p-2.5 badge-primary-theme rounded-xl group-hover:bg-[var(--theme-btn-primary-bg,#0e7490)] group-hover:text-white transition-colors">
                 <Users className="w-4 h-4" />
               </div>
               <span className="text-xs font-black text-slate-900 block truncate max-w-full">
                 اشخاص و طرفین
               </span>
-              <span className="text-[10px] text-slate-400 group-hover:text-blue-700 block truncate">
+              <span className="text-[10px] text-slate-400 group-hover:text-[var(--theme-primary,#0891b2)] block truncate">
                 مانده‌حساب‌ها
               </span>
             </button>
@@ -1387,19 +1387,19 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       ? 'bg-rose-50/40 border-rose-200 hover:border-rose-400'
                       : item.urgency === 'MEDIUM'
                       ? 'bg-amber-50/40 border-amber-200 hover:border-amber-400'
-                      : 'bg-blue-50/40 border-blue-200 hover:border-blue-400'
+                      : 'bg-[color-mix(in_srgb,var(--theme-primary,#0891b2)_8%,white)] border-[color-mix(in_srgb,var(--theme-primary,#0891b2)_25%,transparent)] hover:border-[var(--theme-primary,#0891b2)]'
                   }`}
                 >
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-extrabold text-xs text-slate-900 group-hover:text-blue-900 transition-colors flex items-center gap-1.5">
+                      <span className="font-extrabold text-xs text-slate-900 group-hover:text-[var(--theme-primary,#0891b2)] transition-colors flex items-center gap-1.5">
                         <AlertTriangle
                           className={`w-3.5 h-3.5 shrink-0 ${
                             item.urgency === 'HIGH'
                               ? 'text-rose-600'
                               : item.urgency === 'MEDIUM'
                               ? 'text-amber-600'
-                              : 'text-blue-600'
+                              : 'text-[var(--theme-primary,#0891b2)]'
                           }`}
                         />
                         <span className="truncate">{item.titleFa}</span>
@@ -1410,7 +1410,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                             ? 'bg-rose-100 text-rose-800'
                             : item.urgency === 'MEDIUM'
                             ? 'bg-amber-100 text-amber-800'
-                            : 'bg-blue-100 text-blue-800'
+                            : 'badge-primary-theme'
                         }`}
                       >
                         {item.badgeText}
@@ -1524,10 +1524,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <button
                 type="button"
                 onClick={() => onNavigateTab('PARTIES')}
-                className="w-full p-3 bg-slate-50/70 hover:bg-blue-50/70 border border-slate-200/80 hover:border-blue-300 rounded-xl text-right transition-colors cursor-pointer flex items-center justify-between group"
+                className="w-full p-3 bg-slate-50/70 hover:bg-[color-mix(in_srgb,var(--theme-primary,#0891b2)_8%,white)] border border-slate-200/80 hover:border-[var(--theme-primary,#0891b2)] rounded-xl text-right transition-colors cursor-pointer flex items-center justify-between group"
               >
                 <div className="flex items-center gap-2.5">
-                  <div className="p-2 bg-blue-600 text-white rounded-xl shadow-xs">
+                  <div className="p-2 btn-primary-theme text-white rounded-xl shadow-xs">
                     <Users className="w-4 h-4" />
                   </div>
                   <div>
@@ -1539,7 +1539,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     </span>
                   </div>
                 </div>
-                <ChevronLeft className="w-4 h-4 text-slate-400 group-hover:text-blue-700 transition-colors" />
+                <ChevronLeft className="w-4 h-4 text-slate-400 group-hover:text-[var(--theme-primary,#0891b2)] transition-colors" />
               </button>
 
               {/* 5. INVENTORY */}
@@ -1726,10 +1726,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           )}
 
           {/* EXECUTIVE BI: Server-Calculated Multi-Dimensional Metrics Panel */}
-          <Card variant="default" padding="lg" className="border-indigo-100 bg-gradient-to-br from-white to-indigo-50/20 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-indigo-100/80 pb-3">
+          <Card
+            variant="default"
+            padding="lg"
+            className="border-[color-mix(in_srgb,var(--theme-primary,#0891b2)_20%,transparent)] bg-gradient-to-br from-white to-[color-mix(in_srgb,var(--theme-primary,#0891b2)_4%,white)] space-y-4"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[color-mix(in_srgb,var(--theme-primary,#0891b2)_15%,transparent)] pb-3">
               <div className="flex items-center gap-2.5">
-                <div className="p-2 bg-indigo-600 text-white rounded-xl shadow-xs">
+                <div className="p-2 btn-primary-theme rounded-xl shadow-xs">
                   <TrendingUp className="w-4 h-4" />
                 </div>
                 <div>
@@ -1737,7 +1741,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     <h3 className="font-black text-sm text-slate-900">
                       هوش تجاری مدیران (Executive BI)
                     </h3>
-                    <span className="text-[10px] font-bold bg-indigo-100 text-indigo-800 px-2 py-0.5 rounded-full">
+                    <span className="text-[10px] font-bold badge-primary-theme px-2 py-0.5 rounded-full border">
                       محاسبه برخط سرور
                     </span>
                   </div>
@@ -1763,7 +1767,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             {/* BI Loading State */}
             {biLoading && !executiveBi && (
               <div className="py-6 flex items-center justify-center gap-3 text-slate-500 text-xs">
-                <RefreshCw className="w-4 h-4 text-indigo-600 animate-spin" />
+                <RefreshCw className="w-4 h-4 text-[var(--theme-primary,#0891b2)] animate-spin" />
                 <span>در حال دریافت و تحلیل شاخص‌های کلان هوش تجاری از سرور مرکزی...</span>
               </div>
             )}
@@ -2048,7 +2052,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <Card variant="default" padding="lg" className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
                 <div className="flex items-center gap-2.5">
-                  <div className="p-2 bg-indigo-50 text-indigo-700 rounded-xl">
+                  <div className="p-2 badge-primary-theme rounded-xl border">
                     <Activity className="w-5 h-5" />
                   </div>
                   <div>
@@ -2066,7 +2070,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     variant="outline"
                     size="sm"
                     onClick={handleManualRefresh}
-                    leftIcon={<RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin text-indigo-600' : ''}`} />}
+                    leftIcon={<RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin text-[var(--theme-primary,#0891b2)]' : ''}`} />}
                   >
                     بروزرسانی
                   </Button>
@@ -2083,7 +2087,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     <div
                       key={act.id}
                       onClick={() => onNavigateTab(act.targetTab)}
-                      className="p-3.5 rounded-2xl bg-slate-50 hover:bg-white border border-slate-200/80 hover:border-indigo-300 transition-all cursor-pointer flex items-center justify-between gap-3 group active:scale-[0.99] touch-manipulation"
+                      className="p-3.5 rounded-2xl bg-slate-50 hover:bg-white border border-slate-200/80 hover:border-[var(--theme-primary,#0891b2)] transition-all cursor-pointer flex items-center justify-between gap-3 group active:scale-[0.99] touch-manipulation"
                     >
                       <div className="flex items-center gap-3 min-w-0">
                         <div
@@ -2107,7 +2111,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         </div>
 
                         <div className="min-w-0">
-                          <p className="font-extrabold text-xs text-slate-900 truncate group-hover:text-indigo-900 transition-colors">
+                          <p className="font-extrabold text-xs text-slate-900 truncate group-hover:text-[var(--theme-primary,#0891b2)] transition-colors">
                             {act.titleFa}
                           </p>
                           <p className="text-[11px] text-slate-500 truncate mt-0.5">

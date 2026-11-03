@@ -121,7 +121,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
             dateOrBadge: p.mobile || 'طرف تجاری',
             targetTab: 'PARTIES',
             icon: Users,
-            colorClass: 'bg-blue-100 text-blue-700 border-blue-200',
+            colorClass: 'badge-primary-theme',
           });
         }
       });
@@ -309,7 +309,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
       <div className="relative w-full max-w-2xl bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[85vh] text-right dir-rtl">
         {/* Search Header Input Bar */}
         <div className="p-3 sm:p-4 border-b border-slate-200 flex items-center gap-3 bg-slate-50">
-          <Search className="w-5 h-5 text-blue-600 shrink-0" />
+          <Search className="w-5 h-5 text-[var(--theme-primary,#0891b2)] shrink-0" />
           <input
             ref={inputRef}
             type="text"
@@ -343,7 +343,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
             onClick={() => setSelectedCategory('ALL')}
             className={`px-3 py-1 rounded-xl text-xs font-black transition-all cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${
               selectedCategory === 'ALL'
-                ? 'bg-blue-600 text-white shadow-xs'
+                ? 'btn-primary-theme shadow-xs'
                 : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
             }`}
           >
@@ -359,7 +359,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
               onClick={() => setSelectedCategory('PARTIES')}
               className={`px-3 py-1 rounded-xl text-xs font-black transition-all cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${
                 selectedCategory === 'PARTIES'
-                  ? 'bg-blue-600 text-white shadow-xs'
+                  ? 'btn-primary-theme shadow-xs'
                   : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
               }`}
             >
@@ -376,7 +376,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
               onClick={() => setSelectedCategory('INVOICES')}
               className={`px-3 py-1 rounded-xl text-xs font-black transition-all cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${
                 selectedCategory === 'INVOICES'
-                  ? 'bg-blue-600 text-white shadow-xs'
+                  ? 'btn-primary-theme shadow-xs'
                   : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
               }`}
             >
@@ -393,7 +393,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
               onClick={() => setSelectedCategory('ITEMS')}
               className={`px-3 py-1 rounded-xl text-xs font-black transition-all cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${
                 selectedCategory === 'ITEMS'
-                  ? 'bg-blue-600 text-white shadow-xs'
+                  ? 'btn-primary-theme shadow-xs'
                   : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
               }`}
             >
@@ -410,7 +410,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
               onClick={() => setSelectedCategory('PROJECTS')}
               className={`px-3 py-1 rounded-xl text-xs font-black transition-all cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${
                 selectedCategory === 'PROJECTS'
-                  ? 'bg-blue-600 text-white shadow-xs'
+                  ? 'btn-primary-theme shadow-xs'
                   : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
               }`}
             >
@@ -427,7 +427,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
               onClick={() => setSelectedCategory('ACCOUNTING')}
               className={`px-3 py-1 rounded-xl text-xs font-black transition-all cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${
                 selectedCategory === 'ACCOUNTING'
-                  ? 'bg-blue-600 text-white shadow-xs'
+                  ? 'btn-primary-theme shadow-xs'
                   : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
               }`}
             >
@@ -469,7 +469,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
                     onClose();
                     onNavigate(item.targetTab, item.entityId);
                   }}
-                  className="w-full p-3 rounded-2xl bg-white hover:bg-slate-50 border border-slate-200/90 hover:border-blue-300 transition-all text-right flex items-center justify-between group cursor-pointer shadow-2xs"
+                  className="w-full p-3 rounded-2xl bg-white hover:bg-slate-50 border border-slate-200/90 hover:border-[var(--theme-primary,#0891b2)] transition-all text-right flex items-center justify-between group cursor-pointer shadow-2xs"
                 >
                   <div className="flex items-center gap-3 min-w-0">
                     <div className={`p-2.5 rounded-xl border shrink-0 ${item.colorClass}`}>
@@ -496,7 +496,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
                         {item.dateOrBadge}
                       </span>
                     )}
-                    <ChevronLeft className="w-4 h-4 text-slate-300 group-hover:text-blue-600 transition-colors" />
+                    <ChevronLeft className="w-4 h-4 text-slate-300 group-hover:text-[var(--theme-primary,#0891b2)] transition-colors" />
                   </div>
                 </button>
               );

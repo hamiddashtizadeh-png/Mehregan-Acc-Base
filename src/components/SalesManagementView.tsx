@@ -58,6 +58,17 @@ import {
 
 import { useColumnResizable } from '../hooks/useColumnResizable';
 import { ResizableTh } from './ui/ResizableTh';
+import {
+  Button,
+  Card,
+  Badge,
+  StatCard,
+  QuantityStepper,
+  Modal,
+} from './ui';
+import { CustomerSelector } from './sales/CustomerSelector';
+import { InvoiceItemCard } from './sales/InvoiceItemCard';
+import { InvoiceSummaryPanel } from './sales/InvoiceSummaryPanel';
 
 interface SalesManagementViewProps {
   foundationData: FoundationDataResponse;
@@ -85,6 +96,7 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
 }) => {
   const [activeSubTab, setActiveSubTab] = useState<SalesSubTab>('QUICK_POS');
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+  const [isMobileSummaryOpen, setIsMobileSummaryOpen] = useState(false);
 
   // Resizable Columns Hooks
   const { columnWidths: invColWidths, startResizing: startInvResize } = useColumnResizable({
@@ -749,91 +761,98 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
   return (
     <div className="space-y-6 dir-rtl">
       {/* Top Banner & Title */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 bg-white p-5 rounded-xl border border-slate-200 shadow-xs">
+      <Card variant="default" padding="md" className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-slate-200/90 dark:border-slate-800 shadow-2xs">
         <div>
-          <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2.5">
-            <ShoppingCart className="w-6 h-6 text-blue-600" />
-            {uiLabels.salesTabTitleFa} - {uiLabels.quickSalesSubmenuTitleFa}
-          </h1>
-          <p className="text-xs text-slate-500 mt-1">
-            {uiLabels.salesTabDescFa}
-          </p>
+          <div className="flex items-center gap-2.5">
+            <div
+              className="w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 shadow-xs ring-1 ring-black/5 dark:ring-white/10"
+              style={{
+                background: 'color-mix(in srgb, var(--theme-primary) 12%, transparent)',
+                color: 'var(--theme-primary)',
+              }}
+            >
+              <ShoppingCart className="w-5 h-5" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <h1 className="text-lg sm:text-xl font-black text-slate-900 dark:text-slate-100 tracking-tight">
+                  {uiLabels.salesTabTitleFa}
+                </h1>
+                <Badge variant="primary" size="sm">
+                  {uiLabels.quickSalesSubmenuTitleFa || 'صندوق و POS'}
+                </Badge>
+              </div>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                {uiLabels.salesTabDescFa || 'صدور فاکتور فروش رسمی، ثبت تسویه صندوق، پیش‌فاکتورها و مرجوعی کالا'}
+              </p>
+            </div>
+          </div>
         </div>
 
         {/* SubTab Switches */}
-        <div className="flex items-center gap-1.5 bg-slate-100 p-1 rounded-lg border border-slate-200 text-xs font-semibold">
-          <button
+        <div className="flex items-center gap-1.5 bg-slate-100/90 dark:bg-slate-800/90 p-1.5 rounded-2xl border border-slate-200/80 dark:border-slate-700/80 text-xs font-bold overflow-x-auto scrollbar-none shadow-2xs">
+          <Button
             type="button"
+            variant={activeSubTab === 'QUICK_POS' ? 'primary' : 'ghost'}
+            size="sm"
             onClick={() => setActiveSubTab('QUICK_POS')}
-            className={`px-3.5 py-1.5 rounded-md transition-all flex items-center gap-1.5 ${
-              activeSubTab === 'QUICK_POS'
-                ? 'bg-blue-600 text-white shadow-xs font-bold'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
-            }`}
+            leftIcon={<Zap className="w-3.5 h-3.5" />}
+            className="text-xs h-8.5 px-3.5 rounded-xl font-black transition-all"
           >
-            <Zap className="w-3.5 h-3.5" />
             فروش سریع صندوق
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
+            variant={activeSubTab === 'INVOICES' ? 'primary' : 'ghost'}
+            size="sm"
             onClick={() => setActiveSubTab('INVOICES')}
-            className={`px-3.5 py-1.5 rounded-md transition-all flex items-center gap-1.5 ${
-              activeSubTab === 'INVOICES'
-                ? 'bg-blue-600 text-white shadow-xs font-bold'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
-            }`}
+            leftIcon={<FileText className="w-3.5 h-3.5" />}
+            className="text-xs h-8.5 px-3.5 rounded-xl font-black transition-all"
           >
-            <FileText className="w-3.5 h-3.5" />
-            فاکتورهای فروش
-          </button>
-          <button
+            فاکتورهای رسمی ({salesInvoices.length.toLocaleString('fa-IR')})
+          </Button>
+          <Button
             type="button"
+            variant={activeSubTab === 'PROFORMAS' ? 'primary' : 'ghost'}
+            size="sm"
             onClick={() => setActiveSubTab('PROFORMAS')}
-            className={`px-3.5 py-1.5 rounded-md transition-all flex items-center gap-1.5 ${
-              activeSubTab === 'PROFORMAS'
-                ? 'bg-blue-600 text-white shadow-xs font-bold'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
-            }`}
+            leftIcon={<FileCheck className="w-3.5 h-3.5" />}
+            className="text-xs h-8.5 px-3.5 rounded-xl font-black transition-all"
           >
-            <FileCheck className="w-3.5 h-3.5" />
-            پیش‌فاکتورها
-          </button>
-          <button
+            پیش‌فاکتورها ({salesProformas.length.toLocaleString('fa-IR')})
+          </Button>
+          <Button
             type="button"
+            variant={activeSubTab === 'RETURNS' ? 'primary' : 'ghost'}
+            size="sm"
             onClick={() => setActiveSubTab('RETURNS')}
-            className={`px-3.5 py-1.5 rounded-md transition-all flex items-center gap-1.5 ${
-              activeSubTab === 'RETURNS'
-                ? 'bg-blue-600 text-white shadow-xs font-bold'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
-            }`}
+            leftIcon={<RotateCcw className="w-3.5 h-3.5" />}
+            className="text-xs h-8.5 px-3.5 rounded-xl font-black transition-all"
           >
-            <RotateCcw className="w-3.5 h-3.5" />
-            مرجوعی فروش
-          </button>
+            مرجوعی فروش ({salesReturns.length.toLocaleString('fa-IR')})
+          </Button>
           {profileCode === 'GOLD_JEWELRY' && (
-            <button
+            <Button
               type="button"
+              variant={activeSubTab === 'GOLD_COLLEAGUE' ? 'warning' : 'outline'}
+              size="sm"
               onClick={() => setActiveSubTab('GOLD_COLLEAGUE')}
-              className={`px-3.5 py-1.5 rounded-md transition-all flex items-center gap-1.5 cursor-pointer ${
-                activeSubTab === 'GOLD_COLLEAGUE'
-                  ? 'bg-amber-600 text-white shadow-xs font-bold'
-                  : 'text-amber-900 bg-amber-50 hover:bg-amber-100 font-bold border border-amber-300'
-              }`}
+              leftIcon={<Scale className="w-3.5 h-3.5" />}
+              className="text-xs h-8.5 px-3.5 rounded-xl font-black transition-all"
             >
-              <Scale className="w-3.5 h-3.5" />
-              <span>فروش همکار و کاردکس طلا</span>
-            </button>
+              فروش همکار طلا
+            </Button>
           )}
         </div>
-      </div>
+      </Card>
 
       {/* Global Feedback Alert */}
       {feedback && (
         <div
-          className={`p-4 rounded-xl border text-xs font-medium flex items-center justify-between ${
+          className={`p-4 rounded-2xl border text-xs font-bold flex items-center justify-between shadow-2xs ${
             feedback.type === 'success'
-              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-              : 'bg-rose-50 border-rose-200 text-rose-800'
+              ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200'
+              : 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800 text-rose-900 dark:text-rose-200'
           }`}
         >
           <div className="flex items-center gap-2">
@@ -847,62 +866,50 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
           <button
             type="button"
             onClick={() => setFeedback(null)}
-            className="text-slate-400 hover:text-slate-600"
+            className="text-slate-400 hover:text-slate-600 p-1"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
       )}
 
-      {/* KPI Cards (Visible across tabs) */}
+      {/* KPI Cards (Visible across tabs) using StatCard */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs flex items-center gap-3">
-          <div className="p-2.5 bg-blue-50 text-blue-600 rounded-lg">
-            <DollarSign className="w-5 h-5" />
-          </div>
-          <div>
-            <p className="text-xs text-slate-500 font-medium">مجموع فروش قطعی</p>
-            <p className="text-base font-bold text-slate-900 mt-0.5">
-              {(kpiTotalSales / 10).toLocaleString()} <span className="text-xs font-normal text-slate-500">تومان</span>
-            </p>
-          </div>
-        </div>
+        <StatCard
+          title="مجموع فروش دوره"
+          value={(kpiTotalSales / 10).toLocaleString('fa-IR')}
+          unit="تومان"
+          icon={<DollarSign className="w-5 h-5" />}
+          color="blue"
+          subtitle={`${salesInvoices.filter((i) => i.status !== 'CANCELLED').length.toLocaleString('fa-IR')} فاکتور رسمی ثبت‌شده`}
+        />
 
-        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs flex items-center gap-3">
-          <div className="p-2.5 bg-amber-50 text-amber-600 rounded-lg">
-            <Package className="w-5 h-5" />
-          </div>
-          <div>
-            <p className="text-xs text-slate-500 font-medium">بهای تمام‌شده COGS</p>
-            <p className="text-base font-bold text-slate-900 mt-0.5">
-              {(kpiTotalCogs / 10).toLocaleString()} <span className="text-xs font-normal text-slate-500">تومان</span>
-            </p>
-          </div>
-        </div>
+        <StatCard
+          title="بهای تمام‌شده (COGS)"
+          value={(kpiTotalCogs / 10).toLocaleString('fa-IR')}
+          unit="تومان"
+          icon={<Package className="w-5 h-5" />}
+          color="amber"
+          subtitle="بهای تاریخی خروج انبار"
+        />
 
-        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs flex items-center gap-3">
-          <div className="p-2.5 bg-emerald-50 text-emerald-600 rounded-lg">
-            <TrendingUp className="w-5 h-5" />
-          </div>
-          <div>
-            <p className="text-xs text-slate-500 font-medium">سود ناخالص فروش</p>
-            <p className="text-base font-bold text-emerald-700 mt-0.5">
-              {(kpiGrossProfit / 10).toLocaleString()} <span className="text-xs font-normal text-slate-500">تومان</span>
-            </p>
-          </div>
-        </div>
+        <StatCard
+          title="سود ناخالص فروش"
+          value={(kpiGrossProfit / 10).toLocaleString('fa-IR')}
+          unit="تومان"
+          icon={<TrendingUp className="w-5 h-5" />}
+          color="emerald"
+          subtitle={`حاشیه سود ناخالص: ${kpiTotalSales > 0 ? Math.round((kpiGrossProfit / kpiTotalSales) * 100) : 0}٪`}
+        />
 
-        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs flex items-center gap-3">
-          <div className="p-2.5 bg-rose-50 text-rose-600 rounded-lg">
-            <Receipt className="w-5 h-5" />
-          </div>
-          <div>
-            <p className="text-xs text-slate-500 font-medium">مانده طلب از مشتریان</p>
-            <p className="text-base font-bold text-rose-600 mt-0.5">
-              {(kpiRemainingDebt / 10).toLocaleString()} <span className="text-xs font-normal text-slate-500">تومان</span>
-            </p>
-          </div>
-        </div>
+        <StatCard
+          title="مانده طلب از خریداران"
+          value={(kpiRemainingDebt / 10).toLocaleString('fa-IR')}
+          unit="تومان"
+          icon={<Receipt className="w-5 h-5" />}
+          color="rose"
+          subtitle="اسناد نسیه و تسویه‌نشده"
+        />
       </div>
 
       {/* SUBTAB GOLD: GOLD COLLEAGUE DUAL LEDGER & WEIGHT BARTER */}
@@ -919,16 +926,16 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
           {/* Left Column: Item Search & Cart Items (7 cols) */}
           <div className="lg:col-span-7 space-y-4">
             {/* Search Bar */}
-            <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs space-y-3">
-              <label className="block text-xs font-bold text-slate-700 flex items-center justify-between">
+            <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-2xs space-y-3">
+              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center justify-between">
                 <span className="flex items-center gap-1.5">
-                  <Barcode className="w-4 h-4 text-blue-600" />
+                  <Barcode className="w-4 h-4" style={{ color: 'var(--theme-primary)' }} />
                   {profileCode === 'SUPERMARKET_GROCERY'
                     ? 'اسکن بارکد کالا / کد کالا / نام محصول'
                     : 'جستجوی سریع کالا / اسکن بارکد / کد کالا / مدل / نام'}
                 </span>
-                <span className="flex items-center gap-2 text-slate-500 font-normal text-[11px]">
-                  <kbd className="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-300 text-slate-700 font-mono text-[10px] shadow-2xs">F2</kbd>
+                <span className="flex items-center gap-2 text-slate-500 dark:text-slate-400 font-normal text-[11px]">
+                  <kbd className="px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 font-mono text-[10px] shadow-2xs">F2</kbd>
                   <span>فوکوس سریع بارکدخوان</span>
                 </span>
               </label>
@@ -1003,7 +1010,7 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                     }
                   }}
                   placeholder="بارکد یا نام کالا را تایپ کنید (با دکمه‌های ↑ و ↓ انتخاب و با Enter ثبت کنید)..."
-                  className="w-full pr-10 pl-9 py-2.5 bg-slate-50 border border-slate-300 rounded-lg text-xs font-medium focus:bg-white focus:border-blue-600 focus:outline-hidden"
+                  className="w-full pr-10 pl-9 py-2.5 bg-slate-50 dark:bg-slate-800/70 border border-slate-300 dark:border-slate-700 rounded-xl text-xs font-medium text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:bg-white dark:focus:bg-slate-800 focus:border-[var(--theme-primary)] focus-ring outline-hidden transition-colors"
                   autoFocus
                 />
                 {itemSearchQuery && (
@@ -1014,7 +1021,7 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                       setSelectedSearchIndex(0);
                       if (barcodeInputRef.current) barcodeInputRef.current.focus();
                     }}
-                    className="absolute left-3 top-2.5 p-0.5 text-slate-400 hover:text-slate-600 rounded-full hover:bg-slate-200 cursor-pointer"
+                    className="absolute left-3 top-2.5 p-0.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-full hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer"
                     title="پاک کردن کادر جستجو"
                   >
                     <X className="w-4 h-4" />
@@ -1024,10 +1031,10 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
 
               {/* Search Suggestions Dropdown with Keyboard Navigation */}
               {filteredSearchItems.length > 0 && (
-                <div className="border border-slate-200 rounded-lg divide-y divide-slate-100 bg-white shadow-lg overflow-hidden max-h-72 overflow-y-auto">
-                  <div className="px-3 py-1.5 bg-slate-50 border-b border-slate-100 flex items-center justify-between text-[10px] text-slate-500 font-bold">
+                <div className="border border-slate-200 dark:border-slate-700 rounded-xl divide-y divide-slate-100 dark:divide-slate-800 bg-white dark:bg-slate-900 shadow-xl overflow-hidden max-h-72 overflow-y-auto">
+                  <div className="px-3 py-1.5 bg-slate-50 dark:bg-slate-800/80 border-b border-slate-100 dark:border-slate-700/80 flex items-center justify-between text-[10px] text-slate-500 dark:text-slate-400 font-bold">
                     <span>نتایج جستجو ({filteredSearchItems.length} کالا)</span>
-                    <span className="text-blue-600 font-mono">کلیدهای ↑ و ↓ برای پیمایش · کلید Enter جهت افزودن سریع</span>
+                    <span className="font-mono font-bold" style={{ color: 'var(--theme-primary)' }}>کلیدهای ↑ و ↓ برای پیمایش · کلید Enter جهت افزودن سریع</span>
                   </div>
                   {filteredSearchItems.map((item, idx) => {
                     const isSelected = selectedSearchIndex === idx;
@@ -1042,29 +1049,37 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                         onMouseEnter={() => setSelectedSearchIndex(idx)}
                         className={`w-full text-right px-4 py-2.5 transition-all flex items-center justify-between cursor-pointer ${
                           isSelected
-                            ? 'bg-blue-50/90 border-r-4 border-blue-600'
-                            : 'hover:bg-slate-50'
+                            ? 'border-r-4'
+                            : 'hover:bg-slate-50 dark:hover:bg-slate-800/50'
                         }`}
+                        style={
+                          isSelected
+                            ? {
+                                borderColor: 'var(--theme-primary)',
+                                backgroundColor: 'color-mix(in srgb, var(--theme-primary) 10%, transparent)',
+                              }
+                            : undefined
+                        }
                       >
                         <div>
-                          <p className={`text-xs font-bold ${isSelected ? 'text-blue-900 font-black' : 'text-slate-800'}`}>
+                          <p className={`text-xs font-bold ${isSelected ? 'font-black' : 'text-slate-800 dark:text-slate-200'}`} style={isSelected ? { color: 'var(--theme-primary)' } : undefined}>
                             {item.titleFa}
                           </p>
-                          <p className="text-[10px] text-slate-500 mt-0.5">
+                          <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
                             کد: <span className="font-mono">{item.itemCode}</span> {item.model ? `| مدل: ${item.model}` : ''}{' '}
                             {item.barcode ? `| بارکد: ${item.barcode}` : ''}
                           </p>
                         </div>
                         <div className="text-left shrink-0 flex items-center gap-2.5">
-                          <p className="text-xs font-black text-blue-700 font-mono">
+                          <p className="text-xs font-black font-mono" style={{ color: 'var(--theme-primary)' }}>
                             {((item.salePriceIrr || 0) / 10).toLocaleString()} تومان
                           </p>
                           {isSelected ? (
-                            <span className="inline-flex items-center gap-1 text-[10px] bg-blue-600 text-white font-extrabold px-2 py-0.5 rounded shadow-xs">
+                            <span className="inline-flex items-center gap-1 text-[10px] btn-primary-theme font-extrabold px-2.5 py-0.5 rounded-lg shadow-xs">
                               ثبت [Enter ↵]
                             </span>
                           ) : (
-                            <span className="inline-block text-[10px] bg-slate-100 text-slate-600 font-semibold px-2 py-0.5 rounded-xs">
+                            <span className="inline-block text-[10px] bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-semibold px-2 py-0.5 rounded-md">
                               + افزودن
                             </span>
                           )}
@@ -1076,14 +1091,14 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
               )}
 
               {/* Quick Item Shortcuts & Touch Catalog (Phase 4: General Retail) */}
-              <div className="pt-2 border-t border-slate-100 space-y-2.5">
+              <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <button
                     type="button"
                     onClick={() => setShowCatalogShortcuts(!showCatalogShortcuts)}
-                    className="text-xs font-bold text-slate-700 hover:text-blue-600 flex items-center gap-1.5 cursor-pointer"
+                    className="text-xs font-bold text-slate-700 dark:text-slate-300 hover:text-[var(--theme-primary)] flex items-center gap-1.5 cursor-pointer"
                   >
-                    <LayoutGrid className="w-4 h-4 text-blue-600" />
+                    <LayoutGrid className="w-4 h-4" style={{ color: 'var(--theme-primary)' }} />
                     <span>ویترین لمسی و میانبرهای کالاهای پرفروش</span>
                     <span className="text-[10px] text-slate-400 font-normal">
                       ({showCatalogShortcuts ? 'بستن' : 'نمایش ویترین کالاها'})
@@ -1095,10 +1110,10 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                       <button
                         type="button"
                         onClick={() => setCatalogCategoryFilter('ALL')}
-                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 transition-colors cursor-pointer ${
+                        className={`px-2.5 py-1 rounded-xl text-[10px] font-bold shrink-0 transition-colors cursor-pointer ${
                           catalogCategoryFilter === 'ALL'
-                            ? 'bg-blue-600 text-white'
-                            : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                            ? 'btn-primary-theme shadow-xs'
+                            : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
                         }`}
                       >
                         همه دسته‌ها
@@ -1108,10 +1123,10 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                           key={cat.id}
                           type="button"
                           onClick={() => setCatalogCategoryFilter(cat.id)}
-                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 transition-colors cursor-pointer ${
+                          className={`px-2.5 py-1 rounded-xl text-[10px] font-bold shrink-0 transition-colors cursor-pointer ${
                             catalogCategoryFilter === cat.id
-                              ? 'bg-blue-600 text-white'
-                              : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                              ? 'btn-primary-theme shadow-xs'
+                              : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
                           }`}
                         >
                           {cat.titleFa}
@@ -1157,99 +1172,134 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
               </div>
             </div>
 
-            {/* Cart Items Table */}
-            <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
-              <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
-                <h3 className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-                  <ShoppingCart className="w-4 h-4 text-blue-600" />
-                  اقلام انتخابی سبد فروش سریع ({cartLines.length} کالا)
+            {/* Mobile Customer Selector (< lg) */}
+            <div className="block lg:hidden">
+              <CustomerSelector
+                customers={customers}
+                selectedCustomerId={posCustomerId}
+                onSelectCustomer={(id) => setPosCustomerId(id)}
+                walkInCustomer={walkInCustomer}
+                onQuickAddCustomer={() => {
+                  setQuickMasterDefaultRole('CUSTOMER');
+                  setQuickMasterType('PARTY');
+                }}
+              />
+            </div>
+
+            {/* Cart Items Container (Responsive: Mobile Cards + Desktop Table) */}
+            <Card variant="default" padding="none" className="border-slate-200/90 dark:border-slate-800 shadow-2xs overflow-hidden">
+              <div className="px-4 py-3 bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200/80 dark:border-slate-800 flex items-center justify-between">
+                <h3 className="text-xs font-black text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
+                  <ShoppingCart className="w-4 h-4" style={{ color: 'var(--theme-primary)' }} />
+                  <span>اقلام فاکتور فروش ({cartLines.length.toLocaleString('fa-IR')} ردیف کالا)</span>
                 </h3>
                 {cartLines.length > 0 && (
-                  <button
+                  <Button
                     type="button"
+                    variant="ghost"
+                    size="sm"
                     onClick={() => setCartLines([])}
-                    className="text-[11px] text-rose-600 hover:text-rose-700 font-semibold flex items-center gap-1"
+                    leftIcon={<Trash2 className="w-3.5 h-3.5 text-rose-600" />}
+                    className="text-[11px] text-rose-600 hover:text-rose-700 hover:bg-rose-50 dark:hover:bg-rose-950/40 font-bold h-7 px-2.5"
                   >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    پاک کردن سبد
-                  </button>
+                    پاک کردن همه
+                  </Button>
                 )}
               </div>
 
               {cartLines.length === 0 ? (
-                <div className="p-8 text-center text-slate-400">
-                  <ShoppingCart className="w-10 h-10 mx-auto mb-2 opacity-30 text-slate-500" />
-                  <p className="text-xs font-medium">سبد فروش خالی است.</p>
-                  <p className="text-[11px] text-slate-400 mt-1">
-                    بارکد کالا را اسکن کنید یا از کادر جستجو کالا را انتخاب نمایید.
+                <div className="p-10 text-center text-slate-400 space-y-2">
+                  <ShoppingCart className="w-12 h-12 mx-auto opacity-20 text-slate-500" />
+                  <p className="text-xs font-bold text-slate-600 dark:text-slate-300">سبد فروش خالی است</p>
+                  <p className="text-[11px] text-slate-400">
+                    بارکد کالا را با بارکدخوان اسکن کنید یا نام/کد کالا را از کادر بالا جستجو نمایید.
                   </p>
                 </div>
               ) : (
                 <>
-                  <div className="overflow-x-auto">
+                  {/* MOBILE VIEW (< lg): Touch-Ergonomic InvoiceItemCards */}
+                  <div className="block lg:hidden p-3 space-y-3 bg-slate-50/50 dark:bg-slate-950/20 pb-28 sm:pb-32">
+                    {cartLines.map((line, idx) => (
+                      <InvoiceItemCard
+                        key={idx}
+                        line={line}
+                        index={idx}
+                        onUpdateQuantity={(i, qty) => handleUpdateCartLine(i, 'quantity', qty)}
+                        onUpdatePrice={(i, prcToman) => handleUpdateCartLine(i, 'unitPriceIrr', prcToman * 10)}
+                        onUpdateDiscount={(i, dscToman) => handleUpdateCartLine(i, 'discountIrr', dscToman * 10)}
+                        onRemove={handleRemoveFromCart}
+                        onOpenSerialPicker={(i) => setSerialPickerLineIndex(i)}
+                      />
+                    ))}
+                  </div>
+
+                  {/* DESKTOP VIEW (>= lg): Data Table with QuantityStepper */}
+                  <div className="hidden lg:block overflow-x-auto">
                     <table className="w-full text-right text-xs">
-                      <thead className="bg-slate-100 text-slate-600 font-semibold border-b border-slate-200">
+                      <thead className="bg-slate-100/90 dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 font-extrabold border-b border-slate-200 dark:border-slate-800">
                         <tr>
-                          <th className="px-3 py-2.5">شرح کالا</th>
-                          <th className="px-3 py-2.5 text-center">تعداد</th>
-                          <th className="px-3 py-2.5">قیمت واحد (تومان)</th>
-                          <th className="px-3 py-2.5">تخفیف (تومان)</th>
-                          <th className="px-3 py-2.5">جمع کل (تومان)</th>
-                          <th className="px-3 py-2.5 text-center">عملیات</th>
+                          <th className="px-3 py-3 text-center w-12">#</th>
+                          <th className="px-4 py-3">شرح و کد کالا</th>
+                          <th className="px-3 py-3 text-center">تعداد (تیراژ)</th>
+                          <th className="px-3 py-3">قیمت واحد (تومان)</th>
+                          <th className="px-3 py-3">تخفیف واحد (تومان)</th>
+                          <th className="px-4 py-3">جمع ردیف (تومان)</th>
+                          <th className="px-3 py-3 text-center">عملیات</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-slate-100">
+                      <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                         {cartLines.map((line, idx) => {
                           const lineNet =
                             (line.unitPriceIrr - line.discountIrr) * line.quantity + line.vatAmountIrr;
 
                           return (
-                            <tr key={idx} className="hover:bg-slate-50">
-                              <td className="px-3 py-3">
-                                <p className="font-bold text-slate-900">{line.itemTitleFa}</p>
-                                <p className="text-[10px] text-slate-500 mt-0.5">کد: {line.itemCode}</p>
+                            <tr key={idx} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors">
+                              <td className="px-3 py-3.5 text-center font-mono font-bold text-slate-400 dark:text-slate-500">
+                                {(idx + 1).toLocaleString('fa-IR')}
+                              </td>
+                              <td className="px-4 py-3.5">
+                                <p className="font-extrabold text-slate-900 dark:text-slate-100 text-xs">{line.itemTitleFa}</p>
+                                <div className="flex items-center gap-2 text-[10px] text-slate-400 font-mono mt-0.5">
+                                  <span>کد: {line.itemCode}</span>
+                                  {line.isSerialized && (
+                                    <Badge variant="purple" size="sm" className="font-sans">
+                                      سریال‌دار
+                                    </Badge>
+                                  )}
+                                </div>
 
                                 {line.isSerialized && (
                                   <div className="mt-1.5">
-                                    <button
+                                    <Button
                                       type="button"
+                                      variant="outline"
+                                      size="sm"
                                       onClick={() => setSerialPickerLineIndex(idx)}
-                                      className="text-[10px] bg-blue-50 text-blue-700 border border-blue-200 px-2 py-0.5 rounded-md hover:bg-blue-100 font-semibold flex items-center gap-1"
+                                      leftIcon={<Barcode className="w-3 h-3" style={{ color: 'var(--theme-primary)' }} />}
+                                      className="text-[10px] h-6 px-2 font-semibold hover:bg-slate-100 dark:hover:bg-slate-800"
+                                      style={{
+                                        color: 'var(--theme-primary)',
+                                        borderColor: 'color-mix(in srgb, var(--theme-primary) 30%, transparent)',
+                                      }}
                                     >
-                                      <Barcode className="w-3 h-3" />
                                       {line.selectedSerials.length > 0
-                                        ? `سریال‌ها (${line.selectedSerials.length}): ${line.selectedSerials.join(', ')}`
+                                        ? `سریال‌ها (${line.selectedSerials.length.toLocaleString('fa-IR')}): ${line.selectedSerials.join(', ')}`
                                         : 'انتخاب شماره سریال‌ها...'}
-                                    </button>
+                                    </Button>
                                   </div>
                                 )}
                               </td>
 
-                              <td className="px-3 py-3 text-center">
-                                <div className="inline-flex items-center border border-slate-300 rounded-md bg-white">
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      handleUpdateCartLine(idx, 'quantity', Math.max(1, line.quantity - 1))
-                                    }
-                                    className="px-2 py-0.5 text-slate-600 hover:bg-slate-100 rounded-r-md font-bold"
-                                  >
-                                    -
-                                  </button>
-                                  <span className="px-2.5 font-bold text-slate-900">{line.quantity}</span>
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      handleUpdateCartLine(idx, 'quantity', line.quantity + 1)
-                                    }
-                                    className="px-2 py-0.5 text-slate-600 hover:bg-slate-100 rounded-l-md font-bold"
-                                  >
-                                    +
-                                  </button>
-                                </div>
+                              <td className="px-3 py-3.5 text-center">
+                                <QuantityStepper
+                                  value={line.quantity}
+                                  onChange={(val) => handleUpdateCartLine(idx, 'quantity', val)}
+                                  unit={line.unitNameFa}
+                                  size="sm"
+                                />
                               </td>
 
-                              <td className="px-3 py-3">
+                              <td className="px-3 py-3.5">
                                 <PriceInput
                                   value={line.unitPriceIrr / 10}
                                   onChange={(val) =>
@@ -1260,29 +1310,34 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                                 />
                               </td>
 
-                              <td className="px-3 py-3">
+                              <td className="px-3 py-3.5">
                                 <PriceInput
                                   value={line.discountIrr / 10}
                                   onChange={(val) =>
                                     handleUpdateCartLine(idx, 'discountIrr', val * 10)
                                   }
                                   className="w-24 px-2 py-1 text-xs"
+                                  placeholder="۰"
                                   unit="تومان"
                                 />
                               </td>
 
-                              <td className="px-3 py-3 font-extrabold text-slate-900">
-                                {(lineNet / 10).toLocaleString()}
+                              <td className="px-4 py-3.5 font-black font-mono text-emerald-700 dark:text-emerald-400 text-sm tabular-nums">
+                                {(lineNet / 10).toLocaleString('fa-IR')}
                               </td>
 
-                              <td className="px-3 py-3 text-center">
-                                <button
+                              <td className="px-3 py-3.5 text-center">
+                                <Button
                                   type="button"
+                                  variant="ghost"
+                                  size="sm"
                                   onClick={() => handleRemoveFromCart(idx)}
-                                  className="text-slate-400 hover:text-rose-600"
+                                  className="h-8 w-8 min-h-0 p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
+                                  title="حذف کالا"
+                                  aria-label="حذف کالا"
                                 >
                                   <Trash2 className="w-4 h-4" />
-                                </button>
+                                </Button>
                               </td>
                             </tr>
                           );
@@ -1290,422 +1345,157 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                       </tbody>
                     </table>
                   </div>
-
-                  {/* Fast Global Discounts & Cart Actions Bar (Phase 4: General Retail) */}
-                  <div className="p-3 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2.5">
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <span className="text-[11px] font-bold text-slate-600 flex items-center gap-1">
-                        <Percent className="w-3.5 h-3.5 text-blue-600" />
-                        <span>تخفیف سریع فاکتور:</span>
-                      </span>
-                      {[5, 10, 15, 20].map((pct) => (
-                        <button
-                          key={pct}
-                          type="button"
-                          onClick={() => handleApplyGlobalDiscountPercent(pct)}
-                          className="px-2 py-0.5 rounded-md bg-white border border-slate-300 hover:border-blue-500 hover:bg-blue-50 text-[10px] font-extrabold text-slate-700 transition-colors cursor-pointer"
-                        >
-                          %{pct}
-                        </button>
-                      ))}
-                      {cartTotalDiscount > 0 && (
-                        <button
-                          type="button"
-                          onClick={handleClearAllDiscounts}
-                          className="px-2 py-0.5 rounded-md bg-rose-50 border border-rose-200 text-rose-700 hover:bg-rose-100 text-[10px] font-bold cursor-pointer transition-colors"
-                        >
-                          حذف تخفیفات
-                        </button>
-                      )}
-                    </div>
-
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-[10px] text-slate-500 font-medium">مبلغی:</span>
-                      <PriceInput
-                        placeholder="تومان..."
-                        value={posDiscountInputToman || 0}
-                        onChange={(val) => setPosDiscountInputToman(val)}
-                        className="w-28 px-2 py-0.5 text-xs"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => handleApplyGlobalDiscountAmount(posDiscountInputToman)}
-                        disabled={!posDiscountInputToman || posDiscountInputToman <= 0}
-                        className="px-2 py-0.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-40 text-white rounded-md text-[10px] font-bold cursor-pointer"
-                      >
-                        اعمال
-                      </button>
-                    </div>
-                  </div>
                 </>
               )}
-            </div>
+            </Card>
           </div>
 
-          {/* Right Column: Checkout, Customer & Payment Details (5 cols) */}
-          <div className="lg:col-span-5 space-y-4 min-w-0 max-w-full overflow-hidden">
-            <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-xs space-y-4 min-w-0 max-w-full">
-              <h3 className="text-xs font-bold text-slate-800 border-b border-slate-100 pb-2.5 flex items-center gap-1.5">
-                <CreditCard className="w-4 h-4 text-blue-600" />
-                تنظیمات فروش و تسویه سریع صندوق
-              </h3>
+          {/* Right Column: Customer Selection & Checkout Summary Panel (5 cols) */}
+          <div className="hidden lg:block lg:col-span-5 space-y-4 min-w-0 max-w-full sticky top-24 max-h-[calc(100vh-7rem)] overflow-y-auto pr-1">
+            {/* Customer Selector Card */}
+            <CustomerSelector
+              customers={customers}
+              selectedCustomerId={posCustomerId}
+              onSelectCustomer={(id) => setPosCustomerId(id)}
+              walkInCustomer={walkInCustomer}
+              onQuickAddCustomer={() => {
+                setQuickMasterDefaultRole('CUSTOMER');
+                setQuickMasterType('PARTY');
+              }}
+            />
 
-              {/* Warehouse Selection */}
-              <div className="min-w-0 space-y-1.5">
-                <label className="block text-[11px] font-bold text-slate-700 flex items-center justify-between gap-1 flex-wrap">
-                  <span>انبار خروج کالا:</span>
-                  <button
-                    type="button"
-                    onClick={() => setQuickMasterType('WAREHOUSE')}
-                    className="text-[10px] text-blue-600 hover:text-blue-800 font-bold flex items-center gap-0.5 cursor-pointer shrink-0"
-                    title="افزودن سریع انبار جدید"
-                  >
-                    <Plus className="w-3 h-3" />
-                    <span>انبار جدید</span>
-                  </button>
-                </label>
-                <div className="flex items-center gap-1.5 min-w-0 w-full max-w-full">
-                  <select
-                    value={posWarehouseId}
-                    onChange={(e) => setPosWarehouseId(Number(e.target.value))}
-                    className="w-full min-w-0 flex-1 truncate px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-xs font-medium focus:bg-white focus:outline-hidden"
-                  >
-                    {warehouses.map((w) => (
-                      <option key={w.id} value={w.id}>
-                        {w.titleFa} ({w.warehouseCode})
-                      </option>
-                    ))}
-                  </select>
-                  <div className="shrink-0">
-                    <QuickAddButton
-                      onClick={() => setQuickMasterType('WAREHOUSE')}
-                      title="افزودن سریع انبار جدید"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {/* Customer Selection */}
-              <div className="min-w-0 space-y-1.5">
-                <label className="block text-[11px] font-bold text-slate-700">
-                  <div className="flex items-center justify-between gap-1 flex-wrap">
-                    <div className="flex items-center gap-1.5">
-                      <span>مشتری / خریدار:</span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setQuickMasterDefaultRole('CUSTOMER');
-                          setQuickMasterType('PARTY');
-                        }}
-                        className="text-[10px] text-emerald-700 hover:text-emerald-900 font-bold flex items-center gap-0.5 cursor-pointer shrink-0"
-                        title="افزودن سریع شخص / خریدار جدید"
-                      >
-                        <Plus className="w-3 h-3" />
-                        <span>شخص جدید</span>
-                      </button>
-                    </div>
-                    {walkInCustomer && (
-                      <button
-                        type="button"
-                        onClick={() => setPosCustomerId(walkInCustomer.id)}
-                        className="text-[10px] text-blue-700 hover:underline font-bold shrink-0"
-                      >
-                        خریدار عمومی حضوری
-                      </button>
-                    )}
-                  </div>
-                </label>
-                <div className="flex items-center gap-1.5 min-w-0 w-full max-w-full">
-                  <select
-                    value={posCustomerId}
-                    onChange={(e) => setPosCustomerId(Number(e.target.value))}
-                    className="w-full min-w-0 flex-1 truncate px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-xs font-medium focus:bg-white focus:outline-hidden"
-                  >
-                    {customers.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.fullName} ({c.partyCode}) {c.mobile ? `· ${c.mobile}` : ''}
-                      </option>
-                    ))}
-                  </select>
-                  <div className="shrink-0">
-                    <QuickAddButton
-                      onClick={() => {
-                        setQuickMasterDefaultRole('CUSTOMER');
-                        setQuickMasterType('PARTY');
-                      }}
-                      title="افزودن سریع شخص / مشتری جدید"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {/* Payment Method */}
-              <div>
-                <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                  روش دریافت وجه:
-                </label>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setPaymentMethod('POS')}
-                    className={`py-2 px-3 rounded-lg border text-xs font-bold transition-all flex items-center justify-center gap-1.5 ${
-                      paymentMethod === 'POS'
-                        ? 'bg-blue-50 border-blue-600 text-blue-700'
-                        : 'border-slate-200 text-slate-600 hover:bg-slate-50'
-                    }`}
-                  >
-                    <CreditCard className="w-3.5 h-3.5" />
-                    کارتخوان (POS)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPaymentMethod('CASH')}
-                    className={`py-2 px-3 rounded-lg border text-xs font-bold transition-all flex items-center justify-center gap-1.5 ${
-                      paymentMethod === 'CASH'
-                        ? 'bg-blue-50 border-blue-600 text-blue-700'
-                        : 'border-slate-200 text-slate-600 hover:bg-slate-50'
-                    }`}
-                  >
-                    <DollarSign className="w-3.5 h-3.5" />
-                    نقدی / صندوق
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPaymentMethod('BANK_TRANSFER')}
-                    className={`py-2 px-3 rounded-lg border text-xs font-bold transition-all flex items-center justify-center gap-1.5 ${
-                      paymentMethod === 'BANK_TRANSFER'
-                        ? 'bg-blue-50 border-blue-600 text-blue-700'
-                        : 'border-slate-200 text-slate-600 hover:bg-slate-50'
-                    }`}
-                  >
-                    <ArrowRightLeft className="w-3.5 h-3.5" />
-                    حواله / پایا
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPaymentMethod('CREDIT')}
-                    className={`py-2 px-3 rounded-lg border text-xs font-bold transition-all flex items-center justify-center gap-1.5 ${
-                      paymentMethod === 'CREDIT'
-                        ? 'bg-blue-50 border-blue-600 text-blue-700'
-                        : 'border-slate-200 text-slate-600 hover:bg-slate-50'
-                    }`}
-                  >
-                    <UserCheck className="w-3.5 h-3.5" />
-                    نسیه / بدهکار
-                  </button>
-                </div>
-              </div>
-
-              {/* Paid Amount Input & Quick Tender Buttons */}
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <label className="block text-[11px] font-bold text-slate-700">
-                    مبلغ دریافتی (تومان):
-                  </label>
-                  <button
-                    type="button"
-                    onClick={handleQuickCashExact}
-                    className="text-[10px] text-emerald-600 hover:text-emerald-800 font-bold cursor-pointer"
-                  >
-                    تسویه دقیق فاکتور
-                  </button>
-                </div>
-                <PriceInput
-                  value={posPaidAmount / 10}
-                  onChange={(val) => setPosPaidAmount(val * 10)}
-                  placeholder="0"
-                  unit="تومان"
-                  className="px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-sm font-extrabold text-emerald-700 focus:bg-white"
-                />
-
-                {/* Quick Cash Tender Shortcuts (Phase 4: General Retail) */}
-                <div className="flex flex-wrap gap-1 text-[10px] pt-1">
-                  <button
-                    type="button"
-                    onClick={handleQuickCashExact}
-                    className="px-2 py-0.5 rounded-md bg-blue-50 border border-blue-200 text-blue-700 hover:bg-blue-100 font-bold cursor-pointer"
-                  >
-                    دقیق
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleQuickCashRoundNext(50000)}
-                    className="px-2 py-0.5 rounded-md bg-slate-100 border border-slate-200 text-slate-700 hover:bg-slate-200 font-bold cursor-pointer"
-                  >
-                    رند ۵۰هزار
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleQuickCashRoundNext(100000)}
-                    className="px-2 py-0.5 rounded-md bg-slate-100 border border-slate-200 text-slate-700 hover:bg-slate-200 font-bold cursor-pointer"
-                  >
-                    رند ۱۰۰هزار
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleAddQuickCash(50000)}
-                    className="px-1.5 py-0.5 rounded-md bg-white border border-slate-200 text-slate-600 hover:bg-slate-50 font-mono cursor-pointer"
-                  >
-                    +۵۰هزار
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleAddQuickCash(100000)}
-                    className="px-1.5 py-0.5 rounded-md bg-white border border-slate-200 text-slate-600 hover:bg-slate-50 font-mono cursor-pointer"
-                  >
-                    +۱۰۰هزار
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleAddQuickCash(500000)}
-                    className="px-1.5 py-0.5 rounded-md bg-white border border-slate-200 text-slate-600 hover:bg-slate-50 font-mono cursor-pointer"
-                  >
-                    +۵۰۰هزار
-                  </button>
-                </div>
-              </div>
-
-              {/* Payment Details */}
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <div className="flex items-center justify-between mb-0.5">
-                    <label className="block text-[10px] font-semibold text-slate-600">
-                      {paymentMethod === 'CASH' ? 'نام صندوق / متصدی:' : 'کارتخوان / بانک:'}
-                    </label>
-                    <button
-                      type="button"
-                      onClick={() => setQuickMasterType(paymentMethod === 'CASH' ? 'CASH_BOX' : 'BANK_ACCOUNT')}
-                      className="text-[9px] text-blue-600 hover:text-blue-800 font-bold cursor-pointer"
-                      title="افزودن سریع بانک یا صندوق"
-                    >
-                      + {paymentMethod === 'CASH' ? 'صندوق' : 'بانک'}
-                    </button>
-                  </div>
-                  <div className="flex items-center gap-1">
-                    <input
-                      type="text"
-                      list="pos-payment-sources"
-                      value={posTerminalName}
-                      onChange={(e) => setPosTerminalName(e.target.value)}
-                      placeholder={paymentMethod === 'CASH' ? 'صندوق اصلی' : 'کارتخوان سامان / ملت'}
-                      className="flex-1 px-2.5 py-1.5 bg-slate-50 border border-slate-300 rounded-md text-xs font-medium"
-                    />
-                    <datalist id="pos-payment-sources">
-                      {(foundationData.bankAccounts || []).map((b) => (
-                        <option key={b.id} value={`${b.bankNameFa} (${b.accountNumber})`} />
-                      ))}
-                      {(foundationData.cashBoxes || []).map((c) => (
-                        <option key={c.id} value={`صندوق ${c.titleFa}`} />
-                      ))}
-                    </datalist>
-                    <QuickAddButton
-                      onClick={() => setQuickMasterType(paymentMethod === 'CASH' ? 'CASH_BOX' : 'BANK_ACCOUNT')}
-                      title="افزودن سریع حساب یا صندوق"
-                      className="p-1.5"
-                    />
-                  </div>
-                </div>
-                <div>
-                  <label className="block text-[10px] font-semibold text-slate-600 mb-0.5">
-                    شماره پیگیری:
-                  </label>
-                  <input
-                    type="text"
-                    value={posTrackingRef}
-                    onChange={(e) => setPosTrackingRef(e.target.value)}
-                    placeholder="اختیاری..."
-                    className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-300 rounded-md text-xs font-medium"
-                  />
-                </div>
-              </div>
-
-              {/* Cart Financial Breakdown & Change Notification */}
-              <div className="bg-slate-50 p-3.5 rounded-lg border border-slate-200 space-y-2 text-xs">
-                <div className="flex justify-between text-slate-600">
-                  <span>جمع اقلام فاکتور:</span>
-                  <span className="font-semibold">{(cartGrossSubtotal / 10).toLocaleString()} تومان</span>
-                </div>
-                {cartTotalDiscount > 0 && (
-                  <div className="flex justify-between text-emerald-700 font-bold">
-                    <span>مجموع تخفیفات:</span>
-                    <span>-{(cartTotalDiscount / 10).toLocaleString()} تومان</span>
-                  </div>
-                )}
-                <div className="flex justify-between text-slate-600">
-                  <span>مالیات بر ارزش افزوده:</span>
-                  <span className="font-semibold">{(cartVatTotal / 10).toLocaleString()} تومان</span>
-                </div>
-                <div className="pt-2 border-t border-slate-200 flex justify-between text-sm font-extrabold text-slate-900">
-                  <span>مبلغ کل قابل پرداخت:</span>
-                  <span className="text-blue-700">{(cartTotalPayable / 10).toLocaleString()} تومان</span>
-                </div>
-
-                {/* Change or Debt Callout */}
-                {posPaidAmount > cartTotalPayable && (
-                  <div className="mt-2 p-2.5 bg-emerald-50 border border-emerald-300 rounded-lg flex items-center justify-between text-emerald-900">
-                    <div className="flex items-center gap-2">
-                      <div className="w-7 h-7 rounded-md bg-emerald-100 flex items-center justify-center text-emerald-700">
-                        <Coins className="w-4 h-4" />
-                      </div>
-                      <div>
-                        <p className="text-[10px] font-bold text-emerald-800">مبلغ عودت به خریدار (باقی‌مانده پول):</p>
-                        <p className="text-xs font-black text-emerald-700 font-mono">
-                          {((posPaidAmount - cartTotalPayable) / 10).toLocaleString()} تومان
-                        </p>
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={handleQuickCashExact}
-                      className="text-[10px] text-emerald-700 hover:underline font-bold"
-                    >
-                      تسویه دقیق
-                    </button>
-                  </div>
-                )}
-
-                {cartTotalPayable > posPaidAmount && (
-                  <div className="mt-2 p-2.5 bg-rose-50 border border-rose-300 rounded-lg flex items-center justify-between text-rose-900">
-                    <div className="flex items-center gap-2">
-                      <div className="w-7 h-7 rounded-md bg-rose-100 flex items-center justify-center text-rose-700">
-                        <Receipt className="w-4 h-4" />
-                      </div>
-                      <div>
-                        <p className="text-[10px] font-bold text-rose-800">مانده بدهکار مشتری (ثبت در حساب دفتری):</p>
-                        <p className="text-xs font-black text-rose-700 font-mono">
-                          {((cartTotalPayable - posPaidAmount) / 10).toLocaleString()} تومان
-                        </p>
-                      </div>
-                    </div>
-                    <span className="text-[10px] bg-white px-2 py-0.5 rounded border border-rose-200 font-bold text-rose-700">
-                      حساب نسیه
-                    </span>
-                  </div>
-                )}
-              </div>
-
-              {/* Final Submit Button */}
-              <button
-                type="button"
-                disabled={isSubmittingPos || cartLines.length === 0}
-                onClick={handleCheckoutQuickPos}
-                className="w-full py-3 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-extrabold text-xs rounded-xl shadow-md transition-all flex items-center justify-center gap-2"
-              >
-                <Zap className="w-4 h-4 fill-current" />
-                {isSubmittingPos ? 'در حال صدور فاکتور و خروج انبار...' : 'ثبت نهایی و چاپ فیش خرید (F8)'}
-              </button>
-            </div>
+            {/* Financial Summary & Checkout Panel */}
+            <InvoiceSummaryPanel
+              warehouses={warehouses}
+              selectedWarehouseId={posWarehouseId}
+              onSelectWarehouse={setPosWarehouseId}
+              onQuickAddWarehouse={() => setQuickMasterType('WAREHOUSE')}
+              paymentMethod={paymentMethod}
+              onSelectPaymentMethod={setPaymentMethod}
+              paidAmountIrr={posPaidAmount}
+              onChangePaidAmountIrr={setPosPaidAmount}
+              terminalName={posTerminalName}
+              onChangeTerminalName={setPosTerminalName}
+              trackingRef={posTrackingRef}
+              onChangeTrackingRef={setPosTrackingRef}
+              bankAccounts={foundationData.bankAccounts || []}
+              cashBoxes={foundationData.cashBoxes || []}
+              onQuickAddBankOrCash={(t) => setQuickMasterType(t)}
+              grossSubtotalIrr={cartGrossSubtotal}
+              totalDiscountIrr={cartTotalDiscount}
+              vatTotalIrr={cartVatTotal}
+              totalPayableIrr={cartTotalPayable}
+              onApplyGlobalPercentDiscount={handleApplyGlobalDiscountPercent}
+              onApplyGlobalAmountDiscount={handleApplyGlobalDiscountAmount}
+              onClearDiscounts={handleClearAllDiscounts}
+              isSubmitting={isSubmittingPos}
+              onSubmit={handleCheckoutQuickPos}
+              canSubmit={cartLines.length > 0}
+              discountInputToman={posDiscountInputToman}
+              onChangeDiscountInputToman={setPosDiscountInputToman}
+            />
           </div>
         </div>
       )}
 
+      {/* MOBILE STICKY BOTTOM CHECKOUT BAR (< lg) */}
+      {activeSubTab === 'QUICK_POS' && cartLines.length > 0 && (
+        <div className="lg:hidden fixed bottom-[calc(env(safe-area-inset-bottom,0px)+3.8rem)] md:bottom-14 inset-x-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200/90 dark:border-slate-800 p-3 shadow-[0_-4px_25px_rgba(0,0,0,0.12)]">
+          <div className="flex items-center justify-between gap-3 max-w-lg mx-auto">
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <span className="text-[10px] text-slate-500 dark:text-slate-400 font-bold">
+                  {cartLines.length.toLocaleString('fa-IR')} قلم کالا
+                </span>
+                {cartTotalDiscount > 0 && (
+                  <span className="text-[10px] font-mono text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 px-1.5 py-0.2 rounded-md font-bold">
+                    تخفیف: {(cartTotalDiscount / 10).toLocaleString('fa-IR')} ت
+                  </span>
+                )}
+              </div>
+              <div className="flex items-baseline gap-1 mt-0.5">
+                <span className="font-black font-mono text-lg text-emerald-700 dark:text-emerald-400 tabular-nums">
+                  {(cartTotalPayable / 10).toLocaleString('fa-IR')}
+                </span>
+                <span className="text-xs font-bold text-slate-500 dark:text-slate-400">تومان</span>
+              </div>
+            </div>
+            <Button
+              variant="primary"
+              size="md"
+              onClick={() => setIsMobileSummaryOpen(true)}
+              leftIcon={<Zap className="w-4 h-4 fill-current" />}
+              className="bg-emerald-600 hover:bg-emerald-700 font-black text-xs shrink-0 px-4 h-11 shadow-md"
+            >
+              تسویه و ثبت فاکتور
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {/* MOBILE SETTLEMENT MODAL */}
+      {isMobileSummaryOpen && (
+        <Modal
+          isOpen={isMobileSummaryOpen}
+          onClose={() => setIsMobileSummaryOpen(false)}
+          title="تسویه حساب و صدور فاکتور فروش"
+          size="lg"
+        >
+          <div className="space-y-4">
+            <CustomerSelector
+              customers={customers}
+              selectedCustomerId={posCustomerId}
+              onSelectCustomer={(id) => setPosCustomerId(id)}
+              walkInCustomer={walkInCustomer}
+              onQuickAddCustomer={() => {
+                setQuickMasterDefaultRole('CUSTOMER');
+                setQuickMasterType('PARTY');
+              }}
+            />
+
+            <InvoiceSummaryPanel
+              warehouses={warehouses}
+              selectedWarehouseId={posWarehouseId}
+              onSelectWarehouse={setPosWarehouseId}
+              onQuickAddWarehouse={() => setQuickMasterType('WAREHOUSE')}
+              paymentMethod={paymentMethod}
+              onSelectPaymentMethod={setPaymentMethod}
+              paidAmountIrr={posPaidAmount}
+              onChangePaidAmountIrr={setPosPaidAmount}
+              terminalName={posTerminalName}
+              onChangeTerminalName={setPosTerminalName}
+              trackingRef={posTrackingRef}
+              onChangeTrackingRef={setPosTrackingRef}
+              bankAccounts={foundationData.bankAccounts || []}
+              cashBoxes={foundationData.cashBoxes || []}
+              onQuickAddBankOrCash={(t) => setQuickMasterType(t)}
+              grossSubtotalIrr={cartGrossSubtotal}
+              totalDiscountIrr={cartTotalDiscount}
+              vatTotalIrr={cartVatTotal}
+              totalPayableIrr={cartTotalPayable}
+              onApplyGlobalPercentDiscount={handleApplyGlobalDiscountPercent}
+              onApplyGlobalAmountDiscount={handleApplyGlobalDiscountAmount}
+              onClearDiscounts={handleClearAllDiscounts}
+              isSubmitting={isSubmittingPos}
+              onSubmit={() => {
+                setIsMobileSummaryOpen(false);
+                handleCheckoutQuickPos();
+              }}
+              canSubmit={cartLines.length > 0}
+              discountInputToman={posDiscountInputToman}
+              onChangeDiscountInputToman={setPosDiscountInputToman}
+            />
+          </div>
+        </Modal>
+      )}
+
       {/* SUBTAB 2: SALES INVOICES LIST (فاکتورهای فروش) */}
       {activeSubTab === 'INVOICES' && (
-        <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
-          <div className="p-4 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
-            <h3 className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-              <FileText className="w-4 h-4 text-blue-600" />
-              فهرست فاکتورهای رسمی و فروش سریع ({salesInvoices.length} فاکتور)
+        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-2xs overflow-hidden">
+          <div className="p-4 bg-slate-50/80 dark:bg-slate-800/50 border-b border-slate-200/80 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
+            <h3 className="text-xs font-bold text-slate-800 dark:text-slate-200 flex items-center gap-2">
+              <FileText className="w-4 h-4" style={{ color: 'var(--theme-primary)' }} />
+              <span>فهرست فاکتورهای رسمی و فروش سریع ({salesInvoices.length.toLocaleString('fa-IR')} فاکتور)</span>
             </h3>
 
             <div className="flex items-center gap-2">
@@ -1753,7 +1543,7 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                     exportData
                   );
                 }}
-                className="px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-bold rounded-lg border border-emerald-200 flex items-center gap-1.5 cursor-pointer transition-colors shadow-2xs"
+                className="px-3.5 py-1.5 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:hover:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300 text-xs font-bold rounded-xl border border-emerald-200 dark:border-emerald-800 flex items-center gap-1.5 cursor-pointer transition-colors shadow-2xs"
                 title="دانلود خروجی اکسل فاکتورها"
               >
                 <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
@@ -1791,7 +1581,7 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                     }
                   );
                 }}
-                className="px-3 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold rounded-lg border border-rose-200 flex items-center gap-1.5 cursor-pointer transition-colors shadow-2xs"
+                className="px-3.5 py-1.5 bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/40 dark:hover:bg-rose-900/40 text-rose-700 dark:text-rose-300 text-xs font-bold rounded-xl border border-rose-200 dark:border-rose-800 flex items-center gap-1.5 cursor-pointer transition-colors shadow-2xs"
                 title="خروجی و چاپ PDF فاکتورها"
               >
                 <Download className="w-3.5 h-3.5 text-rose-600" />
@@ -1802,7 +1592,7 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
 
           <div className="overflow-x-auto">
             <table className="w-full text-right text-xs">
-              <thead className="bg-slate-100 text-slate-600 font-semibold border-b border-slate-200">
+              <thead className="bg-slate-100/90 dark:bg-slate-800/90 text-slate-600 dark:text-slate-300 font-semibold border-b border-slate-200 dark:border-slate-800">
                 <tr>
                   <ResizableTh colKey="invoiceNumber" width={invColWidths.invoiceNumber} onStartResize={startInvResize}>شماره فاکتور</ResizableTh>
                   <ResizableTh colKey="saleType" width={invColWidths.saleType} onStartResize={startInvResize}>نوع فروش</ResizableTh>
@@ -1817,7 +1607,7 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                   <ResizableTh colKey="actions" width={invColWidths.actions} onStartResize={startInvResize} className="text-center">عملیات</ResizableTh>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                 {salesInvoices.length === 0 ? (
                   <tr>
                     <td colSpan={11} className="p-8 text-center text-slate-400">
@@ -1826,8 +1616,8 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                   </tr>
                 ) : (
                   salesInvoices.map((inv) => (
-                    <tr key={inv.id} className="hover:bg-slate-50">
-                      <td className="px-3.5 py-3 font-bold text-blue-700">{inv.invoiceNumber}</td>
+                    <tr key={inv.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors">
+                      <td className="px-3.5 py-3 font-bold font-mono" style={{ color: 'var(--theme-primary)' }}>{inv.invoiceNumber}</td>
                       <td className="px-3.5 py-3">
                         <span
                           className={`text-[10px] font-semibold px-2 py-0.5 rounded-md ${
@@ -1863,16 +1653,18 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                         {inv.inventoryDocNumber || '-'}
                       </td>
                       <td className="px-3.5 py-3">
-                        <span
-                          className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${
+                        <Badge
+                          variant={
                             inv.status === 'PAID'
-                              ? 'bg-emerald-100 text-emerald-800'
+                              ? 'success'
                               : inv.status === 'PARTIALLY_PAID'
-                              ? 'bg-amber-100 text-amber-800'
+                              ? 'warning'
                               : inv.status === 'CANCELLED'
-                              ? 'bg-rose-100 text-rose-800'
-                              : 'bg-blue-100 text-blue-800'
-                          }`}
+                              ? 'danger'
+                              : 'info'
+                          }
+                          size="sm"
+                          dot
                         >
                           {inv.status === 'PAID'
                             ? 'تسویه کامل'
@@ -1881,40 +1673,48 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                             : inv.status === 'CANCELLED'
                             ? 'لغو شده'
                             : 'تایید شده'}
-                        </span>
+                        </Badge>
                       </td>
                       <td className="px-3.5 py-3 text-center">
                         <div className="flex items-center justify-center gap-1.5">
-                          <button
+                          <Button
                             type="button"
+                            variant="ghost"
+                            size="sm"
                             onClick={() => {
                               setSelectedInvoiceForView(inv);
                               setPrintMode('A4');
                               setShowPrintModal(true);
                             }}
-                            className="p-1.5 text-slate-600 hover:text-blue-600 hover:bg-slate-100 rounded-md"
+                            className="h-8 w-8 min-h-0 p-1 text-slate-600 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950/40"
                             title="مشاهده و چاپ فاکتور رسمی A4"
+                            aria-label="چاپ فاکتور"
                           >
                             <Printer className="w-4 h-4" />
-                          </button>
+                          </Button>
 
                           {inv.status !== 'CANCELLED' && inv.remainingBalanceIrr > 0 && (
-                            <button
+                            <Button
                               type="button"
+                              variant="ghost"
+                              size="sm"
                               onClick={() => {
                                 setShowPaymentModal(inv);
                                 setReceiptAmount(inv.remainingBalanceIrr);
                               }}
-                              className="p-1.5 text-emerald-600 hover:bg-emerald-50 rounded-md"
+                              className="h-8 w-8 min-h-0 p-1 text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/40"
                               title="ثبت دریافت وجه"
+                              aria-label="دریافت وجه"
                             >
                               <CreditCard className="w-4 h-4" />
-                            </button>
+                            </Button>
                           )}
 
                           {inv.status !== 'CANCELLED' && (
-                            <button
+                            <Button
                               type="button"
+                              variant="ghost"
+                              size="sm"
                               onClick={() => {
                                 setShowReturnModal(inv);
                                 setReturnLines(
@@ -1927,32 +1727,39 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                                   }))
                                 );
                               }}
-                              className="p-1.5 text-amber-600 hover:bg-amber-50 rounded-md"
+                              className="h-8 w-8 min-h-0 p-1 text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-950/40"
                               title="ثبت مرجوعی کالا"
+                              aria-label="مرجوعی"
                             >
                               <RotateCcw className="w-4 h-4" />
-                            </button>
+                            </Button>
                           )}
 
                           {inv.status !== 'CANCELLED' && (
-                            <button
+                            <Button
                               type="button"
+                              variant="ghost"
+                              size="sm"
                               onClick={() => handleCancelInvoice(inv.id)}
-                              className="p-1.5 text-rose-500 hover:bg-rose-50 rounded-md"
+                              className="h-8 w-8 min-h-0 p-1 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40"
                               title="لغو رسمی فاکتور"
+                              aria-label="لغو فاکتور"
                             >
                               <XCircle className="w-4 h-4" />
-                            </button>
+                            </Button>
                           )}
 
-                          <button
+                          <Button
                             type="button"
+                            variant="ghost"
+                            size="sm"
                             onClick={() => handleDeleteInvoice(inv.id, inv.invoiceNumber)}
-                            className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-md transition-colors"
+                            className="h-8 w-8 min-h-0 p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
                             title="حذف کامل فاکتور فروش"
+                            aria-label="حذف فاکتور"
                           >
                             <Trash2 className="w-4 h-4" />
-                          </button>
+                          </Button>
                         </div>
                       </td>
                     </tr>
@@ -1966,17 +1773,17 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
 
       {/* SUBTAB 3: PROFORMAS LIST (پیش‌فاکتورها) */}
       {activeSubTab === 'PROFORMAS' && (
-        <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
-          <div className="p-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
-            <h3 className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-              <FileCheck className="w-4 h-4 text-blue-600" />
-              پیش‌فاکتورهای رسمی فروش ({salesProformas.length} پیش‌فاکتور)
+        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-2xs overflow-hidden">
+          <div className="p-4 bg-slate-50/80 dark:bg-slate-800/50 border-b border-slate-200/80 dark:border-slate-800 flex items-center justify-between">
+            <h3 className="text-xs font-bold text-slate-800 dark:text-slate-200 flex items-center gap-2">
+              <FileCheck className="w-4 h-4" style={{ color: 'var(--theme-primary)' }} />
+              <span>پیش‌فاکتورهای رسمی فروش ({salesProformas.length.toLocaleString('fa-IR')} پیش‌فاکتور)</span>
             </h3>
           </div>
 
           <div className="overflow-x-auto">
             <table className="w-full text-right text-xs">
-              <thead className="bg-slate-100 text-slate-600 font-semibold border-b border-slate-200">
+              <thead className="bg-slate-100/90 dark:bg-slate-800/90 text-slate-600 dark:text-slate-300 font-semibold border-b border-slate-200 dark:border-slate-800">
                 <tr>
                   <ResizableTh colKey="proformaNumber" width={pfColWidths.proformaNumber} onStartResize={startPfResize}>شماره پیش‌فاکتور</ResizableTh>
                   <ResizableTh colKey="customer" width={pfColWidths.customer} onStartResize={startPfResize}>مشتری</ResizableTh>
@@ -1987,7 +1794,7 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                   <ResizableTh colKey="actions" width={pfColWidths.actions} onStartResize={startPfResize} className="text-center">عملیات</ResizableTh>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                 {salesProformas.length === 0 ? (
                   <tr>
                     <td colSpan={7} className="p-8 text-center text-slate-400">
@@ -1996,22 +1803,22 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                   </tr>
                 ) : (
                   salesProformas.map((pf) => (
-                    <tr key={pf.id} className="hover:bg-slate-50">
-                      <td className="px-3.5 py-3 font-bold text-blue-700">{pf.proformaNumber}</td>
-                      <td className="px-3.5 py-3 font-semibold text-slate-800">{pf.customerTitleFa}</td>
-                      <td className="px-3.5 py-3 text-slate-500">{pf.dateJalali}</td>
-                      <td className="px-3.5 py-3 text-slate-500">{pf.validUntilJalali}</td>
-                      <td className="px-3.5 py-3 font-extrabold text-slate-900">
+                    <tr key={pf.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors">
+                      <td className="px-3.5 py-3 font-bold font-mono" style={{ color: 'var(--theme-primary)' }}>{pf.proformaNumber}</td>
+                      <td className="px-3.5 py-3 font-semibold text-slate-800 dark:text-slate-200">{pf.customerTitleFa}</td>
+                      <td className="px-3.5 py-3 text-slate-500 dark:text-slate-400">{pf.dateJalali}</td>
+                      <td className="px-3.5 py-3 text-slate-500 dark:text-slate-400">{pf.validUntilJalali}</td>
+                      <td className="px-3.5 py-3 font-extrabold text-slate-900 dark:text-slate-100">
                         {(pf.totalPayableIrr / 10).toLocaleString()}
                       </td>
                       <td className="px-3.5 py-3">
                         <span
                           className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${
                             pf.status === 'CONVERTED'
-                              ? 'bg-emerald-100 text-emerald-800'
+                              ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300'
                               : pf.status === 'APPROVED'
-                              ? 'bg-blue-100 text-blue-800'
-                              : 'bg-slate-100 text-slate-700'
+                              ? 'badge-primary-theme'
+                              : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
                           }`}
                         >
                           {pf.status === 'CONVERTED'
@@ -2024,22 +1831,27 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                       <td className="px-3.5 py-3 text-center">
                         <div className="flex items-center justify-center gap-1.5">
                           {pf.status !== 'CONVERTED' && (
-                            <button
+                            <Button
                               type="button"
+                              variant="success"
+                              size="sm"
                               onClick={() => handleConvertProforma(pf.id)}
-                              className="px-3 py-1 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] rounded-md transition-all shadow-xs"
+                              className="text-[11px] font-bold h-7 px-3 shadow-xs"
                             >
                               تبدیل به فاکتور فروش
-                            </button>
+                            </Button>
                           )}
-                          <button
+                          <Button
                             type="button"
+                            variant="ghost"
+                            size="sm"
                             onClick={() => handleDeleteProforma(pf.id, pf.proformaNumber)}
-                            className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-md transition-colors"
+                            className="h-8 w-8 min-h-0 p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
                             title="حذف پیش‌فاکتور فروش"
+                            aria-label="حذف پیش‌فاکتور"
                           >
                             <Trash2 className="w-4 h-4" />
-                          </button>
+                          </Button>
                         </div>
                       </td>
                     </tr>
@@ -2053,17 +1865,17 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
 
       {/* SUBTAB 4: SALES RETURNS LIST (مرجوعی از فروش) */}
       {activeSubTab === 'RETURNS' && (
-        <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
-          <div className="p-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
-            <h3 className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-              <RotateCcw className="w-4 h-4 text-blue-600" />
-              سوابق برگشت از فروش ({salesReturns.length} سند)
+        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-2xs overflow-hidden">
+          <div className="p-4 bg-slate-50/80 dark:bg-slate-800/50 border-b border-slate-200/80 dark:border-slate-800 flex items-center justify-between">
+            <h3 className="text-xs font-bold text-slate-800 dark:text-slate-200 flex items-center gap-2">
+              <RotateCcw className="w-4 h-4" style={{ color: 'var(--theme-primary)' }} />
+              <span>سوابق برگشت از فروش ({salesReturns.length.toLocaleString('fa-IR')} سند)</span>
             </h3>
           </div>
 
           <div className="overflow-x-auto">
             <table className="w-full text-right text-xs">
-              <thead className="bg-slate-100 text-slate-600 font-semibold border-b border-slate-200">
+              <thead className="bg-slate-100/90 dark:bg-slate-800/90 text-slate-600 dark:text-slate-300 font-semibold border-b border-slate-200 dark:border-slate-800">
                 <tr>
                   <ResizableTh colKey="returnNumber" width={retColWidths.returnNumber} onStartResize={startRetResize}>شماره برگشتی</ResizableTh>
                   <ResizableTh colKey="invoiceNumber" width={retColWidths.invoiceNumber} onStartResize={startRetResize}>عطف به فاکتور</ResizableTh>
@@ -2075,7 +1887,7 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                   <ResizableTh colKey="status" width={retColWidths.status} onStartResize={startRetResize}>وضعیت</ResizableTh>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                 {salesReturns.length === 0 ? (
                   <tr>
                     <td colSpan={8} className="p-8 text-center text-slate-400">
@@ -2084,20 +1896,20 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                   </tr>
                 ) : (
                   salesReturns.map((ret) => (
-                    <tr key={ret.id} className="hover:bg-slate-50">
-                      <td className="px-3.5 py-3 font-bold text-blue-700">{ret.returnNumber}</td>
-                      <td className="px-3.5 py-3 font-semibold text-slate-800">{ret.invoiceNumber}</td>
-                      <td className="px-3.5 py-3 text-slate-700">{ret.customerTitleFa}</td>
-                      <td className="px-3.5 py-3 text-slate-600">{ret.targetWarehouseTitleFa}</td>
-                      <td className="px-3.5 py-3 text-slate-500">{ret.dateJalali}</td>
-                      <td className="px-3.5 py-3 font-extrabold text-amber-700">
+                    <tr key={ret.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors">
+                      <td className="px-3.5 py-3 font-bold font-mono" style={{ color: 'var(--theme-primary)' }}>{ret.returnNumber}</td>
+                      <td className="px-3.5 py-3 font-semibold text-slate-800 dark:text-slate-200">{ret.invoiceNumber}</td>
+                      <td className="px-3.5 py-3 text-slate-700 dark:text-slate-300">{ret.customerTitleFa}</td>
+                      <td className="px-3.5 py-3 text-slate-600 dark:text-slate-400">{ret.targetWarehouseTitleFa}</td>
+                      <td className="px-3.5 py-3 text-slate-500 dark:text-slate-400">{ret.dateJalali}</td>
+                      <td className="px-3.5 py-3 font-extrabold text-amber-700 dark:text-amber-400">
                         {(ret.totalRefundAmountIrr / 10).toLocaleString()}
                       </td>
-                      <td className="px-3.5 py-3 font-mono text-[11px] text-slate-500">
+                      <td className="px-3.5 py-3 font-mono text-[11px] text-slate-500 dark:text-slate-400">
                         {ret.inventoryDocNumber}
                       </td>
                       <td className="px-3.5 py-3">
-                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800">
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300">
                           ورود مجدد به انبار
                         </span>
                       </td>
@@ -2124,45 +1936,46 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
               </div>
 
               <div className="flex items-center gap-2">
-                <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-lg text-xs font-semibold">
-                  <button
+                <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl text-xs font-semibold border border-slate-200/80 dark:border-slate-700">
+                  <Button
                     type="button"
+                    variant={printMode === 'FAST_SIMPLE' ? 'success' : 'ghost'}
+                    size="sm"
                     onClick={() => setPrintMode('FAST_SIMPLE')}
-                    className={`px-3 py-1 rounded-md transition-all cursor-pointer ${
-                      printMode === 'FAST_SIMPLE' ? 'bg-emerald-700 text-white shadow-xs font-extrabold' : 'text-slate-700 hover:text-slate-900'
-                    }`}
+                    className="h-7 px-2.5 text-xs rounded-lg"
                   >
                     چاپ سریع (فاکتور ساده)
-                  </button>
-                  <button
+                  </Button>
+                  <Button
                     type="button"
+                    variant={printMode === 'A4' ? 'primary' : 'ghost'}
+                    size="sm"
                     onClick={() => setPrintMode('A4')}
-                    className={`px-3 py-1 rounded-md transition-all cursor-pointer ${
-                      printMode === 'A4' ? 'bg-blue-700 text-white shadow-xs font-extrabold' : 'text-slate-700 hover:text-slate-900'
-                    }`}
+                    className="h-7 px-2.5 text-xs rounded-lg"
                   >
                     فاکتور رسمی A4
-                  </button>
-                  <button
+                  </Button>
+                  <Button
                     type="button"
+                    variant={printMode === 'POS_RECEIPT' ? 'secondary' : 'ghost'}
+                    size="sm"
                     onClick={() => setPrintMode('POS_RECEIPT')}
-                    className={`px-3 py-1 rounded-md transition-all cursor-pointer ${
-                      printMode === 'POS_RECEIPT'
-                        ? 'bg-purple-700 text-white shadow-xs font-extrabold'
-                        : 'text-slate-700 hover:text-slate-900'
-                    }`}
+                    className="h-7 px-2.5 text-xs rounded-lg"
                   >
                     فیش حرارتی (80mm)
-                  </button>
+                  </Button>
                 </div>
 
-                <button
+                <Button
                   type="button"
+                  variant="ghost"
+                  size="sm"
                   onClick={() => setShowPrintModal(false)}
-                  className="text-slate-400 hover:text-slate-600 p-1"
+                  className="h-8 w-8 min-h-0 p-1 text-slate-400 hover:text-slate-600 rounded-lg"
+                  aria-label="بستن"
                 >
                   <X className="w-5 h-5" />
-                </button>
+                </Button>
               </div>
             </div>
 
@@ -2409,7 +2222,7 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
 
             {/* Print Trigger & Export Buttons */}
             <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-slate-200">
-              <button
+              <Button
                 type="button"
                 onClick={() => {
                   const exportLines = selectedInvoiceForView.lines.map((l, i) => ({
@@ -2437,110 +2250,20 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                     exportLines
                   );
                 }}
-                className="px-3.5 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-bold text-xs rounded-lg border border-emerald-200 flex items-center gap-1.5 cursor-pointer transition-colors shadow-2xs"
+                variant="outline"
+                size="sm"
+                leftIcon={<FileSpreadsheet className="w-4 h-4 text-emerald-600" />}
+                className="text-xs font-bold text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800 bg-emerald-50/60 dark:bg-emerald-950/40 hover:bg-emerald-100"
               >
-                <FileSpreadsheet className="w-4 h-4 text-emerald-600" />
                 دانلود اکسل اقلام
-              </button>
+              </Button>
 
               <div className="flex items-center flex-wrap gap-2">
-                <button
+                <Button
                   type="button"
-                  onClick={async () => {
-                    if (!selectedInvoiceForView) return;
-                    try {
-                      const isA4 = printMode === 'A4';
-                      const isSimple = printMode === 'FAST_SIMPLE';
-                      const isThermal = printMode === 'POS_RECEIPT';
-                      const invHtml = `
-                        <div class="header" style="display:flex; justify-content:space-between; align-items:flex-start; border-bottom:2px solid ${isSimple ? '#059669' : '#0284c7'}; padding-bottom:8px; margin-bottom:12px;">
-                          <div>
-                            <div style="font-size: ${isA4 || isSimple ? '16px' : '12px'}; font-weight:800; color:${isSimple ? '#065f46' : '#0369a1'};">
-                              ${isSimple ? 'فاکتور فروش کالا و خدمات (ساده و سریع)' : 'فروشگاه سیستم‌های امنیتی و دوربین مداربسته مهرگان'}
-                            </div>
-                            <div style="font-size: 9px; color: #64748b">کد اقتصادی: 411-8920-3314 | شناسه ملی: 14009871230 | تلفن: 021-66748920</div>
-                          </div>
-                          <div style="text-align:left; font-size:11px;">
-                            <div><strong>شماره فاکتور:</strong> ${selectedInvoiceForView.invoiceNumber}</div>
-                            <div><strong>تاریخ:</strong> ${selectedInvoiceForView.dateJalali}</div>
-                            <div><strong>نوع:</strong> ${isSimple ? 'چاپ سریع (فاکتور ساده)' : isA4 ? 'فاکتور رسمی A4' : 'فیش حرارتی صندوق'}</div>
-                          </div>
-                        </div>
-
-                        <div style="background:#f8fafc; padding:8px 12px; border:1px solid #e2e8f0; border-radius:6px; margin-bottom:12px; display:grid; grid-template-columns:1fr 1fr; gap:6px;">
-                          <div><strong>خریدار:</strong> ${selectedInvoiceForView.customerTitleFa}</div>
-                          <div><strong>انبار خروج:</strong> ${selectedInvoiceForView.sourceWarehouseTitleFa}</div>
-                        </div>
-
-                        <table style="width:100%; border-collapse:collapse; margin-top:8px; margin-bottom:12px; font-size:${isA4 || isSimple ? '11px' : '9px'};">
-                          <thead>
-                            <tr style="background:${isSimple ? '#ecfdf5' : '#f1f5f9'}; font-weight:700;">
-                              <th style="border:1px solid #cbd5e1; padding:6px; width:30px; text-align:center;">ردیف</th>
-                              <th style="border:1px solid #cbd5e1; padding:6px; text-align:right;">کد کالا</th>
-                              <th style="border:1px solid #cbd5e1; padding:6px; text-align:right;">شرح کالا و تجهیزات</th>
-                              <th style="border:1px solid #cbd5e1; padding:6px; text-align:center;">تعداد</th>
-                              <th style="border:1px solid #cbd5e1; padding:6px; text-align:right;">قیمت واحد (تومان)</th>
-                              <th style="border:1px solid #cbd5e1; padding:6px; text-align:right;">جمع کل (تومان)</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            ${selectedInvoiceForView.lines
-                              .map(
-                                (l, i) => `
-                              <tr>
-                                <td style="border:1px solid #cbd5e1; padding:6px; text-align:center;">${i + 1}</td>
-                                <td style="border:1px solid #cbd5e1; padding:6px;">${l.itemCode || '-'}</td>
-                                <td style="border:1px solid #cbd5e1; padding:6px;">
-                                  <strong>${l.itemTitleFa}</strong>
-                                  ${l.serialNumbers && l.serialNumbers.length > 0 ? `<br/><small style="color:#64748b">سریال: ${l.serialNumbers.join(', ')}</small>` : ''}
-                                </td>
-                                <td style="border:1px solid #cbd5e1; padding:6px; text-align:center;">${l.quantity}</td>
-                                <td style="border:1px solid #cbd5e1; padding:6px; text-align:left;">${(l.unitPriceIrr / 10).toLocaleString()}</td>
-                                <td style="border:1px solid #cbd5e1; padding:6px; text-align:left;"><strong>${(l.netPriceIrr / 10).toLocaleString()}</strong></td>
-                              </tr>
-                            `
-                              )
-                              .join('')}
-                          </tbody>
-                        </table>
-
-                        <div style="text-align:left; font-size:${isA4 || isSimple ? '12px' : '10px'}; font-weight:700; margin-top:10px; line-height:1.8;">
-                          <div>جمع کل فاکتور: ${(selectedInvoiceForView.totalInvoiceAmountIrr / 10).toLocaleString()} تومان</div>
-                          <div style="color:#047857">مبلغ پرداختی: ${(selectedInvoiceForView.paidAmountIrr / 10).toLocaleString()} تومان</div>
-                          <div style="color:#e11d48">مانده بدهی: ${(selectedInvoiceForView.remainingBalanceIrr / 10).toLocaleString()} تومان</div>
-                        </div>
-
-                        <div style="display:flex; justify-content:space-between; margin-top:35px; padding-top:10px; border-top:1px solid #cbd5e1; text-align:center;">
-                          <div style="width:45%; border:1px dashed #94a3b8; padding:12px; border-radius:6px; font-size:11px;">
-                            امضا و اثر انگشت خریدار<br/><br/><br/>
-                          </div>
-                          <div style="width:45%; border:1px dashed #94a3b8; padding:12px; border-radius:6px; font-size:11px;">
-                            امضا و مهر فروشنده<br/><br/><br/>
-                          </div>
-                        </div>
-
-                        <div style="margin-top:16px; text-align:center; font-size:9px; color:#64748b; border-top:1px dashed #cbd5e1; padding-top:8px;">
-                          با تشکر از خرید شما - سیستم جامع حسابداری و فروش مهرگان
-                        </div>
-                      `;
-
-                      await printHtmlContent({
-                        title: `فاکتور ${selectedInvoiceForView.invoiceNumber}`,
-                        bodyHtml: invHtml,
-                        isThermal,
-                      });
-                    } catch {
-                      window.print();
-                    }
-                  }}
-                  className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-xs rounded-lg shadow-md flex items-center gap-1.5 cursor-pointer transition-colors"
-                >
-                  <Printer className="w-4 h-4" />
-                  چاپ مستقیم (پرینتر / PDF)
-                </button>
-
-                <button
-                  type="button"
+                  variant="outline"
+                  size="sm"
+                  leftIcon={<Download className="w-3.5 h-3.5 text-blue-600" />}
                   onClick={() => {
                     if (!selectedInvoiceForView) return;
                     const isA4 = printMode === 'A4';
@@ -2615,15 +2338,17 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                       isThermal
                     );
                   }}
-                  className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-lg border border-slate-300 flex items-center gap-1.5 cursor-pointer transition-colors"
+                  className="text-xs font-bold"
                   title="دانلود فایل HTML کامل برای چاپ آفلاین یا ارسال به خریدار"
                 >
-                  <Download className="w-3.5 h-3.5 text-blue-600" />
                   دانلود فایل HTML فاکتور
-                </button>
+                </Button>
 
-                <button
+                <Button
                   type="button"
+                  variant="primary"
+                  size="sm"
+                  leftIcon={<Printer className="w-3.5 h-3.5" />}
                   onClick={async () => {
                     if (!selectedInvoiceForView) return;
                     try {
@@ -2711,12 +2436,22 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                       window.print();
                     }
                   }}
-                  className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-lg border border-slate-300 flex items-center gap-1.5 cursor-pointer transition-colors"
+                  className="text-xs font-bold"
+                >
+                  چاپ مستقیم فاکتور
+                </Button>
+
+                <Button
+                  type="button"
+                  variant="subtle"
+                  size="sm"
+                  leftIcon={<Monitor className="w-3.5 h-3.5" />}
+                  onClick={() => window.print()}
+                  className="text-xs font-bold"
                   title="چاپ با میانبر مرورگر"
                 >
-                  <Monitor className="w-3.5 h-3.5" />
                   چاپ صفحه مرورگر
-                </button>
+                </Button>
               </div>
             </div>
           </div>
@@ -2726,8 +2461,8 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
       {/* SERIAL PICKER MODAL FOR CART LINE */}
       {serialPickerLineIndex !== null && cartLines[serialPickerLineIndex] && (
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl border border-slate-200 shadow-xl max-w-md w-full p-5 space-y-4">
-            <h3 className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xl max-w-md w-full p-5 space-y-4">
+            <h3 className="text-xs font-bold text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
               <Barcode className="w-4 h-4 text-blue-600" />
               انتخاب {cartLines[serialPickerLineIndex].quantity} شماره سریال برای «
               {cartLines[serialPickerLineIndex].itemTitleFa}»
@@ -2737,8 +2472,8 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
               سریال‌های فعال موجود در انبار انتخاب‌شده:
             </p>
 
-            <div className="max-h-48 overflow-y-auto border border-slate-200 rounded-lg p-2 space-y-1 text-xs">
-              {foundationData.itemSerials
+            <div className="max-h-48 overflow-y-auto border border-slate-200 dark:border-slate-700 rounded-xl p-2 space-y-1 text-xs">
+              {(foundationData.itemSerials || [])
                 ?.filter(
                   (s) =>
                     s.itemId === cartLines[serialPickerLineIndex].itemId &&
@@ -2752,9 +2487,9 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                   return (
                     <label
                       key={s.id}
-                      className="flex items-center justify-between p-2 rounded-md hover:bg-slate-50 cursor-pointer border border-slate-100"
+                      className="flex items-center justify-between p-2 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer border border-slate-100 dark:border-slate-800"
                     >
-                      <span className="font-mono font-bold text-slate-800">{s.serialNumber}</span>
+                      <span className="font-mono font-bold text-slate-800 dark:text-slate-200">{s.serialNumber}</span>
                       <input
                         type="checkbox"
                         checked={isChecked}
@@ -2786,13 +2521,16 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                 })}
             </div>
 
-            <button
+            <Button
               type="button"
+              variant="primary"
+              size="md"
+              fullWidth
               onClick={() => setSerialPickerLineIndex(null)}
-              className="w-full py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-lg"
+              className="font-bold text-xs"
             >
               تایید سریال‌های انتخاب‌شده
-            </button>
+            </Button>
           </div>
         </div>
       )}
@@ -2886,19 +2624,23 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
             </div>
 
             <div className="flex gap-2 pt-2">
-              <button
+              <Button
                 type="submit"
-                className="flex-1 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-lg"
+                variant="success"
+                size="md"
+                className="flex-1 font-bold text-xs"
               >
                 ثبت دریافت وجه
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
+                variant="outline"
+                size="md"
                 onClick={() => setShowPaymentModal(null)}
-                className="px-4 py-2 bg-slate-100 text-slate-600 hover:bg-slate-200 font-semibold text-xs rounded-lg"
+                className="text-xs"
               >
                 انصراف
-              </button>
+              </Button>
             </div>
           </form>
         </div>
@@ -2919,15 +2661,17 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
             <div>
               <label className="block text-[11px] font-bold text-slate-700 mb-1 flex items-center justify-between">
                 <span>انبار بازگشت کالا:</span>
-                <button
+                <Button
                   type="button"
+                  variant="ghost"
+                  size="sm"
                   onClick={() => setQuickMasterType('WAREHOUSE')}
-                  className="text-[10px] text-blue-600 hover:text-blue-800 font-bold flex items-center gap-0.5 cursor-pointer"
+                  leftIcon={<Plus className="w-3 h-3 text-blue-600" />}
+                  className="text-[10px] text-blue-600 hover:text-blue-800 font-bold h-6 px-1.5"
                   title="افزودن سریع انبار جدید"
                 >
-                  <Plus className="w-3 h-3" />
-                  <span>انبار جدید</span>
-                </button>
+                  انبار جدید
+                </Button>
               </label>
               <div className="flex items-center gap-1.5">
                 <select
@@ -2997,19 +2741,23 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
             </div>
 
             <div className="flex gap-2 pt-2">
-              <button
+              <Button
                 type="submit"
-                className="flex-1 py-2 bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs rounded-lg"
+                variant="warning"
+                size="md"
+                className="flex-1 font-bold text-xs"
               >
                 ثبت قطعی مرجوعی و ورود به انبار
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
+                variant="outline"
+                size="md"
                 onClick={() => setShowReturnModal(null)}
-                className="px-4 py-2 bg-slate-100 text-slate-600 hover:bg-slate-200 font-semibold text-xs rounded-lg"
+                className="text-xs"
               >
                 انصراف
-              </button>
+              </Button>
             </div>
           </form>
         </div>

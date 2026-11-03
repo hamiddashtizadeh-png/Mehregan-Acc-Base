@@ -1,0 +1,185 @@
+import React, { useState } from 'react';
+import { Zap } from 'lucide-react';
+import { ERPLayoutProps, WorkspaceTab } from './types';
+import { Sidebar } from './Sidebar';
+import { Topbar } from './Topbar';
+import { MobileNavigation } from './MobileNavigation';
+import { ThemeSelectorModal } from '../theme/ThemeSelectorModal';
+import { QuickAccessMobileDrawer } from '../QuickAccessMobileDrawer';
+import { useTheme } from '../../contexts/ThemeContext';
+import { Button } from '../ui';
+
+const SIDEBAR_COLLAPSED_STORAGE_KEY = 'mehregan_erp_sidebar_collapsed';
+
+export const ERPLayout: React.FC<ERPLayoutProps> = ({
+  activeTab,
+  onNavigateTab,
+  foundationData,
+  onRefresh,
+  onOpenGlobalSearch,
+  onOpenNlAction,
+  onOpenActionInbox,
+  urgentActionCount,
+  onOpenChangePassword,
+  onOpenLoginModal,
+  onLogout,
+  children,
+}) => {
+  const { isThemeModalOpen, closeThemeModal, isDark, accentConfig } = useTheme();
+
+  // Desktop sidebar collapse state with persistence
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY) === 'true';
+    } catch {
+      return false;
+    }
+  });
+
+  const handleToggleSidebar = () => {
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(SIDEBAR_COLLAPSED_STORAGE_KEY, String(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
+
+  // Mobile drawer & operations states
+  const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false);
+  const [isQuickOperationsOpen, setIsQuickOperationsOpen] = useState(false);
+
+  const activeUser = foundationData?.activeUser;
+  const isDefaultAdminPass = activeUser?.isInitialAdmin;
+
+  return (
+    <div
+      dir="rtl"
+      data-layout="modern-erp"
+      className="min-h-screen flex flex-col font-sans transition-colors duration-200 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 selection:bg-cyan-500/30"
+    >
+      {/* 1. Desktop Fixed Sidebar (Docked to Right in RTL) */}
+      <Sidebar
+        activeTab={activeTab}
+        onNavigateTab={onNavigateTab}
+        foundationData={foundationData}
+        urgentActionCount={urgentActionCount}
+        onLogout={onLogout}
+        onOpenChangePassword={onOpenChangePassword}
+        collapsed={sidebarCollapsed}
+        onToggleCollapse={handleToggleSidebar}
+      />
+
+      {/* 2. Main Content Wrapper: Shifted left in RTL when desktop sidebar is present */}
+      <div
+        className={`flex-1 flex flex-col min-w-0 transition-all duration-300 ease-in-out ${
+          sidebarCollapsed ? 'md:mr-[72px]' : 'md:mr-[260px]'
+        }`}
+      >
+        {/* Topbar Header */}
+        <Topbar
+          activeTab={activeTab}
+          foundationData={foundationData}
+          sidebarCollapsed={sidebarCollapsed}
+          onToggleSidebar={handleToggleSidebar}
+          onOpenMobileMenu={() => setIsMobileDrawerOpen(true)}
+          onOpenGlobalSearch={onOpenGlobalSearch}
+          onOpenNlAction={onOpenNlAction}
+          onOpenActionInbox={onOpenActionInbox}
+          urgentActionCount={urgentActionCount}
+          onOpenChangePassword={onOpenChangePassword}
+          onOpenLoginModal={onOpenLoginModal}
+          onLogout={onLogout}
+        />
+
+        {/* Initial Default Admin Password Alert Banner */}
+        {isDefaultAdminPass && (
+          <div className="bg-amber-50 dark:bg-amber-950/40 border-b border-amber-200 dark:border-amber-900/60 px-4 sm:px-6 py-2.5">
+            <div className="w-full flex flex-wrap items-center justify-between gap-3 text-xs text-amber-950 dark:text-amber-200">
+              <div className="flex items-center gap-2">
+                <Zap className="h-4 w-4 text-amber-600 shrink-0" />
+                <span>
+                  <strong>راه‌اندازی سریع اولیه:</strong> هم‌اکنون با کاربر ادمین پیش‌فرض (
+                  <span className="font-mono font-bold">admin / admin</span>) وارد شده‌اید. جهت امنیت
+                  داده‌ها، لطفاً کلمه عبور را تغییر دهید.
+                </span>
+              </div>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={onOpenChangePassword}
+              >
+                تغییر فوری کلمه عبور
+              </Button>
+            </div>
+          </div>
+        )}
+
+        {/* 3. Fluid Responsive Main Viewport (Full Width, No Cramped max-w-7xl) */}
+        <main className="flex-1 w-full px-3 sm:px-6 lg:px-8 py-5 pb-[calc(env(safe-area-inset-bottom,0px)+5.5rem)] md:pb-6 focus:outline-none">
+          {children}
+        </main>
+
+        {/* 4. ERP Footer */}
+        <footer className="border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-4 sm:px-6 py-3.5 text-xs text-slate-500 dark:text-slate-400">
+          <div className="w-full flex flex-wrap items-center justify-between gap-3">
+            <div>
+              سامانه جامع <strong>حسابداری و مدیریت سازمانی مهرگان</strong> — برنامه‌نویس و مالک فنی:{' '}
+              <strong className="text-slate-800 dark:text-slate-200">حمید دشتی‌زاده</strong> (پشتیبانی:{' '}
+              <span className="font-mono text-slate-800 dark:text-slate-200" dir="ltr">
+                09171791315
+              </span>
+              )
+            </div>
+            <div className="font-mono text-[11px] text-slate-500 dark:text-slate-400" dir="ltr">
+              Mehregan ERP Suite · Enterprise Edition · Ready
+            </div>
+          </div>
+        </footer>
+      </div>
+
+      {/* 5. Mobile Navigation & Drawers */}
+      <MobileNavigation
+        activeTab={activeTab}
+        onNavigateTab={onNavigateTab}
+        foundationData={foundationData}
+        urgentActionCount={urgentActionCount}
+        onOpenActionInbox={onOpenActionInbox}
+        onOpenQuickOperations={() => setIsQuickOperationsOpen(true)}
+        onOpenChangePassword={onOpenChangePassword}
+        onLogout={onLogout}
+        isMobileDrawerOpen={isMobileDrawerOpen}
+        onCloseMobileDrawer={() => setIsMobileDrawerOpen(false)}
+        onOpenMobileDrawer={() => setIsMobileDrawerOpen(true)}
+      />
+
+      {/* Quick Access Mobile Drawer (Flyout / Bottom Sheet) */}
+      <QuickAccessMobileDrawer
+        isOpen={isQuickOperationsOpen}
+        onClose={() => setIsQuickOperationsOpen(false)}
+        onNavigate={(tab) => {
+          setIsQuickOperationsOpen(false);
+          if (tab === 'PROFORMA' || tab === 'QUICK_SALE' || tab === 'RETURN') {
+            onNavigateTab('SALES');
+          } else if (tab === 'PROJECTS' || tab === 'REQUISITION' || tab === 'INSTALLER') {
+            onNavigateTab('INSTALLATION');
+          } else if (tab === 'EXPENSES' || tab === 'CHEQUES' || tab === 'INSTALLMENTS') {
+            onNavigateTab('TREASURY');
+          } else if (tab === 'JOURNAL' || tab === 'TRIAL_BALANCE' || tab === 'PROFITABILITY') {
+            onNavigateTab('ACCOUNTING');
+          } else {
+            onNavigateTab(tab as WorkspaceTab);
+          }
+        }}
+        foundationData={foundationData}
+        companyName={foundationData?.settings?.companyName}
+      />
+
+      {/* Central Theme System Selector Modal */}
+      <ThemeSelectorModal isOpen={isThemeModalOpen} onClose={closeThemeModal} />
+    </div>
+  );
+};

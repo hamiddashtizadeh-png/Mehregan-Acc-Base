@@ -105,7 +105,7 @@ export const QuickAccessMobileDrawer: React.FC<QuickAccessMobileDrawerProps> = (
       titleFa: 'مرکز امکانات و قابلیت‌های سیستم (Features Hub)',
       descriptionFa: 'درگاه یکپارچه به تمامی امکانات پیشرفته، فعال و برنامه‌ریزی‌شده کسب‌وکار',
       icon: Boxes,
-      colorClass: 'bg-indigo-600 text-white border-indigo-700',
+      colorClass: 'btn-primary-theme',
       keywords: ['امکانات', 'قابلیت', 'features', 'ابزار', 'پیشرفته', 'hub'],
     },
     // 1. SALES
@@ -268,7 +268,7 @@ export const QuickAccessMobileDrawer: React.FC<QuickAccessMobileDrawerProps> = (
       titleFa: 'مشتریان و خریداران',
       descriptionFa: 'تعریف مشتری، صورت‌حساب ریز تراکنش‌ها، سقف اعتبار و کد ملی/اقتصادی',
       icon: Users,
-      colorClass: 'bg-blue-100 text-blue-800 border-blue-300',
+      colorClass: 'badge-primary-theme',
       keywords: ['مشتری', 'خریدار', 'اشخاص', 'طرف‌حساب', 'صورت‌حساب'],
     },
     {
@@ -279,7 +279,7 @@ export const QuickAccessMobileDrawer: React.FC<QuickAccessMobileDrawerProps> = (
       titleFa: 'تأمین‌کنندگان و همکاران تجاری',
       descriptionFa: 'مشخصات تأمین‌کنندگان کالا، مانده‌حساب بستانکاری و شماره حساب',
       icon: Users,
-      colorClass: 'bg-blue-50 text-blue-700 border-blue-200',
+      colorClass: 'badge-primary-theme',
       keywords: ['تأمین‌کننده', 'فروشنده', 'شرکت', 'همکار'],
     },
 
@@ -462,7 +462,7 @@ export const QuickAccessMobileDrawer: React.FC<QuickAccessMobileDrawerProps> = (
       titleFa: 'مدیریت کاربران و پرسنل',
       descriptionFa: 'تعریف کاربران سیستم، رمزهای عبور و تخصیص نقش‌های شغلی',
       icon: Users,
-      colorClass: 'bg-blue-50 text-blue-700 border-blue-200',
+      colorClass: 'badge-primary-theme',
       keywords: ['کاربران', 'پرسنل', 'رمز عبور', 'ادمین'],
     },
     {
@@ -570,13 +570,16 @@ export const QuickAccessMobileDrawer: React.FC<QuickAccessMobileDrawerProps> = (
         {/* Header */}
         <div className="flex items-center justify-between border-b border-slate-100 pb-2.5 shrink-0">
           <div className="flex items-center gap-2.5">
-            <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-blue-700 via-indigo-600 to-teal-500 text-white flex items-center justify-center shadow-md">
+            <div
+              className="w-10 h-10 rounded-2xl text-white flex items-center justify-center shadow-md shrink-0"
+              style={{ background: 'var(--theme-accent-gradient, linear-gradient(135deg, #0f172a 0%, #1e293b 100%))' }}
+            >
               <Zap className="h-5 w-5 fill-white/20" />
             </div>
             <div>
               <h2 className="text-sm font-black text-slate-900 flex items-center gap-2">
                 <span>مرکز عملیات و خدمات</span>
-                <span className="text-[10px] bg-blue-100 text-blue-900 font-extrabold px-2 py-0.5 rounded-full border border-blue-200">
+                <span className="text-[10px] badge-primary-theme font-extrabold px-2 py-0.5 rounded-full border">
                   {companyName}
                 </span>
               </h2>
@@ -605,7 +608,7 @@ export const QuickAccessMobileDrawer: React.FC<QuickAccessMobileDrawerProps> = (
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="جستجوی عملیات (مثلاً: فاکتور، چک، پرداخت، انبار، پروژه...)"
-            className="w-full bg-slate-100 hover:bg-slate-100/90 focus:bg-white text-slate-900 placeholder-slate-400 text-xs rounded-2xl pr-9 pl-9 py-2.5 border border-slate-200/80 focus:border-blue-500 focus:outline-none transition-all"
+            className="w-full bg-slate-100 hover:bg-slate-100/90 focus:bg-white text-slate-900 placeholder-slate-400 text-xs rounded-2xl pr-9 pl-9 py-2.5 border border-slate-200/80 focus:border-[var(--theme-primary,#0891b2)] focus:outline-none transition-all"
           />
           {searchQuery && (
             <button
@@ -627,7 +630,7 @@ export const QuickAccessMobileDrawer: React.FC<QuickAccessMobileDrawerProps> = (
               onClick={() => setActiveCategory(c.key)}
               className={`px-2.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all cursor-pointer min-h-[32px] touch-manipulation active:scale-95 ${
                 activeCategory === c.key
-                  ? 'bg-blue-600 text-white shadow-xs font-black'
+                  ? 'btn-primary-theme shadow-xs font-black'
                   : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
               }`}
             >
@@ -653,7 +656,7 @@ export const QuickAccessMobileDrawer: React.FC<QuickAccessMobileDrawerProps> = (
                   key={op.id}
                   type="button"
                   onClick={() => handleSelectOperation(op.tab)}
-                  className="w-full p-3 bg-slate-50/90 hover:bg-white border border-slate-200/80 hover:border-blue-300 rounded-2xl flex items-center justify-between text-right transition-all active:scale-[0.98] cursor-pointer group min-h-[58px] touch-manipulation shadow-2xs"
+                  className="w-full p-3 bg-slate-50/90 hover:bg-white border border-slate-200/80 hover:border-[var(--theme-primary,#0891b2)] rounded-2xl flex items-center justify-between text-right transition-all active:scale-[0.98] cursor-pointer group min-h-[58px] touch-manipulation shadow-2xs"
                 >
                   <div className="flex items-center gap-3 min-w-0">
                     <div className={`p-2.5 rounded-xl border ${op.colorClass} shrink-0`}>
@@ -661,7 +664,7 @@ export const QuickAccessMobileDrawer: React.FC<QuickAccessMobileDrawerProps> = (
                     </div>
                     <div className="min-w-0">
                       <div className="flex items-center gap-2">
-                        <span className="text-xs font-black text-slate-900 group-hover:text-blue-700 transition-colors truncate">
+                        <span className="text-xs font-black text-slate-900 group-hover:text-[var(--theme-primary,#0891b2)] transition-colors truncate">
                           {op.titleFa}
                         </span>
                         <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-slate-200/70 text-slate-600 shrink-0">
@@ -673,7 +676,7 @@ export const QuickAccessMobileDrawer: React.FC<QuickAccessMobileDrawerProps> = (
                       </p>
                     </div>
                   </div>
-                  <ChevronLeft className="w-4 h-4 text-slate-400 group-hover:text-blue-700 shrink-0 mr-1.5" />
+                  <ChevronLeft className="w-4 h-4 text-slate-400 group-hover:text-[var(--theme-primary,#0891b2)] shrink-0 mr-1.5 transition-colors" />
                 </button>
               );
             })
