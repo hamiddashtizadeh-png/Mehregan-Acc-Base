@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Menu,
   Search,
@@ -17,6 +17,8 @@ import {
   Building2,
   Calendar,
   Layers,
+  Wifi,
+  WifiOff,
 } from 'lucide-react';
 import { WorkspaceTab } from './types';
 import { FoundationDataResponse, resolveIndustryUiLabels } from '../../types/foundation';
@@ -54,6 +56,24 @@ export const Topbar: React.FC<TopbarProps> = ({
   onLogout,
 }) => {
   const { mode, resolvedMode, isDark, accentConfig, openThemeModal } = useTheme();
+
+  // Network Connectivity Indicator: navigator.onLine events
+  const [isOnline, setIsOnline] = useState<boolean>(() => {
+    return typeof navigator !== 'undefined' ? navigator.onLine : true;
+  });
+
+  useEffect(() => {
+    const handleOnline = () => setIsOnline(true);
+    const handleOffline = () => setIsOnline(false);
+
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, []);
 
   const activeUser = foundationData?.activeUser;
   const industryProfile = foundationData?.industryProfile;
@@ -225,6 +245,32 @@ export const Topbar: React.FC<TopbarProps> = ({
               title={`رنگ انتخابی: ${accentConfig.nameFa}`}
             />
           </button>
+
+          {/* Network Connectivity Indicator Badge (Online / Offline Mode) */}
+          <div
+            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-bold transition-all shadow-2xs ${
+              isOnline
+                ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800'
+                : 'bg-rose-50 dark:bg-rose-950/40 text-rose-800 dark:text-rose-300 border border-rose-300 dark:border-rose-800 animate-pulse'
+            }`}
+            title={
+              isOnline
+                ? 'اتصال زنده دیتابیس برقرار است (Live Database Connection)'
+                : 'حالت آفلاین فعال است - داده‌ها در حافظه محلی ذخیره می‌شوند (Offline Mode)'
+            }
+          >
+            {isOnline ? (
+              <>
+                <Wifi className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                <span className="hidden xl:inline">آنلاین (دیتابیس)</span>
+              </>
+            ) : (
+              <>
+                <WifiOff className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400 shrink-0" />
+                <span className="font-extrabold text-[11px]">حالت آفلاین (Offline Mode)</span>
+              </>
+            )}
+          </div>
 
           <PWAInstallButton variant="compact" />
 

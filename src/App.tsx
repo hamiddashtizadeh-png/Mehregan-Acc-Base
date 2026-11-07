@@ -53,17 +53,23 @@ export default function App() {
   const [isActionInboxOpen, setIsActionInboxOpen] = useState(false);
   const [nlInitialPrompt, setNlInitialPrompt] = useState('');
 
-  // Global Keyboard Shortcut: Ctrl+K / Cmd+K
+  // Global Keyboard Shortcuts: Ctrl+K (Global Search) and Ctrl+P (Print Active Tab)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setIsGlobalSearchOpen((prev) => !prev);
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'p') {
+        // Intercept default browser print dialog to trigger targeted print flow
+        e.preventDefault();
+        import('./utils/printUtils').then(({ triggerTabPrintFlow }) => {
+          triggerTabPrintFlow(activeTab, foundationData);
+        });
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, []);
+  }, [activeTab, foundationData]);
 
   // Compute urgent action count
   const urgentActionCount = useMemo(() => {

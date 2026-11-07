@@ -199,3 +199,183 @@ export function downloadInvoiceHtml(filename: string, title: string, bodyHtml: s
     console.error('Failed to download invoice HTML:', err);
   }
 }
+
+/**
+ * Trigger print flow for the currently active workspace tab
+ * Uses existing #mehregan-print-mount infrastructure
+ */
+export async function triggerTabPrintFlow(activeTab: string, foundationData?: any): Promise<boolean> {
+  const companyName = foundationData?.settings?.companyName || 'سامانه حسابداری مهرگان';
+  const currentDate = new Date().toLocaleDateString('fa-IR');
+
+  switch (activeTab) {
+    case 'SALES': {
+      const invoices = foundationData?.salesInvoices || [];
+      const rows = invoices.slice(0, 50).map((inv: any, idx: number) => `
+        <tr>
+          <td style="text-align: center;">${idx + 1}</td>
+          <td style="text-align: center; font-family: monospace;">${inv.invoiceNumber}</td>
+          <td>${inv.customerTitleFa}</td>
+          <td style="text-align: center;">${inv.dateJalali}</td>
+          <td style="text-align: left; font-family: monospace;">${((inv.totalInvoiceAmountIrr || 0) / 10).toLocaleString('fa-IR')}</td>
+          <td style="text-align: left; font-family: monospace;">${((inv.paidAmountIrr || 0) / 10).toLocaleString('fa-IR')}</td>
+          <td style="text-align: center;">${inv.status === 'PAID' ? 'تسویه کامل' : 'در انتظار / نسیه'}</td>
+        </tr>
+      `).join('');
+
+      return printHtmlContent({
+        title: `گزارش فاکتورهای فروش - ${companyName}`,
+        bodyHtml: `
+          <div style="direction: rtl; font-family: Tahoma, sans-serif; font-size: 11px;">
+            <div style="display: flex; justify-content: space-between; border-bottom: 2px solid #0284c7; padding-bottom: 10px; margin-bottom: 15px;">
+              <div>
+                <h2 style="margin: 0; color: #0369a1; font-size: 16px;">گزارش رسمی فروش و صورت‌حساب‌ها</h2>
+                <div style="color: #64748b; font-size: 11px; margin-top: 4px;">${companyName}</div>
+              </div>
+              <div style="text-align: left; font-size: 11px; color: #475569;">
+                <div>تاریخ چاپ: ${currentDate}</div>
+                <div>تعداد فاکتورها: ${invoices.length}</div>
+              </div>
+            </div>
+            <table>
+              <thead>
+                <tr>
+                  <th style="width: 35px; text-align: center;">ردیف</th>
+                  <th style="text-align: center;">شماره فاکتور</th>
+                  <th>نام خریدار / مشتری</th>
+                  <th style="text-align: center;">تاریخ</th>
+                  <th style="text-align: left;">مبلغ کل (تومان)</th>
+                  <th style="text-align: left;">دریافتی (تومان)</th>
+                  <th style="text-align: center;">وضعیت</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${rows || '<tr><td colspan="7" style="text-align: center; padding: 12px;">هیچ فاکتوری ثبت نشده است.</td></tr>'}
+              </tbody>
+            </table>
+          </div>
+        `,
+      });
+    }
+
+    case 'INVENTORY': {
+      const items = foundationData?.items || [];
+      const rows = items.slice(0, 60).map((item: any, idx: number) => `
+        <tr>
+          <td style="text-align: center;">${idx + 1}</td>
+          <td style="text-align: center; font-family: monospace;">${item.itemCode}</td>
+          <td>${item.titleFa}</td>
+          <td>${item.model || '—'}</td>
+          <td style="text-align: center; font-family: monospace; font-weight: bold;">${(item.totalStock ?? 0).toLocaleString('fa-IR')}</td>
+          <td style="text-align: left; font-family: monospace;">${((item.salePriceIrr || 0) / 10).toLocaleString('fa-IR')}</td>
+        </tr>
+      `).join('');
+
+      return printHtmlContent({
+        title: `کاتالوگ و موجودی انبار - ${companyName}`,
+        bodyHtml: `
+          <div style="direction: rtl; font-family: Tahoma, sans-serif; font-size: 11px;">
+            <div style="display: flex; justify-content: space-between; border-bottom: 2px solid #059669; padding-bottom: 10px; margin-bottom: 15px;">
+              <div>
+                <h2 style="margin: 0; color: #047857; font-size: 16px;">فهرست موجودی انبار و کاتالوگ اقلام</h2>
+                <div style="color: #64748b; font-size: 11px; margin-top: 4px;">${companyName}</div>
+              </div>
+              <div style="text-align: left; font-size: 11px; color: #475569;">
+                <div>تاریخ چاپ: ${currentDate}</div>
+                <div>تعداد اقلام: ${items.length}</div>
+              </div>
+            </div>
+            <table>
+              <thead>
+                <tr>
+                  <th style="width: 35px; text-align: center;">ردیف</th>
+                  <th style="text-align: center;">کد کالا</th>
+                  <th>عنوان و شرح کالا</th>
+                  <th>مدل سخت‌افزاری</th>
+                  <th style="text-align: center;">موجودی</th>
+                  <th style="text-align: left;">قیمت فروش (تومان)</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${rows || '<tr><td colspan="6" style="text-align: center; padding: 12px;">کالایی ثبت نشده است.</td></tr>'}
+              </tbody>
+            </table>
+          </div>
+        `,
+      });
+    }
+
+    case 'PARTIES': {
+      const parties = foundationData?.parties || [];
+      const rows = parties.slice(0, 50).map((p: any, idx: number) => `
+        <tr>
+          <td style="text-align: center;">${idx + 1}</td>
+          <td style="text-align: center; font-family: monospace;">${p.partyCode}</td>
+          <td><strong>${p.fullName}</strong> ${p.companyTitle ? `(${p.companyTitle})` : ''}</td>
+          <td style="text-align: center; font-family: monospace;">${p.mobile || '—'}</td>
+          <td style="text-align: center;">${p.city || '—'}</td>
+          <td style="text-align: left; font-family: monospace;">${((p.transactionsSummary?.netBalanceIrr || 0) / 10).toLocaleString('fa-IR')}</td>
+        </tr>
+      `).join('');
+
+      return printHtmlContent({
+        title: `دفتر اشخاص و طرفین تجاری - ${companyName}`,
+        bodyHtml: `
+          <div style="direction: rtl; font-family: Tahoma, sans-serif; font-size: 11px;">
+            <div style="display: flex; justify-content: space-between; border-bottom: 2px solid #7c3aed; padding-bottom: 10px; margin-bottom: 15px;">
+              <div>
+                <h2 style="margin: 0; color: #6d28d9; font-size: 16px;">دفتر تفصیلی اشخاص و طرف‌های تجاری</h2>
+                <div style="color: #64748b; font-size: 11px; margin-top: 4px;">${companyName}</div>
+              </div>
+              <div style="text-align: left; font-size: 11px; color: #475569;">
+                <div>تاریخ چاپ: ${currentDate}</div>
+                <div>تعداد اشخاص: ${parties.length}</div>
+              </div>
+            </div>
+            <table>
+              <thead>
+                <tr>
+                  <th style="width: 35px; text-align: center;">ردیف</th>
+                  <th style="text-align: center;">کد حساب</th>
+                  <th>نام شخص / شرکت</th>
+                  <th style="text-align: center;">موبایل</th>
+                  <th style="text-align: center;">شهر</th>
+                  <th style="text-align: left;">تراز مانده (تومان)</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${rows || '<tr><td colspan="6" style="text-align: center; padding: 12px;">طرف تجاری یافت نشد.</td></tr>'}
+              </tbody>
+            </table>
+          </div>
+        `,
+      });
+    }
+
+    default: {
+      // General view print fallback: clone visible main or render standard printable summary
+      const mainEl = document.querySelector('main');
+      if (mainEl) {
+        return printHtmlContent({
+          title: `گزارش چاپی سامانه مهرگان - ${activeTab}`,
+          bodyHtml: `
+            <div style="direction: rtl; font-family: Tahoma, sans-serif; font-size: 11px;">
+              <div style="border-bottom: 2px solid #0284c7; padding-bottom: 8px; margin-bottom: 14px; display: flex; justify-content: space-between;">
+                <div>
+                  <h2 style="margin: 0; color: #0284c7; font-size: 15px;">${companyName}</h2>
+                  <div style="color: #64748b; font-size: 10px; margin-top: 3px;">بخش: ${activeTab}</div>
+                </div>
+                <div style="text-align: left; font-size: 10px; color: #64748b;">
+                  <div>تاریخ چاپ: ${currentDate}</div>
+                </div>
+              </div>
+              <div>${mainEl.innerHTML}</div>
+            </div>
+          `,
+        });
+      }
+      window.print();
+      return true;
+    }
+  }
+}

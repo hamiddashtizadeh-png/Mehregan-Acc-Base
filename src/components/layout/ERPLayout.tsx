@@ -8,6 +8,11 @@ import { ThemeSelectorModal } from '../theme/ThemeSelectorModal';
 import { QuickAccessMobileDrawer } from '../QuickAccessMobileDrawer';
 import { useTheme } from '../../contexts/ThemeContext';
 import { Button } from '../ui';
+import { MobileHomeScreen } from '../mobile/MobileHomeScreen';
+import { MobileDashboardView } from '../mobile/MobileDashboardView';
+import { MobileSettingsView } from '../mobile/MobileSettingsView';
+import { MobileQuickItemModal } from '../mobile/MobileQuickItemModal';
+import { MobileCashReceiveModal } from '../mobile/MobileCashReceiveModal';
 
 const SIDEBAR_COLLAPSED_STORAGE_KEY = 'mehregan_erp_sidebar_collapsed';
 
@@ -51,6 +56,8 @@ export const ERPLayout: React.FC<ERPLayoutProps> = ({
   // Mobile drawer & operations states
   const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false);
   const [isQuickOperationsOpen, setIsQuickOperationsOpen] = useState(false);
+  const [isQuickItemOpen, setIsQuickItemOpen] = useState(false);
+  const [isQuickCashReceiveOpen, setIsQuickCashReceiveOpen] = useState(false);
 
   const activeUser = foundationData?.activeUser;
   const isDefaultAdminPass = activeUser?.isInitialAdmin;
@@ -61,7 +68,7 @@ export const ERPLayout: React.FC<ERPLayoutProps> = ({
       data-layout="modern-erp"
       className="min-h-screen flex flex-col font-sans transition-colors duration-200 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 selection:bg-cyan-500/30"
     >
-      {/* 1. Desktop Fixed Sidebar (Docked to Right in RTL) */}
+      {/* 1. Desktop Fixed Sidebar (Docked to Right in RTL, hidden on mobile) */}
       <Sidebar
         activeTab={activeTab}
         onNavigateTab={onNavigateTab}
@@ -118,9 +125,37 @@ export const ERPLayout: React.FC<ERPLayoutProps> = ({
           </div>
         )}
 
-        {/* 3. Fluid Responsive Main Viewport (Full Width, No Cramped max-w-7xl) */}
-        <main className="flex-1 w-full px-3 sm:px-6 lg:px-8 py-5 pb-[calc(env(safe-area-inset-bottom,0px)+5.5rem)] md:pb-6 focus:outline-none">
-          {children}
+        {/* 3. Responsive Main Viewport: Dedicated Dycato Mobile Experience on Mobile (< md) */}
+        <main className="flex-1 w-full px-3 sm:px-6 lg:px-8 py-4 sm:py-5 pb-[calc(env(safe-area-inset-bottom,0px)+5.5rem)] md:pb-6 focus:outline-none">
+          {/* A. Mobile Native View (< 768px): Tailored Views */}
+          <div className="block md:hidden">
+            {activeTab === 'DASHBOARD' ? (
+              <MobileHomeScreen
+                foundationData={foundationData}
+                onNavigateTab={onNavigateTab}
+                onOpenQuickOperations={() => setIsQuickOperationsOpen(true)}
+                onOpenActionInbox={onOpenActionInbox}
+                urgentActionCount={urgentActionCount}
+                onOpenChangePassword={onOpenChangePassword}
+                onQuickAddItem={() => setIsQuickItemOpen(true)}
+                onQuickReceiveCash={() => setIsQuickCashReceiveOpen(true)}
+              />
+            ) : activeTab === 'SETTINGS_HEALTH' ? (
+              <MobileSettingsView
+                foundationData={foundationData}
+                onNavigateTab={onNavigateTab}
+                onRefresh={onRefresh}
+                onOpenChangePassword={onOpenChangePassword}
+              />
+            ) : (
+              children
+            )}
+          </div>
+
+          {/* B. Desktop/Tablet View (>= 768px): Standard Full Power View */}
+          <div className="hidden md:block">
+            {children}
+          </div>
         </main>
 
         {/* 4. ERP Footer */}
@@ -178,8 +213,26 @@ export const ERPLayout: React.FC<ERPLayoutProps> = ({
         companyName={foundationData?.settings?.companyName}
       />
 
+      {/* Quick New Item Bottom Sheet (Modal from Screenshot 3) */}
+      <MobileQuickItemModal
+        isOpen={isQuickItemOpen}
+        onClose={() => setIsQuickItemOpen(false)}
+        foundationData={foundationData}
+        onRefresh={onRefresh}
+      />
+
+      {/* Quick Cash Receive Bottom Sheet (Modal from Screenshot 6) */}
+      <MobileCashReceiveModal
+        isOpen={isQuickCashReceiveOpen}
+        onClose={() => setIsQuickCashReceiveOpen(false)}
+        foundationData={foundationData}
+        onRefresh={onRefresh}
+        onNavigateTab={onNavigateTab}
+      />
+
       {/* Central Theme System Selector Modal */}
       <ThemeSelectorModal isOpen={isThemeModalOpen} onClose={closeThemeModal} />
     </div>
   );
 };
+
