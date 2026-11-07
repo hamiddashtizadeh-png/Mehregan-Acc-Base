@@ -94,6 +94,9 @@ const rootWinBatchFiles = [
   'شروع_در_پنجره_مستقل.bat',
   'BACKUP_DATA.bat',
   'ساخت_میانبر_دسکتاپ.bat',
+  'اجرای_بدون_کنسول_مهرگان.vbs',
+  'اجرا_با_الکترون.bat',
+  'electron-main.cjs',
 ];
 for (const batFile of rootWinBatchFiles) {
   if (fs.existsSync(path.join(ROOT_DIR, batFile))) {

@@ -2,15 +2,15 @@
   "product": "Mehregan Business Accounting Suite",
   "version": "2.0.0",
   "stage": "Stage 2: Setup & Deployment System",
-  "builtAt": "2026-11-03T04:44:03.175Z",
+  "builtAt": "2026-11-07T16:56:23.384Z",
   "targetPlatform": "Windows x64 / Linux x64 Standalone",
   "launcherExecutable": "MehreganLauncher.bat / MehreganLauncher.sh",
   "zeroNodeDependency": true,
   "pathResolutionStrategy": "INSTALL_DIR_RELATIVE (path.dirname(import.meta.url))",
-  "totalFilesCount": 57,
-  "totalSizeBytes": 6438853,
-  "totalSizeFormatted": "6.14 MB",
-  "manifestSignature": "7cac5bdf139345b10ac1dc3904a1e667cdd18cfc2d55c2ceb145043a1714abad",
+  "totalFilesCount": 68,
+  "totalSizeBytes": 7114104,
+  "totalSizeFormatted": "6.78 MB",
+  "manifestSignature": "e39d20b5efb85379a0898daea8b7c91055a1f441814962c0961b94aef28a7895",
   "criticalDirectories": {
     "frontendBuild": "dist/",
     "backendServer": "server.ts",
@@ -76,6 +76,46 @@
       "sha256": "837033929aa085d30832dc5188149481684b9fed353ebdcf8eb6eb5d43c6e39d"
     },
     {
+      "path": "dist/assets/aistudio/Screenshot_2026-11-05_105347_0d541d89.png",
+      "size": 75312,
+      "sha256": "0d541d89101450b8581738d409a458acb18674458a86dbdf73403bc0e5e3d663"
+    },
+    {
+      "path": "dist/assets/aistudio/Screenshot_2026-11-05_105400_c8ceba66.png",
+      "size": 50119,
+      "sha256": "c8ceba66a85ecf0a59a5dba688d5976ce2eca9b9d50c7a513096d17346662013"
+    },
+    {
+      "path": "dist/assets/aistudio/Screenshot_2026-11-05_105411_0a2bd6f4.png",
+      "size": 99812,
+      "sha256": "0a2bd6f4a1407544987ed410459673ec50e001fb7c949a76e8cd2e403f50f35a"
+    },
+    {
+      "path": "dist/assets/aistudio/Screenshot_2026-11-05_105416_1a410de0.png",
+      "size": 98259,
+      "sha256": "1a410de0d62e0bacbfabcc34c5749258f98fab25e523f3a06049c853fa80dd76"
+    },
+    {
+      "path": "dist/assets/aistudio/Screenshot_2026-11-05_105438_a3e02e5d.png",
+      "size": 59818,
+      "sha256": "a3e02e5dd10e40ac71bfd1bc56f366432fe72a726cf9115732b011cb3c9df81a"
+    },
+    {
+      "path": "dist/assets/aistudio/Screenshot_2026-11-05_105454_c3781b43.png",
+      "size": 48995,
+      "sha256": "c3781b438f689af8fbe8c23422ee03d885a34716698519687b41c2b9b14b0649"
+    },
+    {
+      "path": "dist/assets/aistudio/Screenshot_2026-11-05_105535_e844acb8.png",
+      "size": 78116,
+      "sha256": "e844acb84722c9dc503b284fe6a4f28401cd5dff36a6ec0fd941e79dd396642d"
+    },
+    {
+      "path": "dist/assets/aistudio/Screenshot_2026-11-05_105540_fde37316.png",
+      "size": 74213,
+      "sha256": "fde37316c7cf8896924b1aa08bc1afe8eec0a60fa06b088c296419567ec8744c"
+    },
+    {
       "path": "dist/assets/aistudio/ca0f2dfe4f5f419f0dd8939d2a1ea538_80cf89e5.webp",
       "size": 42428,
       "sha256": "80cf89e5b0131ee34bfd6897a68ac977e0d917515bbff7b68b0d121c74b31abc"
@@ -136,14 +176,14 @@
       "sha256": "d3dd3e9f27d5ca2d96936d669a1d241ce61935708390543de743d73cd1d92e1e"
     },
     {
-      "path": "dist/assets/index-BBZLsV68.css",
-      "size": 223169,
-      "sha256": "279b1621c5739abaa52ce2ca92ac5e9d2b92673d6c7f219ec53540c82b61284f"
+      "path": "dist/assets/index-9sfOpixh.js",
+      "size": 3113701,
+      "sha256": "e3a003107e46dc587b0224571649ce58e5ee92feafde0e0ce7fcd6086084df51"
     },
     {
-      "path": "dist/assets/index-CofUqn8j.js",
-      "size": 3038378,
-      "sha256": "00536763c46deca41d43ef8a3dfd18dc027a373aff7a34601591708f43e71c50"
+      "path": "dist/assets/index-BuELbJIF.css",
+      "size": 231283,
+      "sha256": "bb29220d4f8b13cfb44f4d84010d6131741db3325b6f81823ba1f8a5de956afc"
     },
     {
       "path": "dist/favicon.ico",
@@ -158,7 +198,7 @@
     {
       "path": "dist/index.html",
       "size": 5569,
-      "sha256": "6de7182d46302a293ee81cb2d7e2d26636e08b4cdc19b0746f57a5b7a5794b95"
+      "sha256": "15242890bade688660c4764c83e2bac146d2263212fe5085ad519c6fbd6313d8"
     },
     {
       "path": "dist/manifest.webmanifest",
@@ -187,13 +227,18 @@
     },
     {
       "path": "dist/sw.js",
-      "size": 4832,
-      "sha256": "c75cb46ef1962f5f69be30b2e1150f2fda49c5343ecebd5ea58b71bb4df415a4"
+      "size": 5632,
+      "sha256": "aebc7954d2fe3f1e7891087cb6b917b0190e7b8883464f895839d2c6b4477477"
     },
     {
       "path": "dist/workbox-afac4cd2.js",
       "size": 174524,
       "sha256": "eacbe6e43e5f9e235bf460631a1098df7866e61b0fef1ebaf9bb0089cc98aa7d"
+    },
+    {
+      "path": "electron-main.cjs",
+      "size": 3798,
+      "sha256": "6b9998944b870a4e5372af1e660396a85665e4e3102a4f88aa596b14d6555cc7"
     },
     {
       "path": "launcher/mehregan-launcher.bat",
@@ -286,14 +331,24 @@
       "sha256": "1bc33c8cac6e52d5a2be2d17269d2ca9774e7a7bc1bb0987d5b0a15da917faa7"
     },
     {
+      "path": "اجرا_با_الکترون.bat",
+      "size": 1445,
+      "sha256": "df995339b80aa1e9f2e2a25585543124ecea5f092cc5b4c66e24dcfd222faa0d"
+    },
+    {
+      "path": "اجرای_بدون_کنسول_مهرگان.vbs",
+      "size": 1001,
+      "sha256": "2a0e5b114afb53d9c961205f2c45637d24f11a5d1bc3db58cfdbe2675d53c3f8"
+    },
+    {
       "path": "راهنمای_جامع_اجرا_در_هر_سیستم.txt",
       "size": 6949,
       "sha256": "434cdf0ceb77ae9fd9cc047b62b2ed0ed0bb7e6be225725c3f2f49c3cc21b1c1"
     },
     {
       "path": "ساخت_میانبر_دسکتاپ.bat",
-      "size": 1369,
-      "sha256": "d7f43723646191aac5aadbdb1753dc9c0d891f82f0ed34ac6cc0b551f0b9032c"
+      "size": 1495,
+      "sha256": "d182eb89eb5390e41ca07eec68065ce5c32473b62cd348a17f0e631ff8c4aeab"
     },
     {
       "path": "شروع_برنامه_مهرگان.bat",

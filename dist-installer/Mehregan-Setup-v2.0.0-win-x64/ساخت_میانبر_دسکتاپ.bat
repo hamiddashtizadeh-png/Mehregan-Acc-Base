@@ -10,11 +10,11 @@ echo    ایجاد آیکون میانبر (Shortcut) سامانه مهرگان 
 echo ==============================================================================
 echo.
 
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$WshShell = New-Object -ComObject WScript.Shell; $DesktopPath = [Environment]::GetFolderPath('Desktop'); $Shortcut = $WshShell.CreateShortcut(\"$DesktopPath\سامانه حسابداری مهرگان.lnk\"); $Shortcut.TargetPath = \"%~dp0START_MEHREGAN.bat\"; $Shortcut.WorkingDirectory = \"%~dp0\"; $Shortcut.WindowStyle = 1; $Shortcut.Description = 'راه‌اندازی سامانه جامع حسابداری و مدیریت کسب‌وکار مهرگان'; $Shortcut.Save();"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$WshShell = New-Object -ComObject WScript.Shell; $DesktopPath = [Environment]::GetFolderPath('Desktop'); $Shortcut = $WshShell.CreateShortcut(\"$DesktopPath\سامانه حسابداری مهرگان.lnk\"); $Shortcut.TargetPath = \"wscript.exe\"; $Shortcut.Arguments = \"`\"%~dp0اجرای_بدون_کنسول_مهرگان.vbs`\"\"; $Shortcut.WorkingDirectory = \"%~dp0\"; $Shortcut.WindowStyle = 1; $Shortcut.Description = 'راه‌اندازی سامانه جامع حسابداری و مدیریت کسب‌وکار مهرگان'; $Shortcut.Save();"
 
 if %errorlevel% equ 0 (
     echo [موفقیت] آیکون «سامانه حسابداری مهرگان» با موفقیت روی دسکتاپ شما ساخته شد!
-    echo اکنون می‌توانید مستقیماً از روی دسکتاپ برنامه را اجرا فرمایید.
+    echo اکنون بدون باز شدن پنجره سیاه کنسول، مستقیماً از روی دسکتاپ پنجره مستقل برنامه باز خواهد شد.
 ) else (
     echo [خطا] امکان ساخت میانبر روی دسکتاپ وجود نداشت.
 )
