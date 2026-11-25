@@ -20,6 +20,7 @@ import {
   ChevronRight,
   ChevronLeft,
   LogOut,
+  FileCheck2,
 } from 'lucide-react';
 import { WorkspaceTab, NavItemConfig } from './types';
 import { FoundationDataResponse, resolveIndustryUiLabels } from '../../types/foundation';
@@ -218,6 +219,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
           icon: ShoppingCart,
           group: 'COMMERCE',
           visible: effectivePrimaryTabId !== 'SALES',
+        },
+        {
+          id: 'MEHREGAN_DEDICATED_INVOICE',
+          titleFa: 'فاکتور اختصاصی مهرگان',
+          shortTitleFa: 'فاکتور مهرگان',
+          icon: FileCheck2,
+          badgeFa: 'افزونه',
+          badgeColor: 'bg-blue-500/15 text-blue-700 dark:text-blue-300 border border-blue-500/30',
+          group: 'COMMERCE',
+          visible: profileCode === 'CCTV_SECURITY' || activeTab === 'MEHREGAN_DEDICATED_INVOICE',
         },
         {
           id: 'PURCHASES',

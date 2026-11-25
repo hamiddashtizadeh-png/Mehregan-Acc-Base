@@ -112,6 +112,8 @@ export const BusinessFeaturesHubView: React.FC<BusinessFeaturesHubViewProps> = (
     if (feature.status === 'ACTIVE') {
       if (feature.id === 'FEAT_NATURAL_LANGUAGE_ACTIONS_AI' && onOpenNlAction) {
         onOpenNlAction();
+      } else if (feature.id === 'FEAT_AI_DOCUMENT_VISION_SCANNER') {
+        window.dispatchEvent(new CustomEvent('open-ai-doc-scanner'));
       } else if (feature.targetTab) {
         onNavigateTab(feature.targetTab);
       }

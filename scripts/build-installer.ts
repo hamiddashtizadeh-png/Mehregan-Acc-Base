@@ -66,14 +66,18 @@ if (fs.existsSync(srcMigrationsDir)) {
 
 // Copy Launchers
 console.log('   کپی اسکریپت‌های اجرایی Launcher...');
-fs.copyFileSync(
-  path.join(ROOT_DIR, 'launcher', 'mehregan-launcher.sh'),
-  path.join(pkgLauncherDir, 'mehregan-launcher.sh')
-);
-fs.copyFileSync(
-  path.join(ROOT_DIR, 'launcher', 'mehregan-launcher.bat'),
-  path.join(pkgLauncherDir, 'mehregan-launcher.bat')
-);
+const launcherFiles = [
+  'mehregan-launcher.sh',
+  'mehregan-launcher.bat',
+  'win-launcher.cjs',
+  'win-start.bat',
+];
+for (const lf of launcherFiles) {
+  const srcLf = path.join(ROOT_DIR, 'launcher', lf);
+  if (fs.existsSync(srcLf)) {
+    fs.copyFileSync(srcLf, path.join(pkgLauncherDir, lf));
+  }
+}
 fs.chmodSync(path.join(pkgLauncherDir, 'mehregan-launcher.sh'), 0o755);
 
 // Root level executable shortcuts for easy launching
@@ -86,6 +90,19 @@ fs.copyFileSync(
   path.join(PACKAGE_DIR, 'MehreganLauncher.bat')
 );
 fs.chmodSync(path.join(PACKAGE_DIR, 'MehreganLauncher.sh'), 0o755);
+
+// Copy Windows Icon (.ico) to package/public/mehregan.ico and root mehregan.ico
+const pkgPublicDir = path.join(PACKAGE_DIR, 'public');
+fs.mkdirSync(pkgPublicDir, { recursive: true });
+for (const iconName of ['mehregan.ico', 'favicon.ico', 'pwa-192x192.png']) {
+  const srcIcon = path.join(ROOT_DIR, 'public', iconName);
+  if (fs.existsSync(srcIcon)) {
+    fs.copyFileSync(srcIcon, path.join(pkgPublicDir, iconName));
+    if (iconName === 'mehregan.ico') {
+      fs.copyFileSync(srcIcon, path.join(PACKAGE_DIR, 'mehregan.ico'));
+    }
+  }
+}
 
 // Copy 1-Click Root Launchers and Persian Guides
 const rootWinBatchFiles = [

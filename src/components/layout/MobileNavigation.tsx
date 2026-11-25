@@ -28,6 +28,7 @@ import {
   Palette,
   ChevronLeft,
   Bot,
+  FileCheck2,
 } from 'lucide-react';
 import { WorkspaceTab } from './types';
 import { FoundationDataResponse, resolveIndustryUiLabels } from '../../types/foundation';
@@ -182,6 +183,14 @@ export const MobileNavigation: React.FC<MobileNavigationProps> = ({
         icon: ShoppingCart,
         groupFa: 'عملیات تجاری',
         visible: true,
+      },
+      {
+        id: 'MEHREGAN_DEDICATED_INVOICE',
+        titleFa: 'فاکتور اختصاصی مهرگان',
+        subFa: 'افزونه مستقل صدور فاکتور و الگوهای دوربین مداربسته',
+        icon: FileCheck2,
+        groupFa: 'عملیات تجاری',
+        visible: profileCode === 'CCTV_SECURITY' || activeTab === 'MEHREGAN_DEDICATED_INVOICE',
       },
       {
         id: 'PURCHASES',

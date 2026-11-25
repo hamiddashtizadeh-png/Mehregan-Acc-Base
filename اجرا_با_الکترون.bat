@@ -1,46 +1,31 @@
 @echo off
 chcp 65001 >nul 2>&1
-title Mehregan ERP - اجرای بومی با Electron
+title Mehregan ERP - اجرای بومی با Electron (ایزوله)
 color 0B
 
 cd /d "%~dp0"
 
-echo ==============================================================================
-echo    سامانه مهرگان — راه‌اندازی در قالب اپلیکیشن ویندوز با Electron
-echo ==============================================================================
-echo.
-
-rem 1. Check Node.js
 where node >nul 2>&1
-if %errorlevel% equ 0 goto NODE_READY
-
-if exist "C:\Program Files\nodejs\node.exe" (
-    set "PATH=%PATH%;C:\Program Files\nodejs"
-    goto NODE_READY
-)
-if exist "%LOCALAPPDATA%\Programs\node\node.exe" (
-    set "PATH=%PATH%;%LOCALAPPDATA%\Programs\node"
-    goto NODE_READY
+if %errorlevel% neq 0 (
+    if exist "C:\Program Files\nodejs\node.exe" set "PATH=%PATH%;C:\Program Files\nodejs"
+    if exist "%LOCALAPPDATA%\Programs\node\node.exe" set "PATH=%PATH%;%LOCALAPPDATA%\Programs\node"
+    if exist "%~dp0runtime\node.exe" set "PATH=%~dp0runtime;%PATH%"
 )
 
-echo [خطا] نرم‌افزار Node.js روی سیستم شما یافت نشد.
-pause
-exit /b 1
-
-:NODE_READY
-rem 2. Check and install dependencies if missing
-if not exist "%~dp0node_modules\" (
-    echo [1/3] در حال نصب بسته‌های اولیه...
+if not exist "%~dp0node_modules\tsx\" (
+    echo [1/2] در حال نصب بسته‌های اولیه...
     call npm install
 )
 
-rem 3. Start local server in the background
-echo [2/3] در حال راه‌اندازی سرور پردازش حسابداری در پس‌زمینه...
-start /b cmd /c "npm run dev" >nul 2>&1
+set "MEHREGAN_STANDALONE=1"
+set "MEHREGAN_AUTO_PORT=1"
+set "MEHREGAN_PORT_PREF=47831"
+if exist "%~dp0dist\index.html" set "NODE_ENV=production"
 
-echo [3/3] در حال اجرای پنجره دسکتاپ Electron...
-powershell -NoProfile -ExecutionPolicy Bypass -Command "Start-Sleep -Seconds 3; npx electron electron-main.cjs"
-
-echo.
-echo برنامه خاتمه یافت.
+echo [2/2] در حال اجرای پنجره مستقل دسکتاپ مهرگان...
+if exist "%~dp0node_modules\electron\dist\electron.exe" (
+    start "" "%~dp0node_modules\electron\dist\electron.exe" "%~dp0electron-main.cjs"
+) else (
+    node "%~dp0launcher\win-launcher.cjs"
+)
 exit /b 0

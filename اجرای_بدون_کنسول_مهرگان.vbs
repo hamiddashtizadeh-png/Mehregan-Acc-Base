@@ -1,23 +1,31 @@
 ' ==============================================================================
-' Mehregan ERP - Silent Native Windows Launcher (Without Command Prompt Window)
-' سامانه حسابداری و مدیریت کسب‌وکار مهرگان - اجرای بی‌صدا بدون پنجره سیاه کنسول
+' Mehregan ERP - Single-Click Silent Desktop Launcher
+' اجرای مستقیم، بی‌صدا و بدون تداخل سامانه حسابداری مهرگان روی ویندوز
 ' ==============================================================================
 
 Option Explicit
 
-Dim WshShell, FSO, CurrentDirectory, StartBatchPath, AppCmd
+Dim WshShell, FSO, CurrentDirectory, WinStartBat, NeedsInstall, WindowMode
 
 Set WshShell = CreateObject("WScript.Shell")
 Set FSO = CreateObject("Scripting.FileSystemObject")
 
-' Get directory of this VBS script
 CurrentDirectory = FSO.GetParentFolderName(WScript.ScriptFullName)
+WinStartBat = CurrentDirectory & "\launcher\win-start.bat"
 
-' 1. Check and start the server in hidden background process (WindowStyle = 0)
-StartBatchPath = CurrentDirectory & "\START_MEHREGAN.bat"
+' Show console ONLY on first-ever setup if node_modules is missing; otherwise run 100% silently (0)
+NeedsInstall = Not FSO.FolderExists(CurrentDirectory & "\node_modules\tsx")
+If NeedsInstall Then
+  WindowMode = 1
+Else
+  WindowMode = 0
+End If
 
-' Launch the server silently in the background
-WshShell.Run "cmd.exe /c """ & CurrentDirectory & "\شروع_در_پنجره_مستقل.bat""", 0, False
+If FSO.FileExists(WinStartBat) Then
+  WshShell.Run "cmd.exe /c """ & WinStartBat & """", WindowMode, False
+Else
+  WshShell.Run "cmd.exe /c """ & CurrentDirectory & "\START_MEHREGAN.bat""", 1, False
+End If
 
 Set WshShell = Nothing
 Set FSO = Nothing

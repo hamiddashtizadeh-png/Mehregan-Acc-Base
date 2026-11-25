@@ -35,6 +35,7 @@ import { WholesaleDistributionView } from './components/WholesaleDistributionVie
 import { MobileElectronicsManagementView } from './components/MobileElectronicsManagementView';
 import { ServicesContractingView } from './components/ServicesContractingView';
 import { InstallerPortalView } from './components/InstallerPortalView';
+import { MehreganInvoiceAddonView } from './addons/mehregan-invoice/MehreganInvoiceAddonView';
 import { Button, Card } from './components/ui';
 
 export default function App() {
@@ -197,6 +198,8 @@ export default function App() {
     foundationData?.industryProfile?.features?.enableInstallationServices ?? true;
   const enableDoubleEntryAccounting =
     foundationData?.settings?.enableDoubleEntryAccounting !== false;
+  const enableMehreganDedicatedInvoice =
+    (foundationData?.industryProfile?.code || 'CCTV_SECURITY') === 'CCTV_SECURITY';
 
   useEffect(() => {
     if (!enableInstallationServices && activeTab === 'INSTALLATION') {
@@ -205,7 +208,10 @@ export default function App() {
     if (!enableDoubleEntryAccounting && activeTab === 'ACCOUNTING') {
       setActiveTab('DASHBOARD');
     }
-  }, [enableInstallationServices, enableDoubleEntryAccounting, activeTab]);
+    if (!enableMehreganDedicatedInvoice && activeTab === 'MEHREGAN_DEDICATED_INVOICE') {
+      setActiveTab('DASHBOARD');
+    }
+  }, [enableInstallationServices, enableDoubleEntryAccounting, enableMehreganDedicatedInvoice, activeTab]);
 
   const handleSwitchUser = async (userId: number) => {
     try {
@@ -438,6 +444,9 @@ export default function App() {
             foundationData={foundationData}
             onRefresh={fetchFoundationData}
           />
+        )}
+        {activeTab === 'MEHREGAN_DEDICATED_INVOICE' && enableMehreganDedicatedInvoice && (
+          <MehreganInvoiceAddonView />
         )}
         {activeTab === 'PURCHASES' && (
           <PurchasesManagementView

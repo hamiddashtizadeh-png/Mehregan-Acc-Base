@@ -21,6 +21,7 @@ import {
   Layers,
   Smartphone,
   BookOpen,
+  Camera,
 } from 'lucide-react';
 
 export type FeatureCategory =
@@ -390,6 +391,22 @@ export const BUSINESS_FEATURES_REGISTRY: BusinessFeatureItem[] = [
     colorClass: 'bg-blue-100 text-blue-800 border-blue-300',
     actionLabelFa: 'اجرای عملیات هوشمند AI',
     keywords: ['هوش مصنوعی', 'زبان طبیعی', 'gemini', 'دریافت', 'پرداخت', 'فاکتور'],
+    isInstallerRelevant: true,
+  },
+  {
+    id: 'FEAT_AI_DOCUMENT_VISION_SCANNER',
+    category: 'SMART_BUSINESS',
+    categoryFa: 'قابلیت‌های هوشمند',
+    titleFa: 'اسکن و بینایی هوشمند فاکتور و اسناد (Gemini Vision)',
+    shortDescFa: 'بارگذاری یا عکاسی از فاکتور خرید/فروش، رسید POS، چک یا فیش و ثبت پس از بازبینی',
+    businessValueFa: 'حذف کامل ورود دستی اقلام فاکتورهای کاغذی و جلوگیری از خطای انسانی در ثبت مبالغ',
+    status: 'ACTIVE',
+    statusFa: 'فعال و عملیاتی',
+    statusDescFa: 'مجهز به پردازش تصویر با مدل هوش مصنوعی Gemini و ثبت خودکار در حسابداری با تأیید کاربر',
+    icon: Camera,
+    colorClass: 'bg-emerald-100 text-emerald-800 border-emerald-300',
+    actionLabelFa: 'اسکن عکس فاکتور یا سند',
+    keywords: ['اسکن', 'فاکتور', 'عکس', 'دوربین', 'رسید', 'قبض', 'هوش مصنوعی', 'بینایی', 'gemini'],
     isInstallerRelevant: true,
   },
   {

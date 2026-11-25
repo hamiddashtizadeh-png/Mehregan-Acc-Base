@@ -30,6 +30,8 @@ import {
   Smartphone,
   CheckCircle2,
   ChevronLeft,
+  Camera,
+  FileCheck2,
 } from 'lucide-react';
 import { FoundationDataResponse } from '../types/foundation';
 
@@ -96,7 +98,19 @@ export const QuickAccessMobileDrawer: React.FC<QuickAccessMobileDrawerProps> = (
 
   // Master catalog of all real system operations
   const allOperations: OperationItem[] = [
-    // 0. FEATURES HUB
+    // 0. AI DOCUMENT SCANNER
+    {
+      id: 'OP_AI_DOCUMENT_SCANNER',
+      tab: 'AI_DOC_SCANNER',
+      category: 'SETTINGS',
+      categoryFa: 'هوش مصنوعی',
+      titleFa: 'اسکن هوشمند فاکتور و اسناد (Gemini Vision)',
+      descriptionFa: 'عکاسی از فاکتور خرید، فروش، چک یا فیش بانکی و ثبت خودکار در حسابداری پس از تأیید',
+      icon: Camera,
+      colorClass: 'bg-emerald-600 text-white border-emerald-700',
+      keywords: ['اسکن', 'فاکتور', 'عکس', 'رسید', 'چک', 'هوش مصنوعی', 'قبض', 'vision'],
+    },
+    // 0.1 FEATURES HUB
     {
       id: 'OP_BUSINESS_FEATURES_HUB',
       tab: 'BUSINESS_FEATURES_HUB',
@@ -152,6 +166,18 @@ export const QuickAccessMobileDrawer: React.FC<QuickAccessMobileDrawerProps> = (
       icon: RotateCcw,
       colorClass: 'bg-rose-50 text-rose-700 border-rose-200',
       keywords: ['مرجوعی', 'برگشت', 'عودت', 'ابطال'],
+    },
+    {
+      id: 'OP_MEHREGAN_DEDICATED_INVOICE',
+      tab: 'MEHREGAN_DEDICATED_INVOICE',
+      category: 'SALES',
+      categoryFa: 'افزونه مستقل فروش',
+      titleFa: 'فاکتور اختصاصی مهرگان',
+      descriptionFa: 'صدور فاکتور و پیش‌فاکتور تخصصی صنف دوربین مداربسته Tiandy (کاملاً مجزا)',
+      icon: FileCheck2,
+      colorClass: 'bg-blue-50 text-blue-700 border-blue-200',
+      keywords: ['فاکتور اختصاصی', 'مهرگان', 'تیاندی', 'tiandy', 'فاکتورا', 'پیش‌فاکتور'],
+      industryOnly: 'CCTV_SECURITY',
     },
 
     // 2. PURCHASES
@@ -549,7 +575,11 @@ export const QuickAccessMobileDrawer: React.FC<QuickAccessMobileDrawerProps> = (
   ];
 
   const handleSelectOperation = (tab: string) => {
-    onNavigate(tab);
+    if (tab === 'AI_DOC_SCANNER') {
+      window.dispatchEvent(new CustomEvent('open-ai-doc-scanner'));
+    } else {
+      onNavigate(tab);
+    }
     onClose();
   };
 

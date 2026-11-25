@@ -26,32 +26,73 @@ function createSolidPng(width, height) {
   // Raw Image Data (Filter byte + RGBA for each pixel)
   const rowSize = 1 + width * 4;
   const rawData = Buffer.alloc(height * rowSize);
+  const cornerRadius = width * 0.22;
 
   for (let y = 0; y < height; y++) {
     const rowOffset = y * rowSize;
     rawData[rowOffset] = 0; // Filter type None
     for (let x = 0; x < width; x++) {
       const pxOffset = rowOffset + 1 + x * 4;
-      
-      const cx = width / 2;
-      const cy = height / 2;
-      const dx = x - cx;
-      const dy = y - cy;
-      const dist = Math.sqrt(dx * dx + dy * dy);
-      const maxDist = width / 2;
 
-      if (dist < maxDist * 0.95) {
-        const glow = Math.max(0, 1 - dist / (maxDist * 0.8));
-        rawData[pxOffset] = Math.min(255, Math.floor(15 + glow * 40));     // R
-        rawData[pxOffset + 1] = Math.min(255, Math.floor(23 + glow * 140)); // G
-        rawData[pxOffset + 2] = Math.min(255, Math.floor(42 + glow * 200)); // B
-        rawData[pxOffset + 3] = 255;                                        // Alpha
-      } else {
-        rawData[pxOffset] = 15;
-        rawData[pxOffset + 1] = 23;
-        rawData[pxOffset + 2] = 42;
-        rawData[pxOffset + 3] = 255;
+      // Rounded-square alpha mask
+      const nx = x + 0.5;
+      const ny = y + 0.5;
+      let inside = true;
+      const dxL = cornerRadius - nx;
+      const dxR = nx - (width - cornerRadius);
+      const dyT = cornerRadius - ny;
+      const dyB = ny - (height - cornerRadius);
+      if (dxL > 0 && dyT > 0 && dxL * dxL + dyT * dyT > cornerRadius * cornerRadius) inside = false;
+      if (dxR > 0 && dyT > 0 && dxR * dxR + dyT * dyT > cornerRadius * cornerRadius) inside = false;
+      if (dxL > 0 && dyB > 0 && dxL * dxL + dyB * dyB > cornerRadius * cornerRadius) inside = false;
+      if (dxR > 0 && dyB > 0 && dxR * dxR + dyB * dyB > cornerRadius * cornerRadius) inside = false;
+
+      if (!inside) {
+        rawData[pxOffset] = 0;
+        rawData[pxOffset + 1] = 0;
+        rawData[pxOffset + 2] = 0;
+        rawData[pxOffset + 3] = 0;
+        continue;
       }
+
+      // Normalized coords [-1, 1]
+      const ux = (nx / width) * 2 - 1;
+      const uy = (ny / height) * 2 - 1;
+      const radial = Math.sqrt(ux * ux + uy * uy);
+
+      // Emerald + Deep Navy background gradient
+      let r = Math.max(8, Math.min(35, Math.floor(15 + (1 - radial) * 14)));
+      let g = Math.max(20, Math.min(95, Math.floor(35 + (1 - radial) * 48)));
+      let b = Math.max(35, Math.min(115, Math.floor(58 + (1 - radial) * 42)));
+
+      // Crisp emerald border ring
+      if (Math.abs(ux) > 0.86 || Math.abs(uy) > 0.86) {
+        r = 16;
+        g = 185;
+        b = 129;
+      }
+
+      // Stylized "M" emblem in bright emerald/cyan & gold accent diamond
+      const inLeftPillar = ux >= -0.52 && ux <= -0.34 && uy >= -0.45 && uy <= 0.45;
+      const inRightPillar = ux >= 0.34 && ux <= 0.52 && uy >= -0.45 && uy <= 0.45;
+      const inLeftDiag = ux >= -0.42 && ux <= 0.04 && Math.abs(uy - (ux * 0.95 + 0.08)) <= 0.12 && uy >= -0.42 && uy <= 0.22;
+      const inRightDiag = ux >= -0.04 && ux <= 0.42 && Math.abs(uy - (-ux * 0.95 + 0.08)) <= 0.12 && uy >= -0.42 && uy <= 0.22;
+      const inDiamond = Math.abs(ux) + Math.abs(uy - 0.34) <= 0.14;
+
+      if (inDiamond) {
+        r = 250;
+        g = 204;
+        b = 21;
+      } else if (inLeftPillar || inRightPillar || inLeftDiag || inRightDiag) {
+        r = 52;
+        g = 211;
+        b = 153;
+      }
+
+      rawData[pxOffset] = r;
+      rawData[pxOffset + 1] = g;
+      rawData[pxOffset + 2] = b;
+      rawData[pxOffset + 3] = 255;
     }
   }
 
@@ -60,6 +101,35 @@ function createSolidPng(width, height) {
   const iendChunk = createChunk('IEND', Buffer.alloc(0));
 
   return Buffer.concat([signature, ihdrChunk, idatChunk, iendChunk]);
+}
+
+function buildMultiResIco(entries) {
+  // ICONDIR (6 bytes) + ICONDIRENTRY (16 bytes each)
+  const count = entries.length;
+  const headerSize = 6 + count * 16;
+  const header = Buffer.alloc(headerSize);
+  header.writeUInt16LE(0, 0); // Reserved
+  header.writeUInt16LE(1, 2); // Type: 1 = ICO
+  header.writeUInt16LE(count, 4);
+
+  let offset = headerSize;
+  const buffers = [header];
+
+  entries.forEach(({ size, png }, idx) => {
+    const entryOffset = 6 + idx * 16;
+    header[entryOffset] = size >= 256 ? 0 : size;
+    header[entryOffset + 1] = size >= 256 ? 0 : size;
+    header[entryOffset + 2] = 0; // Color count
+    header[entryOffset + 3] = 0; // Reserved
+    header.writeUInt16LE(1, entryOffset + 4); // Color planes
+    header.writeUInt16LE(32, entryOffset + 6); // Bits per pixel
+    header.writeUInt32LE(png.length, entryOffset + 8);
+    header.writeUInt32LE(offset, entryOffset + 12);
+    offset += png.length;
+    buffers.push(png);
+  });
+
+  return Buffer.concat(buffers);
 }
 
 function createChunk(type, data) {
@@ -95,7 +165,6 @@ async function run() {
     { name: 'pwa-512x512.png', size: 512 },
     { name: 'pwa-maskable-512x512.png', size: 512 },
     { name: 'apple-touch-icon.png', size: 180 },
-    { name: 'favicon.ico', size: 32 }
   ];
 
   for (const { name, size } of sizes) {
@@ -104,6 +173,15 @@ async function run() {
     fs.writeFileSync(filePath, pngBuf);
     console.log(`Generated ${name} (${size}x${size})`);
   }
+
+  const icoEntries = [16, 32, 48, 64, 256].map((size) => ({
+    size,
+    png: createSolidPng(size, size),
+  }));
+  const icoBuffer = buildMultiResIco(icoEntries);
+  fs.writeFileSync(path.join(publicDir, 'mehregan.ico'), icoBuffer);
+  fs.writeFileSync(path.join(publicDir, 'favicon.ico'), icoBuffer);
+  console.log('Generated multi-resolution Windows ICO: mehregan.ico & favicon.ico');
 }
 
 run().catch(console.error);

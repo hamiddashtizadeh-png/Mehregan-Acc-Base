@@ -19,6 +19,7 @@ import {
   Layers,
   Wifi,
   WifiOff,
+  Camera,
 } from 'lucide-react';
 import { WorkspaceTab } from './types';
 import { FoundationDataResponse, resolveIndustryUiLabels } from '../../types/foundation';
@@ -34,6 +35,7 @@ interface TopbarProps {
   onOpenMobileMenu: () => void;
   onOpenGlobalSearch: () => void;
   onOpenNlAction: () => void;
+  onOpenDocScanner?: () => void;
   onOpenActionInbox: () => void;
   urgentActionCount: number;
   onOpenChangePassword: () => void;
@@ -49,6 +51,7 @@ export const Topbar: React.FC<TopbarProps> = ({
   onOpenMobileMenu,
   onOpenGlobalSearch,
   onOpenNlAction,
+  onOpenDocScanner,
   onOpenActionInbox,
   urgentActionCount,
   onOpenChangePassword,
@@ -88,6 +91,11 @@ export const Topbar: React.FC<TopbarProps> = ({
         return { title: 'مرکز امکانات و قابلیت‌ها', sub: 'درگاه یکپارچه امکانات پیشرفته و ابزارهای توسعه' };
       case 'SALES':
         return { title: uiLabels.salesTabTitleFa || 'فروش و فاکتورها', sub: 'صدور فاکتور، تسویه و پیش‌فاکتور' };
+      case 'MEHREGAN_DEDICATED_INVOICE':
+        return {
+          title: 'فاکتور اختصاصی مهرگان',
+          sub: 'افزونه مستقل صدور فاکتور و پیش‌فاکتور تخصصی صنف دوربین مداربسته',
+        };
       case 'PURCHASES':
         return { title: uiLabels.purchasesTabTitleFa || 'خرید و تدارکات', sub: 'فاکتور خرید، تأمین‌کنندگان و هزینه‌ها' };
       case 'INVENTORY':
@@ -206,6 +214,23 @@ export const Topbar: React.FC<TopbarProps> = ({
             <span className="hidden sm:inline">عملیات هوشمند</span>
             <span className="text-[10px] bg-cyan-600 text-white font-mono px-1 py-0.2 rounded font-black">
               AI
+            </span>
+          </button>
+
+          {/* 2.5 AI Document & Invoice Vision Scanner Trigger */}
+          <button
+            type="button"
+            onClick={() => {
+              if (onOpenDocScanner) onOpenDocScanner();
+              else window.dispatchEvent(new CustomEvent('open-ai-doc-scanner'));
+            }}
+            className="flex items-center gap-1.5 bg-gradient-to-r from-emerald-50 to-teal-50 dark:from-emerald-950/40 dark:to-teal-950/40 hover:from-emerald-100 hover:to-teal-100 text-emerald-800 dark:text-emerald-200 border border-emerald-200/80 dark:border-emerald-800 px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-black transition-all cursor-pointer shadow-2xs"
+            title="اسکن و تحلیل هوشمند عکس فاکتور و رسید (Gemini Vision)"
+          >
+            <Camera className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+            <span className="hidden sm:inline">اسکن فاکتور</span>
+            <span className="text-[10px] bg-emerald-600 text-white font-mono px-1 py-0.2 rounded font-black">
+              VISION
             </span>
           </button>
 

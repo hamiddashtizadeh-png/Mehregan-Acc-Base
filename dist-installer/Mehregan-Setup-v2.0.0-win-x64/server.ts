@@ -1,10 +1,13 @@
+import 'dotenv/config';
 import express, { Request, Response, NextFunction } from 'express';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import http from 'http';
 import { createServer as createViteServer } from 'vite';
 import {
   APP_INSTALL_ROOT,
+  DATA_VAULT_DIR,
   MIGRATIONS_DIR,
   STATIC_DIST_DIR,
   ensureRuntimeDirectories,
@@ -24,8 +27,12 @@ function resolveServerPort(): number {
     const val = Number(arg);
     if (!isNaN(val) && val > 0 && val !== 8080) return val;
   }
+  const envPref = Number(process.env.MEHREGAN_PORT_PREF || process.env.PORT);
+  if (!isNaN(envPref) && envPref > 0 && envPref !== 8080) {
+    return envPref;
+  }
   // In AI Studio / Cloud Run, PORT=8080 is reserved for NGINX.
-  // The Express dev server must always run on port 3000.
+  // The Express dev server defaults to port 3000.
   return 3000;
 }
 
@@ -88,7 +95,8 @@ function requirePermission(permissionCode: string) {
 
 async function startServer() {
   const app = express();
-  app.use(express.json({ limit: '2mb' }));
+  let activeBoundPort = PORT;
+  app.use(express.json({ limit: '35mb' }));
 
   // Multi-User Session Extraction & CSRF Defense Middleware
   app.use((req: Request, res: Response, next: NextFunction) => {
@@ -147,12 +155,30 @@ async function startServer() {
     next();
   });
 
-  // Immediate health check endpoints for container/proxy probes
+  // Immediate health check & app-identity endpoints for container/proxy/launcher probes
   app.get('/health', (_req: Request, res: Response) => {
     res.status(200).send('OK');
   });
   app.get('/_health', (_req: Request, res: Response) => {
     res.status(200).send('OK');
+  });
+  app.get('/api/health', (_req: Request, res: Response) => {
+    res.json({
+      ok: true,
+      status: 'UP',
+      app: 'mehregan-erp-suite',
+      port: activeBoundPort,
+    });
+  });
+  app.get('/api/app-identity', (_req: Request, res: Response) => {
+    res.json({
+      ok: true,
+      app: 'mehregan-erp-suite',
+      version: '2.0.0',
+      pid: process.pid,
+      port: activeBoundPort,
+      standalone: process.env.MEHREGAN_STANDALONE === '1',
+    });
   });
 
   // ============================================================================
@@ -2510,6 +2536,209 @@ async function startServer() {
       }
     }
   );
+
+  // ============================================================================
+  // 61a. AI SMART DOCUMENT & INVOICE VISION PROCESSOR (تحلیل هوشمند عکس فاکتور و اسناد)
+  // ============================================================================
+  app.post('/api/ai/analyze-document', async (req: Request, res: Response) => {
+    try {
+      const { imageBase64, mimeType } = req.body || {};
+      if (!imageBase64) {
+        return res.status(400).json({
+          ok: false,
+          messageFa: 'تصویر جهت تحلیل فاکتور یا سند دریافت نشد.',
+        });
+      }
+
+      const { analyzeDocumentImage } = await import('./src/server/geminiService');
+      const activeIndustry = foundationStore.getFoundationData().industryProfile?.titleFa || 'حسابداری عمومی';
+      const extracted = await analyzeDocumentImage(imageBase64, mimeType || 'image/jpeg', activeIndustry);
+
+      res.json({
+        ok: true,
+        success: true,
+        data: extracted,
+        messageFa: `سند با موفقیت تحلیل شد: ${extracted.documentTypeFa}`,
+      });
+    } catch (err: unknown) {
+      console.error('Document analysis error:', err);
+      res.status(500).json({
+        ok: false,
+        success: false,
+        error: err instanceof Error ? err.message : 'خطا در تحلیل هوشمند تصویر سند.',
+        messageFa: err instanceof Error ? err.message : 'خطا در تحلیل هوشمند تصویر سند.',
+      });
+    }
+  });
+
+  // Execute confirmed action from analyzed document
+  app.post('/api/ai/commit-document-action', (req: Request, res: Response) => {
+    try {
+      const actionType = req.body?.action || req.body?.actionType;
+      const payload = req.body?.payload || {};
+      const activeUser = foundationStore.getActiveUser();
+
+      const activeParties = foundationStore.getParties().filter((p) => p.status === 'ACTIVE');
+      const activeWarehouses = foundationStore.getWarehouses().filter((w) => w.status === 'ACTIVE');
+      const activeItems = foundationStore.getItems().filter((i) => i.status === 'ACTIVE');
+
+      const requestedPartyName = String(payload.partyName || '').trim();
+      const matchedParty =
+        (payload.partyId ? activeParties.find((p) => p.id === Number(payload.partyId)) : undefined) ||
+        (requestedPartyName
+          ? activeParties.find((p) => p.fullName && (p.fullName.includes(requestedPartyName) || requestedPartyName.includes(p.fullName)))
+          : undefined) ||
+        activeParties[0];
+
+      const resolvedWarehouseId = Number(payload.warehouseId) || activeWarehouses[0]?.id || 1;
+      const defaultItemId = activeItems[0]?.id || 1;
+
+      const itemsList = Array.isArray(payload.items) && payload.items.length > 0
+        ? payload.items
+        : [{ title: 'کالا یا خدمات سند', quantity: 1, unitPrice: payload.totalAmount || 0, totalPrice: payload.totalAmount || 0 }];
+
+      const resolveItemId = (it: any): number => {
+        if (it.itemId && activeItems.some((a) => a.id === Number(it.itemId))) return Number(it.itemId);
+        const title = String(it.title || '').trim();
+        if (title) {
+          const found = activeItems.find((a) => a.titleFa && (a.titleFa.includes(title) || title.includes(a.titleFa)));
+          if (found) return found.id;
+        }
+        return defaultItemId;
+      };
+
+      if (actionType === 'REGISTER_PURCHASE') {
+        if (!matchedParty) {
+          return res.status(400).json({
+            success: false,
+            ok: false,
+            error: 'هیچ شخص فعالی در سیستم برای ثبت فاکتور خرید یافت نشد.',
+            messageFa: 'هیچ شخص فعالی در سیستم برای ثبت فاکتور خرید یافت نشد.',
+          });
+        }
+        const purchase = foundationStore.createPurchaseInvoice(
+          {
+            supplierInvoiceNumber: payload.documentNumber || payload.refNumber || `PI-${Date.now()}`,
+            supplierId: matchedParty.id,
+            targetWarehouseId: resolvedWarehouseId,
+            dateJalali: payload.date || payload.dateJalali || '1405/02/01',
+            currency: 'IRR',
+            lines: itemsList.map((it: any, idx: number) => ({
+              itemId: resolveItemId(it),
+              quantity: Number(it.quantity) || 1,
+              unitPriceForeign: (Number(it.unitPrice) || Number(it.unitPriceToman) || 0) * 10,
+              discountIrr: 0,
+              vatAmountIrr: 0,
+              notesFa: it.title || `ردیف ${idx + 1}`,
+            })),
+            notesFa: `ثبت هوشمند از روی تصویر فاکتور (طرف‌حساب: ${requestedPartyName || matchedParty.fullName}) ${payload.notes || ''}`.trim(),
+          },
+          activeUser.id
+        );
+
+        return res.json({
+          success: true,
+          ok: true,
+          message: `فاکتور خرید «${purchase.invoiceNumber}» با موفقیت از روی تصویر ثبت و در انبار منظور شد.`,
+          messageFa: `فاکتور خرید «${purchase.invoiceNumber}» با موفقیت از روی تصویر ثبت و در انبار منظور شد.`,
+          createdDoc: purchase,
+        });
+      } else if (actionType === 'REGISTER_SALE') {
+        if (!matchedParty) {
+          return res.status(400).json({
+            success: false,
+            ok: false,
+            error: 'هیچ مشتری فعالی در سیستم برای ثبت فاکتور فروش یافت نشد.',
+            messageFa: 'هیچ مشتری فعالی در سیستم برای ثبت فاکتور فروش یافت نشد.',
+          });
+        }
+        const sale = foundationStore.createSalesInvoice(
+          {
+            customerId: matchedParty.id,
+            sourceWarehouseId: resolvedWarehouseId,
+            dateJalali: payload.date || payload.dateJalali || '1405/02/01',
+            saleType: 'STANDARD_SALE',
+            lines: itemsList.map((it: any, idx: number) => ({
+              itemId: resolveItemId(it),
+              quantity: Number(it.quantity) || 1,
+              unitPriceIrr: (Number(it.unitPrice) || Number(it.unitPriceToman) || 0) * 10,
+              discountIrr: 0,
+              vatAmountIrr: 0,
+              notesFa: it.title || `ردیف ${idx + 1}`,
+            })),
+            notesFa: `ثبت هوشمند از روی تصویر فاکتور فروش (مشتری: ${requestedPartyName || matchedParty.fullName}) ${payload.notes || ''}`.trim(),
+          },
+          activeUser.id
+        );
+
+        return res.json({
+          success: true,
+          ok: true,
+          message: `فاکتور فروش «${sale.invoiceNumber}» با موفقیت از روی تصویر صادر گردید.`,
+          messageFa: `فاکتور فروش «${sale.invoiceNumber}» با موفقیت از روی تصویر صادر گردید.`,
+          createdDoc: sale,
+        });
+      } else if (actionType === 'REGISTER_EXPENSE') {
+        const totalIrr = (Number(payload.totalAmount) || Number(payload.totalAmountToman) || 0) * 10;
+        const tx = foundationStore.createTreasuryTransaction(
+          {
+            txType: 'EXPENSE',
+            paymentMethod: 'CASH',
+            amountIrr: totalIrr > 0 ? totalIrr : 100000,
+            dateJalali: payload.date || payload.dateJalali || '1405/02/01',
+            notesFa: `سند هزینه هوشمند از روی تصویر مدرک (طرف‌حساب/مرجع: ${requestedPartyName || payload.documentNumber || '—'}) ${payload.notes || ''}`.trim(),
+          },
+          activeUser.id
+        );
+
+        return res.json({
+          success: true,
+          ok: true,
+          message: `سند هزینه «${tx.txNumber}» به مبلغ ${(totalIrr / 10).toLocaleString('fa-IR')} تومان در سیستم ثبت شد.`,
+          messageFa: `سند هزینه «${tx.txNumber}» به مبلغ ${(totalIrr / 10).toLocaleString('fa-IR')} تومان در سیستم ثبت شد.`,
+          createdDoc: tx,
+        });
+      } else if (actionType === 'REGISTER_PAYMENT' || actionType === 'REGISTER_RECEIPT') {
+        const totalIrr = (Number(payload.totalAmount) || Number(payload.totalAmountToman) || 0) * 10;
+        const tx = foundationStore.createTreasuryTransaction(
+          {
+            txType: actionType === 'REGISTER_PAYMENT' ? 'PAYMENT' : 'RECEIPT',
+            paymentMethod: 'BANK_TRANSFER',
+            partyId: matchedParty?.id,
+            amountIrr: totalIrr > 0 ? totalIrr : 100000,
+            dateJalali: payload.date || payload.dateJalali || '1405/02/01',
+            notesFa: `رسید بانکی هوشمند از روی تصویر مدرک (کد پیگیری: ${payload.documentNumber || '—'}) ${payload.notes || ''}`.trim(),
+          },
+          activeUser.id
+        );
+
+        return res.json({
+          success: true,
+          ok: true,
+          message: `تراکنش خزانه‌داری «${tx.txNumber}» با موفقیت ثبت شد.`,
+          messageFa: `تراکنش خزانه‌داری «${tx.txNumber}» با موفقیت ثبت شد.`,
+          createdDoc: tx,
+        });
+      }
+
+      res.status(400).json({
+        success: false,
+        ok: false,
+        error: `نوع عملیات «${actionType}» پشتیبانی نمی‌شود.`,
+        message: `نوع عملیات «${actionType}» پشتیبانی نمی‌شود.`,
+        messageFa: `نوع عملیات «${actionType}» پشتیبانی نمی‌شود.`,
+      });
+    } catch (err: unknown) {
+      console.error('Commit document action error:', err);
+      const errMsg = err instanceof Error ? err.message : 'خطا در ثبت نهایی عملیات سند.';
+      res.status(500).json({
+        success: false,
+        ok: false,
+        error: errMsg,
+        messageFa: errMsg,
+      });
+    }
+  });
 
   // 61b. Regenerate Missing Auto Vouchers
   app.post(
@@ -5383,7 +5612,11 @@ function translateStatusToEn(faStatus) {
   // ============================================================================
   // 7. VITE DEV MIDDLEWARE OR PRODUCTION STATIC ASSETS
   // ============================================================================
-  if (process.env.NODE_ENV === 'production' && fs.existsSync(STATIC_DIST_DIR)) {
+  const useStaticDist =
+    (process.env.NODE_ENV === 'production' || process.env.MEHREGAN_STANDALONE === '1') &&
+    fs.existsSync(STATIC_DIST_DIR);
+
+  if (useStaticDist) {
     app.use(express.static(STATIC_DIST_DIR));
     app.get('*', (_req: Request, res: Response) => {
       res.sendFile(path.join(STATIC_DIST_DIR, 'index.html'));
@@ -5394,34 +5627,106 @@ function translateStatusToEn(faStatus) {
         middlewareMode: true,
         allowedHosts: true,
         hmr: false,
+        ws: false,
       },
       appType: 'spa',
     });
     app.use(vite.middlewares);
   }
 
-  app.listen(PORT, '0.0.0.0', async () => {
-    console.log('================================================================');
-    console.log('   سامانه حسابداری و مدیریت جامع مهرگان آماده به کار است');
-    console.log('================================================================');
-    console.log(`  ➜  دسترسی مستقیم (همین سیستم):  http://localhost:${PORT}/`);
+  const runtimePortFile = path.join(DATA_VAULT_DIR, 'runtime-port.json');
+  const allowAutoPort = process.env.MEHREGAN_AUTO_PORT === '1';
+  const bindHost = process.env.MEHREGAN_STANDALONE === '1' ? '127.0.0.1' : '0.0.0.0';
+
+  const cleanupRuntimePortFile = () => {
     try {
-      const os = await import('os');
-      const nets = os.networkInterfaces();
-      for (const name of Object.keys(nets)) {
-        for (const net of nets[name] || []) {
-          if (net.family === 'IPv4' && !net.internal) {
-            console.log(`  ➜  دسترسی شبکه محلی (LAN):      http://${net.address}:${PORT}/`);
-          }
+      if (fs.existsSync(runtimePortFile)) {
+        const raw = JSON.parse(fs.readFileSync(runtimePortFile, 'utf8'));
+        if (raw && raw.pid === process.pid) {
+          fs.unlinkSync(runtimePortFile);
         }
       }
     } catch {
-      console.log(`  ➜  دسترسی شبکه محلی:            http://0.0.0.0:${PORT}/`);
+      // ignore cleanup errors
     }
-    console.log('  ➜  کاربر مدیر سیستم:             نام کاربری: admin  |  رمز: admin');
-    console.log('  ➜  کاربر نصاب نمونه:             نام کاربری: installer_ali  |  رمز: ali@123');
-    console.log('================================================================');
+  };
+
+  process.on('SIGINT', () => {
+    cleanupRuntimePortFile();
+    process.exit(0);
   });
+  process.on('SIGTERM', () => {
+    cleanupRuntimePortFile();
+    process.exit(0);
+  });
+  process.on('exit', cleanupRuntimePortFile);
+
+  const listenWithFallback = (candidatePort: number, attempt = 0) => {
+    const server = http.createServer(app);
+
+    server.once('error', (err: NodeJS.ErrnoException) => {
+      if (err.code === 'EADDRINUSE' && allowAutoPort && attempt < 60) {
+        const nextPort = attempt === 59 ? 0 : candidatePort + 1;
+        listenWithFallback(nextPort, attempt + 1);
+        return;
+      }
+      console.error(`[Server Listen Error] پورت ${candidatePort} در دسترس نیست:`, err.message);
+      process.exit(1);
+    });
+
+    server.listen(candidatePort, bindHost, async () => {
+      const addr = server.address();
+      activeBoundPort = typeof addr === 'object' && addr ? addr.port : candidatePort;
+
+      try {
+        ensureRuntimeDirectories();
+        fs.writeFileSync(
+          runtimePortFile,
+          JSON.stringify(
+            {
+              app: 'mehregan-erp-suite',
+              version: '2.0.0',
+              pid: process.pid,
+              port: activeBoundPort,
+              url: `http://127.0.0.1:${activeBoundPort}`,
+              standalone: process.env.MEHREGAN_STANDALONE === '1',
+              startedAt: new Date().toISOString(),
+            },
+            null,
+            2
+          ),
+          'utf8'
+        );
+      } catch {
+        // ignore non-fatal discovery file write issues
+      }
+
+      console.log('================================================================');
+      console.log('   سامانه حسابداری و مدیریت جامع مهرگان آماده به کار است');
+      console.log('================================================================');
+      console.log(`MEHREGAN_READY_URL=http://127.0.0.1:${activeBoundPort}`);
+      console.log(`  ➜  دسترسی مستقیم (همین سیستم):  http://localhost:${activeBoundPort}/`);
+      if (bindHost === '0.0.0.0') {
+        try {
+          const nets = os.networkInterfaces();
+          for (const name of Object.keys(nets)) {
+            for (const net of nets[name] || []) {
+              if (net.family === 'IPv4' && !net.internal) {
+                console.log(`  ➜  دسترسی شبکه محلی (LAN):      http://${net.address}:${activeBoundPort}/`);
+              }
+            }
+          }
+        } catch {
+          console.log(`  ➜  دسترسی شبکه محلی:            http://0.0.0.0:${activeBoundPort}/`);
+        }
+      }
+      console.log('  ➜  کاربر مدیر سیستم:             نام کاربری: admin  |  رمز: admin');
+      console.log('  ➜  کاربر نصاب نمونه:             نام کاربری: installer_ali  |  رمز: ali@123');
+      console.log('================================================================');
+    });
+  };
+
+  listenWithFallback(PORT);
 }
 
 startServer();

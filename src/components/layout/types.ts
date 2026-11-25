@@ -20,7 +20,8 @@ export type WorkspaceTab =
   | 'RESTAURANT_CAFE'
   | 'WHOLESALE_DISTRIBUTION'
   | 'MOBILE_ELECTRONICS'
-  | 'SERVICES_CONTRACTING';
+  | 'SERVICES_CONTRACTING'
+  | 'MEHREGAN_DEDICATED_INVOICE';
 
 export interface NavItemConfig {
   id: WorkspaceTab;

@@ -43,6 +43,7 @@ import {
   X,
   Camera,
   Layers,
+  FileCheck2,
 } from 'lucide-react';
 import { FoundationDataResponse, resolveIndustryUiLabels } from '../../types/foundation';
 import { WorkspaceTab } from '../layout/types';
@@ -57,6 +58,7 @@ interface MobileHomeScreenProps {
   onOpenChangePassword?: () => void;
   onQuickAddItem?: () => void;
   onQuickReceiveCash?: () => void;
+  onOpenDocScanner?: () => void;
 }
 
 export const MobileHomeScreen: React.FC<MobileHomeScreenProps> = ({
@@ -68,6 +70,7 @@ export const MobileHomeScreen: React.FC<MobileHomeScreenProps> = ({
   onOpenChangePassword,
   onQuickAddItem,
   onQuickReceiveCash,
+  onOpenDocScanner,
 }) => {
   const { isDark, accentConfig } = useTheme();
   const [isCashHidden, setIsCashHidden] = useState(false);
@@ -370,6 +373,35 @@ export const MobileHomeScreen: React.FC<MobileHomeScreenProps> = ({
         </div>
       </div>
 
+      {/* Universal AI Document & Invoice Vision Scanner Mobile Card */}
+      <div
+        onClick={() => {
+          if (onOpenDocScanner) onOpenDocScanner();
+          else window.dispatchEvent(new CustomEvent('open-ai-doc-scanner'));
+        }}
+        className="bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-700 text-white rounded-3xl p-4 shadow-md flex items-center justify-between gap-3 cursor-pointer active:scale-98 transition-transform"
+      >
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="w-12 h-12 rounded-2xl bg-white/20 flex items-center justify-center shrink-0 backdrop-blur-md shadow-inner">
+            <Camera className="w-6 h-6 text-white" />
+          </div>
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5">
+              <span className="text-xs font-black truncate">اسکن هوشمند فاکتور و رسید (AI)</span>
+              <span className="px-1.5 py-0.2 text-[9px] bg-amber-400 text-slate-900 font-black rounded-full shrink-0">
+                ویژه صنف‌ها
+              </span>
+            </div>
+            <p className="text-[10px] text-white/85 mt-0.5 truncate">
+              عکس فاکتور کاغذی، رسید POS یا چک را بارگذاری کن تا خودکار ثبت شود
+            </p>
+          </div>
+        </div>
+        <div className="p-2 bg-white/15 rounded-xl shrink-0">
+          <ChevronLeft className="w-4 h-4 text-white" />
+        </div>
+      </div>
+
       {/* 4. Complete Mobile App Squircle Grid (Icons mirroring Dycato) */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-3xl p-4 shadow-sm space-y-4">
         <div className="flex items-center justify-between">
@@ -518,18 +550,32 @@ export const MobileHomeScreen: React.FC<MobileHomeScreenProps> = ({
           )}
 
           {profileCode === 'CCTV_SECURITY' && (
-            <button
-              type="button"
-              onClick={() => onNavigateTab('INSTALLATION')}
-              className="flex flex-col items-center gap-1.5 cursor-pointer active:scale-95 transition-transform group"
-            >
-              <div className="w-14 h-14 rounded-2xl bg-cyan-700 text-white flex items-center justify-center shadow-md shadow-cyan-700/20 group-hover:bg-cyan-800">
-                <Wrench className="w-7 h-7" />
-              </div>
-              <span className="text-[11px] font-bold text-slate-800 dark:text-slate-200 line-clamp-1">
-                خدمات نصب
-              </span>
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => onNavigateTab('INSTALLATION')}
+                className="flex flex-col items-center gap-1.5 cursor-pointer active:scale-95 transition-transform group"
+              >
+                <div className="w-14 h-14 rounded-2xl bg-cyan-700 text-white flex items-center justify-center shadow-md shadow-cyan-700/20 group-hover:bg-cyan-800">
+                  <Wrench className="w-7 h-7" />
+                </div>
+                <span className="text-[11px] font-bold text-slate-800 dark:text-slate-200 line-clamp-1">
+                  خدمات نصب
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigateTab('MEHREGAN_DEDICATED_INVOICE')}
+                className="flex flex-col items-center gap-1.5 cursor-pointer active:scale-95 transition-transform group"
+              >
+                <div className="w-14 h-14 rounded-2xl bg-blue-600 text-white flex items-center justify-center shadow-md shadow-blue-600/20 group-hover:bg-blue-700">
+                  <FileCheck2 className="w-7 h-7" />
+                </div>
+                <span className="text-[11px] font-bold text-slate-800 dark:text-slate-200 line-clamp-1">
+                  فاکتور مهرگان
+                </span>
+              </button>
+            </>
           )}
 
           {profileCode === 'MOBILE_ELECTRONICS' && (

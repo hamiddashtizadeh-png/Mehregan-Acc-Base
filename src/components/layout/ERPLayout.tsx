@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Zap } from 'lucide-react';
 import { ERPLayoutProps, WorkspaceTab } from './types';
 import { Sidebar } from './Sidebar';
@@ -13,6 +13,7 @@ import { MobileDashboardView } from '../mobile/MobileDashboardView';
 import { MobileSettingsView } from '../mobile/MobileSettingsView';
 import { MobileQuickItemModal } from '../mobile/MobileQuickItemModal';
 import { MobileCashReceiveModal } from '../mobile/MobileCashReceiveModal';
+import { AiDocumentScanModal } from '../AiDocumentScanModal';
 
 const SIDEBAR_COLLAPSED_STORAGE_KEY = 'mehregan_erp_sidebar_collapsed';
 
@@ -58,6 +59,15 @@ export const ERPLayout: React.FC<ERPLayoutProps> = ({
   const [isQuickOperationsOpen, setIsQuickOperationsOpen] = useState(false);
   const [isQuickItemOpen, setIsQuickItemOpen] = useState(false);
   const [isQuickCashReceiveOpen, setIsQuickCashReceiveOpen] = useState(false);
+  const [isDocScanModalOpen, setIsDocScanModalOpen] = useState(false);
+
+  useEffect(() => {
+    const handleOpenScanner = () => setIsDocScanModalOpen(true);
+    window.addEventListener('open-ai-doc-scanner', handleOpenScanner);
+    return () => {
+      window.removeEventListener('open-ai-doc-scanner', handleOpenScanner);
+    };
+  }, []);
 
   const activeUser = foundationData?.activeUser;
   const isDefaultAdminPass = activeUser?.isInitialAdmin;
@@ -95,6 +105,7 @@ export const ERPLayout: React.FC<ERPLayoutProps> = ({
           onOpenMobileMenu={() => setIsMobileDrawerOpen(true)}
           onOpenGlobalSearch={onOpenGlobalSearch}
           onOpenNlAction={onOpenNlAction}
+          onOpenDocScanner={() => setIsDocScanModalOpen(true)}
           onOpenActionInbox={onOpenActionInbox}
           urgentActionCount={urgentActionCount}
           onOpenChangePassword={onOpenChangePassword}
@@ -139,6 +150,7 @@ export const ERPLayout: React.FC<ERPLayoutProps> = ({
                 onOpenChangePassword={onOpenChangePassword}
                 onQuickAddItem={() => setIsQuickItemOpen(true)}
                 onQuickReceiveCash={() => setIsQuickCashReceiveOpen(true)}
+                onOpenDocScanner={() => setIsDocScanModalOpen(true)}
               />
             ) : activeTab === 'SETTINGS_HEALTH' ? (
               <MobileSettingsView
@@ -228,6 +240,14 @@ export const ERPLayout: React.FC<ERPLayoutProps> = ({
         foundationData={foundationData}
         onRefresh={onRefresh}
         onNavigateTab={onNavigateTab}
+      />
+
+      {/* AI Document & Invoice Scanner Modal (Universal for All Profiles) */}
+      <AiDocumentScanModal
+        isOpen={isDocScanModalOpen}
+        onClose={() => setIsDocScanModalOpen(false)}
+        onSuccess={() => onRefresh()}
+        currentProfileName={foundationData?.industryProfile?.titleFa}
       />
 
       {/* Central Theme System Selector Modal */}
