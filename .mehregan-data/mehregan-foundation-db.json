@@ -40,14 +40,14 @@
       "fullName": "مدیر کل و راهبر سیستم مهرگان",
       "jobTitle": "مدیر ارشد",
       "email": "admin@mehregan.local",
-      "passwordHash": "671b2025bf7aecd64b2868889c6da3094da8ce48532018fb41e0aafd5c069b9d",
-      "passwordSalt": "ab2bef0d212e54468c8e7b592f286a58",
+      "passwordHash": "fb2b6947c950c803ed03602c0b28bdd32f024b33ccafee28b78046c9f1c32349",
+      "passwordSalt": "891965a0c0c47a3994e7c7485a93e9e8",
       "status": "ACTIVE",
       "isInitialAdmin": true,
       "isDemo": false,
-      "lastLoginAt": "2026-11-03T04:44:01.660Z",
-      "createdAt": "2026-11-02T16:50:20.411Z",
-      "updatedAt": "2026-11-02T16:50:20.411Z"
+      "lastLoginAt": "2026-11-26T06:51:53.590Z",
+      "createdAt": "2026-11-26T06:45:58.578Z",
+      "updatedAt": "2026-11-26T06:45:58.578Z"
     }
   ],
   "roles": [
@@ -1090,7 +1090,7 @@
       "id": 1,
       "userId": 1,
       "roleCode": "OWNER",
-      "assignedAt": "2026-11-02T16:50:20.411Z",
+      "assignedAt": "2026-11-26T06:45:58.578Z",
       "assignedBy": "SYSTEM_ZERO_RESET"
     }
   ],
@@ -1209,9 +1209,217 @@
   ],
   "auditLogs": [
     {
-      "id": 24,
-      "traceId": "TRC-041662-7509",
-      "timestamp": "2026-11-03T04:44:01.662Z",
+      "id": 14,
+      "traceId": "TRC-913694-91CC",
+      "timestamp": "2026-11-26T06:51:53.694Z",
+      "actorUserId": 1,
+      "actorUsername": "admin",
+      "actorRoleSummary": "OWNER",
+      "action": "WAREHOUSE_DELETED",
+      "category": "SETTINGS",
+      "targetEntity": "warehouses",
+      "targetId": "WH-02",
+      "status": "SUCCESS",
+      "detailsFa": "انبار «تست انبار ویرایش» [WH-02] حذف گردید.",
+      "sanitizedMetadata": {
+        "warehouseId": 2
+      }
+    },
+    {
+      "id": 13,
+      "traceId": "TRC-913688-2AA6",
+      "timestamp": "2026-11-26T06:51:53.688Z",
+      "actorUserId": 1,
+      "actorUsername": "admin",
+      "actorRoleSummary": "OWNER",
+      "action": "WAREHOUSE_UPDATED",
+      "category": "SETTINGS",
+      "targetEntity": "warehouses",
+      "targetId": "WH-02",
+      "status": "SUCCESS",
+      "detailsFa": "اطلاعات انبار «تست انبار ویرایش» [WH-02] به‌روزرسانی شد.",
+      "sanitizedMetadata": {
+        "warehouseId": 2
+      }
+    },
+    {
+      "id": 12,
+      "traceId": "TRC-913679-67F1",
+      "timestamp": "2026-11-26T06:51:53.679Z",
+      "actorUserId": 1,
+      "actorUsername": "admin",
+      "actorRoleSummary": "OWNER",
+      "action": "WAREHOUSE_CREATED",
+      "category": "SETTINGS",
+      "targetEntity": "warehouses",
+      "targetId": "WH-02",
+      "status": "SUCCESS",
+      "detailsFa": "انبار جدید «تست انبار موقت» [WH-02] با مسئولیت «آزمایش» ایجاد شد.",
+      "sanitizedMetadata": {
+        "warehouseId": 2,
+        "warehouseCode": "WH-02"
+      }
+    },
+    {
+      "id": 11,
+      "traceId": "TRC-913672-E215",
+      "timestamp": "2026-11-26T06:51:53.672Z",
+      "actorUserId": 1,
+      "actorUsername": "admin",
+      "actorRoleSummary": "OWNER",
+      "action": "ITEM_UNIT_DELETED",
+      "category": "SETTINGS",
+      "targetEntity": "item_units",
+      "targetId": "UNIT-6",
+      "status": "SUCCESS",
+      "detailsFa": "واحد سنجش «تست واحد ویرایش» [UNIT-6] حذف گردید.",
+      "sanitizedMetadata": {
+        "unitId": 6
+      }
+    },
+    {
+      "id": 10,
+      "traceId": "TRC-913666-E99A",
+      "timestamp": "2026-11-26T06:51:53.666Z",
+      "actorUserId": 1,
+      "actorUsername": "admin",
+      "actorRoleSummary": "OWNER",
+      "action": "ITEM_UNIT_UPDATED",
+      "category": "SETTINGS",
+      "targetEntity": "item_units",
+      "targetId": "UNIT-6",
+      "status": "SUCCESS",
+      "detailsFa": "واحد سنجش «تست واحد ویرایش» [UNIT-6] ویرایش شد.",
+      "sanitizedMetadata": {
+        "unitId": 6
+      }
+    },
+    {
+      "id": 9,
+      "traceId": "TRC-913658-9CE3",
+      "timestamp": "2026-11-26T06:51:53.658Z",
+      "actorUserId": 1,
+      "actorUsername": "admin",
+      "actorRoleSummary": "OWNER",
+      "action": "ITEM_UNIT_CREATED",
+      "category": "SETTINGS",
+      "targetEntity": "item_units",
+      "targetId": "UNIT-6",
+      "status": "SUCCESS",
+      "detailsFa": "واحد سنجش جدید «تست واحد موقت» [UNIT-6] ایجاد شد.",
+      "sanitizedMetadata": {
+        "unitId": 6,
+        "code": "UNIT-6"
+      }
+    },
+    {
+      "id": 8,
+      "traceId": "TRC-913649-BC00",
+      "timestamp": "2026-11-26T06:51:53.650Z",
+      "actorUserId": 1,
+      "actorUsername": "admin",
+      "actorRoleSummary": "OWNER",
+      "action": "ITEM_BRAND_DELETED",
+      "category": "SETTINGS",
+      "targetEntity": "item_brands",
+      "targetId": "BRD-7",
+      "status": "SUCCESS",
+      "detailsFa": "برند «تست برند ویرایش» [BRD-7] حذف گردید.",
+      "sanitizedMetadata": {
+        "brandId": 7
+      }
+    },
+    {
+      "id": 7,
+      "traceId": "TRC-913643-DFE8",
+      "timestamp": "2026-11-26T06:51:53.643Z",
+      "actorUserId": 1,
+      "actorUsername": "admin",
+      "actorRoleSummary": "OWNER",
+      "action": "ITEM_BRAND_UPDATED",
+      "category": "SETTINGS",
+      "targetEntity": "item_brands",
+      "targetId": "BRD-7",
+      "status": "SUCCESS",
+      "detailsFa": "برند «تست برند ویرایش» [BRD-7] ویرایش شد.",
+      "sanitizedMetadata": {
+        "brandId": 7
+      }
+    },
+    {
+      "id": 6,
+      "traceId": "TRC-913635-B159",
+      "timestamp": "2026-11-26T06:51:53.635Z",
+      "actorUserId": 1,
+      "actorUsername": "admin",
+      "actorRoleSummary": "OWNER",
+      "action": "ITEM_BRAND_CREATED",
+      "category": "SETTINGS",
+      "targetEntity": "item_brands",
+      "targetId": "BRD-7",
+      "status": "SUCCESS",
+      "detailsFa": "برند تجاری جدید «تست برند موقت / TestBrand» [BRD-7] تعریف شد.",
+      "sanitizedMetadata": {
+        "brandId": 7,
+        "code": "BRD-7"
+      }
+    },
+    {
+      "id": 5,
+      "traceId": "TRC-913628-B003",
+      "timestamp": "2026-11-26T06:51:53.628Z",
+      "actorUserId": 1,
+      "actorUsername": "admin",
+      "actorRoleSummary": "OWNER",
+      "action": "ITEM_CATEGORY_DELETED",
+      "category": "SETTINGS",
+      "targetEntity": "item_categories",
+      "targetId": "CAT-2",
+      "status": "SUCCESS",
+      "detailsFa": "دسته‌بندی «تست دسته ویرایش» [CAT-2] حذف گردید.",
+      "sanitizedMetadata": {
+        "categoryId": 2
+      }
+    },
+    {
+      "id": 4,
+      "traceId": "TRC-913622-FB84",
+      "timestamp": "2026-11-26T06:51:53.622Z",
+      "actorUserId": 1,
+      "actorUsername": "admin",
+      "actorRoleSummary": "OWNER",
+      "action": "ITEM_CATEGORY_UPDATED",
+      "category": "SETTINGS",
+      "targetEntity": "item_categories",
+      "targetId": "CAT-2",
+      "status": "SUCCESS",
+      "detailsFa": "دسته‌بندی کالا «تست دسته ویرایش» [CAT-2] به‌روزرسانی شد.",
+      "sanitizedMetadata": {
+        "categoryId": 2
+      }
+    },
+    {
+      "id": 3,
+      "traceId": "TRC-913614-00A1",
+      "timestamp": "2026-11-26T06:51:53.615Z",
+      "actorUserId": 1,
+      "actorUsername": "admin",
+      "actorRoleSummary": "OWNER",
+      "action": "ITEM_CATEGORY_CREATED",
+      "category": "SETTINGS",
+      "targetEntity": "item_categories",
+      "targetId": "CAT-2",
+      "status": "SUCCESS",
+      "detailsFa": "دسته‌بندی جدید کالایی «تست دسته موقت» [CAT-2] ایجاد گردید.",
+      "sanitizedMetadata": {
+        "categoryId": 2,
+        "code": "CAT-2"
+      }
+    },
+    {
+      "id": 2,
+      "traceId": "TRC-913591-7E39",
+      "timestamp": "2026-11-26T06:51:53.591Z",
       "actorUserId": 1,
       "actorUsername": "admin",
       "actorRoleSummary": "OWNER",
@@ -1224,425 +1432,9 @@
       "sanitizedMetadata": {}
     },
     {
-      "id": 23,
-      "traceId": "TRC-220527-B56E",
-      "timestamp": "2026-11-02T16:50:20.527Z",
-      "actorUserId": 1,
-      "actorUsername": "admin",
-      "actorRoleSummary": "OWNER",
-      "action": "OPERATIONAL_EXPENSE_CREATE",
-      "category": "BUSINESS",
-      "targetEntity": "operational_expenses",
-      "targetId": "EXP-1405-1001",
-      "status": "SUCCESS",
-      "detailsFa": "هزینه عملیاتی [EXP-1405-1001] بابت «هزینه ترخیص و لجستیک محموله انبار شیراز» به مبلغ 50,000,000 ریال ثبت گردید.",
-      "sanitizedMetadata": {}
-    },
-    {
-      "id": 22,
-      "traceId": "TRC-220523-1393",
-      "timestamp": "2026-11-02T16:50:20.523Z",
-      "actorUserId": 1,
-      "actorUsername": "admin",
-      "actorRoleSummary": "OWNER",
-      "action": "TREASURY_TRANSACTION_CREATE",
-      "category": "BUSINESS",
-      "targetEntity": "treasury_transactions",
-      "targetId": "TRN-1405-1002",
-      "status": "SUCCESS",
-      "detailsFa": "تراکنش خزانه [TRN-1405-1002] به مبلغ 50,000,000 ریال ثبت گردید.",
-      "sanitizedMetadata": {}
-    },
-    {
-      "id": 21,
-      "traceId": "TRC-220522-2E5D",
-      "timestamp": "2026-11-02T16:50:20.522Z",
-      "actorUserId": 1,
-      "actorUsername": "admin",
-      "actorRoleSummary": "OWNER",
-      "action": "ACCOUNTING_DOC_CREATE",
-      "category": "BUSINESS",
-      "targetEntity": "accounting_documents",
-      "targetId": "DOC-1405-0004",
-      "status": "SUCCESS",
-      "detailsFa": "سند حسابداری [DOC-1405-0004] به مبلغ 50,000,000 ریال با وضعیت [APPROVED] ثبت گردید.",
-      "sanitizedMetadata": {
-        "totalDebitIrr": 50000000,
-        "totalCreditIrr": 50000000,
-        "linesCount": 2,
-        "sourceDocType": "TREASURY_PAYMENT",
-        "sourceDocId": 2
-      }
-    },
-    {
-      "id": 20,
-      "traceId": "TRC-220514-3F76",
-      "timestamp": "2026-11-02T16:50:20.514Z",
-      "actorUserId": 1,
-      "actorUsername": "admin",
-      "actorRoleSummary": "OWNER",
-      "action": "SALES_INVOICE_CREATE",
-      "category": "BUSINESS",
-      "targetEntity": "sales_invoices",
-      "targetId": "INV-1405-1001",
-      "status": "SUCCESS",
-      "detailsFa": "فاکتور فروش [INV-1405-1001] با موفقیت صادر گردید. خروج انبار [WH-OUT-1405-1004 ]، بهای تمام‌شده COGS (550,000,000 ریال) و حساب بدهکار مشتری به مبلغ 850,000,000 ریال ثبت شد.",
-      "sanitizedMetadata": {}
-    },
-    {
-      "id": 19,
-      "traceId": "TRC-220513-2814",
-      "timestamp": "2026-11-02T16:50:20.513Z",
-      "actorUserId": 1,
-      "actorUsername": "admin",
-      "actorRoleSummary": "OWNER",
-      "action": "ACCOUNTING_DOC_CREATE",
-      "category": "BUSINESS",
-      "targetEntity": "accounting_documents",
-      "targetId": "DOC-1405-0003",
-      "status": "SUCCESS",
-      "detailsFa": "سند حسابداری [DOC-1405-0003] به مبلغ 1,400,000,000 ریال با وضعیت [APPROVED] ثبت گردید.",
-      "sanitizedMetadata": {
-        "totalDebitIrr": 1400000000,
-        "totalCreditIrr": 1400000000,
-        "linesCount": 5,
-        "sourceDocType": "SALES_INVOICE",
-        "sourceDocId": 1
-      }
-    },
-    {
-      "id": 18,
-      "traceId": "TRC-220508-C6C9",
-      "timestamp": "2026-11-02T16:50:20.508Z",
-      "actorUserId": 1,
-      "actorUsername": "admin",
-      "actorRoleSummary": "OWNER",
-      "action": "TREASURY_TRANSACTION_CREATE",
-      "category": "BUSINESS",
-      "targetEntity": "treasury_transactions",
-      "targetId": "TRN-1405-1001",
-      "status": "SUCCESS",
-      "detailsFa": "تراکنش خزانه [TRN-1405-1001] به مبلغ 600,000,000 ریال ثبت گردید.",
-      "sanitizedMetadata": {}
-    },
-    {
-      "id": 17,
-      "traceId": "TRC-220506-228A",
-      "timestamp": "2026-11-02T16:50:20.506Z",
-      "actorUserId": 1,
-      "actorUsername": "admin",
-      "actorRoleSummary": "OWNER",
-      "action": "ACCOUNTING_DOC_CREATE",
-      "category": "BUSINESS",
-      "targetEntity": "accounting_documents",
-      "targetId": "DOC-1405-0002",
-      "status": "SUCCESS",
-      "detailsFa": "سند حسابداری [DOC-1405-0002] به مبلغ 600,000,000 ریال با وضعیت [APPROVED] ثبت گردید.",
-      "sanitizedMetadata": {
-        "totalDebitIrr": 600000000,
-        "totalCreditIrr": 600000000,
-        "linesCount": 2,
-        "sourceDocType": "TREASURY_RECEIPT",
-        "sourceDocId": 1
-      }
-    },
-    {
-      "id": 16,
-      "traceId": "TRC-220499-7692",
-      "timestamp": "2026-11-02T16:50:20.499Z",
-      "actorUserId": 1,
-      "actorUsername": "admin",
-      "actorRoleSummary": "OWNER",
-      "action": "INVENTORY_DOCUMENT_CREATED",
-      "category": "SETTINGS",
-      "targetEntity": "inventory_documents",
-      "targetId": "WH-OUT-1405-1004",
-      "status": "SUCCESS",
-      "detailsFa": "سند انبار «WH-OUT-1405-1004» از نوع [OUTBOUND_SALE] با 2 ردیف کالا و مبلغ [۵۵۰٬۰۰۰٬۰۰۰ ریال] با موفقیت ثبت قطعی شد.",
-      "sanitizedMetadata": {
-        "docId": 4,
-        "docNumber": "WH-OUT-1405-1004",
-        "docType": "OUTBOUND_SALE",
-        "totalAmountIrr": 550000000,
-        "linesCount": 2
-      }
-    },
-    {
-      "id": 15,
-      "traceId": "TRC-220494-6C25",
-      "timestamp": "2026-11-02T16:50:20.494Z",
-      "actorUserId": 1,
-      "actorUsername": "admin",
-      "actorRoleSummary": "OWNER",
-      "action": "INVENTORY_TRANSFER_RECEIVED",
-      "category": "INVENTORY",
-      "targetEntity": "inventory_transfers",
-      "targetId": "TRN-1405-0001",
-      "status": "SUCCESS",
-      "detailsFa": "محموله ترانزیت کالا TRN-1405-0001 در انبار مقصد تحویل و تسویه انبارداری گردید.",
-      "sanitizedMetadata": {
-        "transferId": 1,
-        "outgoingInventoryDocId": 3
-      }
-    },
-    {
-      "id": 14,
-      "traceId": "TRC-220490-E9B7",
-      "timestamp": "2026-11-02T16:50:20.490Z",
-      "actorUserId": 1,
-      "actorUsername": "admin",
-      "actorRoleSummary": "OWNER",
-      "action": "INVENTORY_TRANSFER_CREATED",
-      "category": "INVENTORY",
-      "targetEntity": "inventory_transfers",
-      "targetId": "TRN-1405-0001",
-      "status": "SUCCESS",
-      "detailsFa": "حواله ترانزیت بین‌انبار TRN-1405-0001 از «انبار مرکزی» به «انبار شعبه و مرکز توزیع شیراز» صادر گردید.",
-      "sanitizedMetadata": {
-        "transferId": 1,
-        "transferNumber": "TRN-1405-0001",
-        "outgoingInventoryDocId": 3
-      }
-    },
-    {
-      "id": 13,
-      "traceId": "TRC-220485-83D8",
-      "timestamp": "2026-11-02T16:50:20.485Z",
-      "actorUserId": 1,
-      "actorUsername": "admin",
-      "actorRoleSummary": "OWNER",
-      "action": "INVENTORY_DOCUMENT_CREATED",
-      "category": "SETTINGS",
-      "targetEntity": "inventory_documents",
-      "targetId": "WH-TRF-1405-1003",
-      "status": "SUCCESS",
-      "detailsFa": "سند انبار «WH-TRF-1405-1003» از نوع [TRANSFER] با 2 ردیف کالا و مبلغ [۱٬۱۰۰٬۰۰۰٬۰۰۰ ریال] با موفقیت ثبت قطعی شد.",
-      "sanitizedMetadata": {
-        "docId": 3,
-        "docNumber": "WH-TRF-1405-1003",
-        "docType": "TRANSFER",
-        "totalAmountIrr": 1100000000,
-        "linesCount": 2
-      }
-    },
-    {
-      "id": 12,
-      "traceId": "TRC-220476-DEEA",
-      "timestamp": "2026-11-02T16:50:20.476Z",
-      "actorUserId": 1,
-      "actorUsername": "admin",
-      "actorRoleSummary": "OWNER",
-      "action": "OPENING_BALANCE_IMPORTED",
-      "category": "BUSINESS",
-      "targetEntity": "accounting_documents",
-      "targetId": "1",
-      "status": "SUCCESS",
-      "detailsFa": "ثبت و تأیید سند افتتاحیه سال مالی به مبلغ ۴٬۹۰۰٬۰۰۰٬۰۰۰ ریال",
-      "sanitizedMetadata": {}
-    },
-    {
-      "id": 11,
-      "traceId": "TRC-220475-827C",
-      "timestamp": "2026-11-02T16:50:20.475Z",
-      "actorUserId": 1,
-      "actorUsername": "admin",
-      "actorRoleSummary": "OWNER",
-      "action": "INVENTORY_DOCUMENT_CREATED",
-      "category": "SETTINGS",
-      "targetEntity": "inventory_documents",
-      "targetId": "WH-IN-1405-1002",
-      "status": "SUCCESS",
-      "detailsFa": "سند انبار «WH-IN-1405-1002» از نوع [INBOUND_PURCHASE] با 1 ردیف کالا و مبلغ [۶۰۰٬۰۰۰٬۰۰۰ ریال] با موفقیت ثبت قطعی شد.",
-      "sanitizedMetadata": {
-        "docId": 2,
-        "docNumber": "WH-IN-1405-1002",
-        "docType": "INBOUND_PURCHASE",
-        "totalAmountIrr": 600000000,
-        "linesCount": 1
-      }
-    },
-    {
-      "id": 10,
-      "traceId": "TRC-220471-D6D7",
-      "timestamp": "2026-11-02T16:50:20.471Z",
-      "actorUserId": 1,
-      "actorUsername": "admin",
-      "actorRoleSummary": "OWNER",
-      "action": "INVENTORY_DOCUMENT_CREATED",
-      "category": "SETTINGS",
-      "targetEntity": "inventory_documents",
-      "targetId": "WH-IN-1405-1001",
-      "status": "SUCCESS",
-      "detailsFa": "سند انبار «WH-IN-1405-1001» از نوع [INBOUND_PURCHASE] با 1 ردیف کالا و مبلغ [۲٬۰۰۰٬۰۰۰٬۰۰۰ ریال] با موفقیت ثبت قطعی شد.",
-      "sanitizedMetadata": {
-        "docId": 1,
-        "docNumber": "WH-IN-1405-1001",
-        "docType": "INBOUND_PURCHASE",
-        "totalAmountIrr": 2000000000,
-        "linesCount": 1
-      }
-    },
-    {
-      "id": 9,
-      "traceId": "TRC-220467-FA0F",
-      "timestamp": "2026-11-02T16:50:20.467Z",
-      "actorUserId": 1,
-      "actorUsername": "admin",
-      "actorRoleSummary": "OWNER",
-      "action": "ACCOUNTING_DOC_CREATE",
-      "category": "BUSINESS",
-      "targetEntity": "accounting_documents",
-      "targetId": "DOC-OPENING-101",
-      "status": "SUCCESS",
-      "detailsFa": "سند حسابداری [DOC-OPENING-101] به مبلغ 4,900,000,000 ریال با وضعیت [PERMANENT] ثبت گردید.",
-      "sanitizedMetadata": {
-        "totalDebitIrr": 4900000000,
-        "totalCreditIrr": 4900000000,
-        "linesCount": 7,
-        "sourceDocType": "CLOSING_PERIOD",
-        "sourceDocId": 101
-      }
-    },
-    {
-      "id": 8,
-      "traceId": "TRC-220440-79A5",
-      "timestamp": "2026-11-02T16:50:20.440Z",
-      "actorUserId": 1,
-      "actorUsername": "admin",
-      "actorRoleSummary": "OWNER",
-      "action": "ITEM_CREATED",
-      "category": "SETTINGS",
-      "targetEntity": "items",
-      "targetId": "ITM-10002",
-      "status": "SUCCESS",
-      "detailsFa": "کالای جدید «سوئیچ شبکه مدیریتی ۲۴ پورت گیگابیت» با مدل [SW-MNG-24P-POE] و کد [ITM-10002] در سیستم ثبت شد.",
-      "sanitizedMetadata": {
-        "itemId": 2,
-        "itemCode": "ITM-10002",
-        "model": "SW-MNG-24P-POE",
-        "isSerialized": false
-      }
-    },
-    {
-      "id": 7,
-      "traceId": "TRC-220437-0853",
-      "timestamp": "2026-11-02T16:50:20.437Z",
-      "actorUserId": 1,
-      "actorUsername": "admin",
-      "actorRoleSummary": "OWNER",
-      "action": "ITEM_CREATED",
-      "category": "SETTINGS",
-      "targetEntity": "items",
-      "targetId": "ITM-10001",
-      "status": "SUCCESS",
-      "detailsFa": "کالای جدید «رک و سرور پردازشی مرکزی ۴۲ یونیت» با مدل [SRV-RACK-42U] و کد [ITM-10001] در سیستم ثبت شد.",
-      "sanitizedMetadata": {
-        "itemId": 1,
-        "itemCode": "ITM-10001",
-        "model": "SRV-RACK-42U",
-        "isSerialized": false
-      }
-    },
-    {
-      "id": 6,
-      "traceId": "TRC-220434-409B",
-      "timestamp": "2026-11-02T16:50:20.434Z",
-      "actorUserId": 1,
-      "actorUsername": "admin",
-      "actorRoleSummary": "OWNER",
-      "action": "PARTY_CREATED",
-      "category": "AUTH",
-      "targetEntity": "parties",
-      "targetId": "PRT-10002",
-      "status": "SUCCESS",
-      "detailsFa": "شخص جدید «سازمان توسعه زیرساخت‌های ارتباطی شیراز» با کد [PRT-10002] و نقش اولیه [CUSTOMER] ثبت گردید.",
-      "sanitizedMetadata": {
-        "partyId": 2,
-        "partyCode": "PRT-10002",
-        "fullName": "سازمان توسعه زیرساخت‌های ارتباطی شیراز",
-        "primaryType": "CUSTOMER",
-        "roles": [
-          "CUSTOMER"
-        ],
-        "mobile": "09173334455"
-      }
-    },
-    {
-      "id": 5,
-      "traceId": "TRC-220431-56AE",
-      "timestamp": "2026-11-02T16:50:20.431Z",
-      "actorUserId": 1,
-      "actorUsername": "admin",
-      "actorRoleSummary": "OWNER",
-      "action": "PARTY_CREATED",
-      "category": "AUTH",
-      "targetEntity": "parties",
-      "targetId": "PRT-10001",
-      "status": "SUCCESS",
-      "detailsFa": "شخص جدید «شرکت بازرگانی واردات تجهیزات هولدینگ پارس» با کد [PRT-10001] و نقش اولیه [CUSTOMER] ثبت گردید.",
-      "sanitizedMetadata": {
-        "partyId": 1,
-        "partyCode": "PRT-10001",
-        "fullName": "شرکت بازرگانی واردات تجهیزات هولدینگ پارس",
-        "primaryType": "CUSTOMER",
-        "roles": [
-          "CUSTOMER"
-        ],
-        "mobile": "09121112233"
-      }
-    },
-    {
-      "id": 4,
-      "traceId": "TRC-220428-6202",
-      "timestamp": "2026-11-02T16:50:20.428Z",
-      "actorUserId": 1,
-      "actorUsername": "admin",
-      "actorRoleSummary": "OWNER",
-      "action": "COST_CENTER_CREATE",
-      "category": "BUSINESS",
-      "targetEntity": "cost_centers",
-      "targetId": "CC-SHIRAZ-201",
-      "status": "SUCCESS",
-      "detailsFa": "مرکز هزینه جدید [CC-SHIRAZ-201 - مرکز هزینه عملیاتی و پشتیبانی شعبه شیراز] ثبت گردید.",
-      "sanitizedMetadata": {}
-    },
-    {
-      "id": 3,
-      "traceId": "TRC-220419-5597",
-      "timestamp": "2026-11-02T16:50:20.419Z",
-      "actorUserId": 1,
-      "actorUsername": "admin",
-      "actorRoleSummary": "OWNER",
-      "action": "WAREHOUSE_CREATED",
-      "category": "SETTINGS",
-      "targetEntity": "warehouses",
-      "targetId": "WH-SHIRAZ-02",
-      "status": "SUCCESS",
-      "detailsFa": "انبار جدید «انبار شعبه و مرکز توزیع شیراز» [WH-SHIRAZ-02] با مسئولیت «مهندس حسینی» ایجاد شد.",
-      "sanitizedMetadata": {
-        "warehouseId": 2,
-        "warehouseCode": "WH-SHIRAZ-02"
-      }
-    },
-    {
-      "id": 2,
-      "traceId": "TRC-220415-E5DD",
-      "timestamp": "2026-11-02T16:50:20.415Z",
-      "actorUserId": 1,
-      "actorUsername": "admin",
-      "actorRoleSummary": "OWNER",
-      "action": "SYSTEM_SETTINGS_UPDATED",
-      "category": "SETTINGS",
-      "targetEntity": "system_settings",
-      "targetId": "1",
-      "status": "SUCCESS",
-      "detailsFa": "تنظیمات مشخصات کسب‌وکار و پیکربندی سیستم ذخیره شد",
-      "sanitizedMetadata": {}
-    },
-    {
       "id": 1,
-      "traceId": "TRC-220412-A953",
-      "timestamp": "2026-11-02T16:50:20.412Z",
+      "traceId": "TRC-558579-CEC5",
+      "timestamp": "2026-11-26T06:45:58.579Z",
       "actorUserId": 1,
       "actorUsername": "admin",
       "actorRoleSummary": "OWNER",
@@ -1655,115 +1447,8 @@
       "sanitizedMetadata": {}
     }
   ],
-  "parties": [
-    {
-      "id": 1,
-      "partyCode": "PRT-10001",
-      "primaryType": "CUSTOMER",
-      "roles": [
-        "CUSTOMER"
-      ],
-      "personType": "NATURAL",
-      "fullName": "شرکت بازرگانی واردات تجهیزات هولدینگ پارس",
-      "companyTitle": null,
-      "nationalId": null,
-      "economicCode": "411222333444",
-      "registrationNumber": null,
-      "mobile": "09121112233",
-      "phone": "02188001122",
-      "fax": null,
-      "email": null,
-      "province": "تهران",
-      "city": "تهران",
-      "postalCode": null,
-      "addressFa": null,
-      "status": "ACTIVE",
-      "creditLimitIrr": 0,
-      "installerSkills": null,
-      "notes": null,
-      "isDemo": false,
-      "createdAt": "2026-11-02T16:50:20.430Z",
-      "updatedAt": "2026-11-02T16:50:20.430Z"
-    },
-    {
-      "id": 2,
-      "partyCode": "PRT-10002",
-      "primaryType": "CUSTOMER",
-      "roles": [
-        "CUSTOMER"
-      ],
-      "personType": "NATURAL",
-      "fullName": "سازمان توسعه زیرساخت‌های ارتباطی شیراز",
-      "companyTitle": null,
-      "nationalId": null,
-      "economicCode": "411555666777",
-      "registrationNumber": null,
-      "mobile": "09173334455",
-      "phone": "07136667788",
-      "fax": null,
-      "email": null,
-      "province": "تهران",
-      "city": "تهران",
-      "postalCode": null,
-      "addressFa": null,
-      "status": "ACTIVE",
-      "creditLimitIrr": 0,
-      "installerSkills": null,
-      "notes": null,
-      "isDemo": false,
-      "createdAt": "2026-11-02T16:50:20.433Z",
-      "updatedAt": "2026-11-02T16:50:20.433Z",
-      "transactionsSummary": {
-        "totalSalesCount": 0,
-        "totalSalesIrr": 0,
-        "totalPurchasesCount": 0,
-        "totalPurchasesIrr": 0,
-        "totalReceiptsIrr": 600000000,
-        "totalPaymentsIrr": 0,
-        "activeProjectsCount": 0,
-        "netBalanceIrr": -600000000,
-        "lastTransactionDateJalali": "1405/01/18"
-      }
-    }
-  ],
-  "partyTransactions": [
-    {
-      "id": 1,
-      "partyId": 1,
-      "recordType": "OPENING_CREDIT",
-      "referenceNumber": "OPENING-101",
-      "titleFa": "مانده افتتاحیه - حساب‌های پرداختنی - بازرگانی پارس",
-      "amountIrr": 900000000,
-      "dateJalali": "1405/01/01",
-      "status": "COMPLETED",
-      "notesFa": "سند مانده افتتاحیه اول دوره",
-      "createdAt": "2026-11-02T16:50:20.476Z"
-    },
-    {
-      "id": 2,
-      "partyId": 2,
-      "recordType": "SALE_INVOICE",
-      "referenceNumber": "INV-1405-1001",
-      "titleFa": "فاکتور فروش INV-1405-1001 (سازمان توسعه زیرساخت‌های ارتباطی شیراز)",
-      "amountIrr": 850000000,
-      "dateJalali": "1405/01/18",
-      "status": "COMPLETED",
-      "notesFa": "ثبت فاکتور قطعی فروش به مبلغ 850,000,000 ریال",
-      "createdAt": "2026-11-02T16:50:20.497Z"
-    },
-    {
-      "id": 3,
-      "partyId": 2,
-      "recordType": "RECEIPT",
-      "referenceNumber": "REC-1405-1001",
-      "titleFa": "دریافت وجه REC-1405-1001 (سازمان توسعه زیرساخت‌های ارتباطی شیراز)",
-      "amountIrr": 600000000,
-      "dateJalali": "1405/01/18",
-      "status": "COMPLETED",
-      "notesFa": "دریافت وجه بابت فاکتور فروش [INV-1405-1001] - کسر بدهکار مشتری",
-      "createdAt": "2026-11-02T16:50:20.497Z"
-    }
-  ],
+  "parties": [],
+  "partyTransactions": [],
   "itemCategories": [
     {
       "id": 1,
@@ -1773,7 +1458,7 @@
       "titleFa": "کالای عمومی",
       "prefix": "GEN",
       "isActive": true,
-      "createdAt": "2026-11-02T16:50:20.404Z"
+      "createdAt": "2026-11-26T06:45:58.572Z"
     }
   ],
   "itemBrands": [
@@ -1869,52 +1554,7 @@
       "createdAt": "2026-11-02T16:50:20.371Z"
     }
   ],
-  "items": [
-    {
-      "id": 1,
-      "itemCode": "ITM-10001",
-      "barcode": null,
-      "titleFa": "رک و سرور پردازشی مرکزی ۴۲ یونیت",
-      "model": "SRV-RACK-42U",
-      "categoryId": 1,
-      "brandId": 1,
-      "unitId": 1,
-      "isSerialized": false,
-      "hasMacAddress": false,
-      "technicalSpecs": {},
-      "minStockAlert": 2,
-      "maxStockLevel": null,
-      "purchasePriceIrr": 200000000,
-      "salePriceIrr": 0,
-      "status": "ACTIVE",
-      "notes": null,
-      "isDemo": false,
-      "createdAt": "2026-11-02T16:50:20.436Z",
-      "updatedAt": "2026-11-02T16:50:20.436Z"
-    },
-    {
-      "id": 2,
-      "itemCode": "ITM-10002",
-      "barcode": null,
-      "titleFa": "سوئیچ شبکه مدیریتی ۲۴ پورت گیگابیت",
-      "model": "SW-MNG-24P-POE",
-      "categoryId": 1,
-      "brandId": 1,
-      "unitId": 1,
-      "isSerialized": false,
-      "hasMacAddress": false,
-      "technicalSpecs": {},
-      "minStockAlert": 5,
-      "maxStockLevel": null,
-      "purchasePriceIrr": 30000000,
-      "salePriceIrr": 0,
-      "status": "ACTIVE",
-      "notes": null,
-      "isDemo": false,
-      "createdAt": "2026-11-02T16:50:20.439Z",
-      "updatedAt": "2026-11-02T16:50:20.439Z"
-    }
-  ],
+  "items": [],
   "warehouses": [
     {
       "id": 1,
@@ -1925,260 +1565,19 @@
       "managerNameFa": "مسئول انبار",
       "status": "ACTIVE",
       "isDefault": true,
-      "createdAt": "2026-11-02T16:50:20.404Z",
-      "updatedAt": "2026-11-02T16:50:20.404Z"
-    },
-    {
-      "id": 2,
-      "warehouseCode": "WH-SHIRAZ-02",
-      "code": "WH-SHIRAZ-02",
-      "titleFa": "انبار شعبه و مرکز توزیع شیراز",
-      "keeperNameFa": "مهندس حسینی",
-      "managerNameFa": "مهندس حسینی",
-      "phone": null,
-      "addressFa": "شیراز، شهرک صنعتی بزرگ، بلوار صادرات",
-      "locationAddressFa": "شیراز، شهرک صنعتی بزرگ، بلوار صادرات",
-      "status": "ACTIVE",
-      "isDefault": false,
-      "createdAt": "2026-11-02T16:50:20.417Z",
-      "updatedAt": "2026-11-02T16:50:20.417Z"
+      "createdAt": "2026-11-26T06:45:58.572Z",
+      "updatedAt": "2026-11-26T06:45:58.572Z"
     }
   ],
   "itemSerials": [],
-  "inventoryDocuments": [
-    {
-      "id": 1,
-      "docNumber": "WH-IN-1405-1001",
-      "docType": "INBOUND_PURCHASE",
-      "dateJalali": "1405/01/01",
-      "sourceWarehouseId": null,
-      "targetWarehouseId": 1,
-      "partyId": null,
-      "partyNameFa": null,
-      "lines": [
-        {
-          "id": 1,
-          "itemId": 1,
-          "itemCode": "ITM-10001",
-          "itemTitleFa": "رک و سرور پردازشی مرکزی ۴۲ یونیت",
-          "unitNameFa": "عدد",
-          "quantity": 10,
-          "unitCostIrr": 200000000,
-          "totalCostIrr": 2000000000,
-          "serialNumbers": []
-        }
-      ],
-      "totalAmountIrr": 2000000000,
-      "status": "CONFIRMED",
-      "notesFa": "موجودی اولیه سند افتتاحیه موجودی انبار مرکزی - سرورها [OPENING-STOCK]",
-      "actorUserId": 1,
-      "actorUsername": "admin",
-      "createdAt": "2026-11-02T16:50:20.469Z"
-    },
-    {
-      "id": 2,
-      "docNumber": "WH-IN-1405-1002",
-      "docType": "INBOUND_PURCHASE",
-      "dateJalali": "1405/01/01",
-      "sourceWarehouseId": null,
-      "targetWarehouseId": 1,
-      "partyId": null,
-      "partyNameFa": null,
-      "lines": [
-        {
-          "id": 1,
-          "itemId": 2,
-          "itemCode": "ITM-10002",
-          "itemTitleFa": "سوئیچ شبکه مدیریتی ۲۴ پورت گیگابیت",
-          "unitNameFa": "عدد",
-          "quantity": 20,
-          "unitCostIrr": 30000000,
-          "totalCostIrr": 600000000,
-          "serialNumbers": []
-        }
-      ],
-      "totalAmountIrr": 600000000,
-      "status": "CONFIRMED",
-      "notesFa": "موجودی اولیه سند افتتاحیه موجودی انبار مرکزی - سوئیچ‌ها [OPENING-STOCK]",
-      "actorUserId": 1,
-      "actorUsername": "admin",
-      "createdAt": "2026-11-02T16:50:20.473Z"
-    },
-    {
-      "id": 3,
-      "docNumber": "WH-TRF-1405-1003",
-      "docType": "TRANSFER",
-      "dateJalali": "1405/01/10",
-      "sourceWarehouseId": 1,
-      "targetWarehouseId": 2,
-      "partyId": null,
-      "partyNameFa": null,
-      "lines": [
-        {
-          "id": 1,
-          "itemId": 1,
-          "itemCode": "ITM-10001",
-          "itemTitleFa": "رک و سرور پردازشی مرکزی ۴۲ یونیت",
-          "unitNameFa": "عدد",
-          "quantity": 4,
-          "unitCostIrr": 200000000,
-          "totalCostIrr": 800000000,
-          "serialNumbers": [],
-          "notesFa": "حواله شارژ موجودی انبار شعبه شیراز جهت پوشش سفارشات جنوب"
-        },
-        {
-          "id": 2,
-          "itemId": 2,
-          "itemCode": "ITM-10002",
-          "itemTitleFa": "سوئیچ شبکه مدیریتی ۲۴ پورت گیگابیت",
-          "unitNameFa": "عدد",
-          "quantity": 10,
-          "unitCostIrr": 30000000,
-          "totalCostIrr": 300000000,
-          "serialNumbers": [],
-          "notesFa": "حواله شارژ موجودی انبار شعبه شیراز جهت پوشش سفارشات جنوب"
-        }
-      ],
-      "totalAmountIrr": 1100000000,
-      "status": "CONFIRMED",
-      "notesFa": "حواله ترانزیت کالا TRN-1405-0001 از انبار مرکزی به انبار شعبه و مرکز توزیع شیراز",
-      "actorUserId": 1,
-      "actorUsername": "admin",
-      "createdAt": "2026-11-02T16:50:20.483Z"
-    },
-    {
-      "id": 4,
-      "docNumber": "WH-OUT-1405-1004",
-      "docType": "OUTBOUND_SALE",
-      "dateJalali": "1405/01/18",
-      "sourceWarehouseId": 2,
-      "targetWarehouseId": null,
-      "partyId": 2,
-      "partyNameFa": "سازمان توسعه زیرساخت‌های ارتباطی شیراز",
-      "lines": [
-        {
-          "id": 1,
-          "itemId": 1,
-          "itemCode": "ITM-10001",
-          "itemTitleFa": "رک و سرور پردازشی مرکزی ۴۲ یونیت",
-          "unitNameFa": "عدد",
-          "quantity": 2,
-          "unitCostIrr": 200000000,
-          "totalCostIrr": 400000000,
-          "serialNumbers": [],
-          "notesFa": "خروج بابت فاکتور فروش INV-1405-1001"
-        },
-        {
-          "id": 2,
-          "itemId": 2,
-          "itemCode": "ITM-10002",
-          "itemTitleFa": "سوئیچ شبکه مدیریتی ۲۴ پورت گیگابیت",
-          "unitNameFa": "عدد",
-          "quantity": 5,
-          "unitCostIrr": 30000000,
-          "totalCostIrr": 150000000,
-          "serialNumbers": [],
-          "notesFa": "خروج بابت فاکتور فروش INV-1405-1001"
-        }
-      ],
-      "totalAmountIrr": 550000000,
-      "status": "CONFIRMED",
-      "notesFa": "خروج قطعی کالا بابت فاکتور فروش [INV-1405-1001] برای مشتری «سازمان توسعه زیرساخت‌های ارتباطی شیراز»",
-      "actorUserId": 1,
-      "actorUsername": "admin",
-      "createdAt": "2026-11-02T16:50:20.497Z"
-    }
-  ],
+  "inventoryDocuments": [],
   "purchaseProformas": [],
   "purchaseInvoices": [],
   "purchasePayments": [],
   "purchaseReturns": [],
   "salesProformas": [],
-  "salesInvoices": [
-    {
-      "id": 1,
-      "invoiceNumber": "INV-1405-1001",
-      "saleType": "STANDARD_SALE",
-      "customerId": 2,
-      "customerTitleFa": "سازمان توسعه زیرساخت‌های ارتباطی شیراز",
-      "sourceWarehouseId": 2,
-      "sourceWarehouseTitleFa": "انبار شعبه و مرکز توزیع شیراز",
-      "proformaId": null,
-      "proformaNumber": null,
-      "dateJalali": "1405/01/18",
-      "dueDateJalali": "1405/02/20",
-      "lines": [
-        {
-          "id": 1,
-          "itemId": 1,
-          "itemCode": "ITM-10001",
-          "itemTitleFa": "رک و سرور پردازشی مرکزی ۴۲ یونیت",
-          "unitNameFa": "عدد",
-          "quantity": 2,
-          "unitPriceIrr": 300000000,
-          "discountIrr": 0,
-          "vatAmountIrr": 0,
-          "netPriceIrr": 600000000,
-          "unitCogsIrr": 200000000,
-          "totalCogsIrr": 400000000,
-          "isService": false,
-          "skipInventoryMovement": false
-        },
-        {
-          "id": 2,
-          "itemId": 2,
-          "itemCode": "ITM-10002",
-          "itemTitleFa": "سوئیچ شبکه مدیریتی ۲۴ پورت گیگابیت",
-          "unitNameFa": "عدد",
-          "quantity": 5,
-          "unitPriceIrr": 50000000,
-          "discountIrr": 0,
-          "vatAmountIrr": 0,
-          "netPriceIrr": 250000000,
-          "unitCogsIrr": 30000000,
-          "totalCogsIrr": 150000000,
-          "isService": false,
-          "skipInventoryMovement": false
-        }
-      ],
-      "subtotalNetItemsIrr": 850000000,
-      "totalDiscountIrr": 0,
-      "totalVatIrr": 0,
-      "totalInvoiceAmountIrr": 850000000,
-      "totalCogsIrr": 550000000,
-      "paidAmountIrr": 600000000,
-      "remainingBalanceIrr": 250000000,
-      "status": "PARTIALLY_PAID",
-      "inventoryDocId": 4,
-      "inventoryDocNumber": "WH-OUT-1405-1004",
-      "paymentDetails": {
-        "paymentMethod": "BANK_TRANSFER",
-        "posTerminalOrBank": "بانک ملی - حساب جاری مرکزی هولدینگ"
-      },
-      "notesFa": "فاکتور تجهیزات سرور و سوئیچ شعبه شیراز",
-      "actorUserId": 1,
-      "createdAt": "2026-11-02T16:50:20.497Z",
-      "updatedAt": "2026-11-02T16:50:20.497Z"
-    }
-  ],
-  "salesReceipts": [
-    {
-      "id": 1,
-      "receiptNumber": "REC-1405-1001",
-      "customerId": 2,
-      "customerTitleFa": "سازمان توسعه زیرساخت‌های ارتباطی شیراز",
-      "salesInvoiceId": 1,
-      "invoiceNumber": "INV-1405-1001",
-      "paymentDateJalali": "1405/01/18",
-      "amountIrr": 600000000,
-      "paymentMethod": "BANK_TRANSFER",
-      "destinationBankOrCash": "بانک ملی - حساب جاری مرکزی هولدینگ",
-      "trackingReference": "POS-1793638220500",
-      "notesFa": "دریافت وجه هنگام صدور فاکتور INV-1405-1001",
-      "actorUserId": 1,
-      "createdAt": "2026-11-02T16:50:20.497Z"
-    }
-  ],
+  "salesInvoices": [],
+  "salesReceipts": [],
   "salesReturns": [],
   "installationJobs": [],
   "cashBoxes": [
@@ -2188,23 +1587,7 @@
       "titleFa": "صندوق اصلی فروشگاه",
       "balanceIrr": 0,
       "status": "ACTIVE",
-      "createdAt": "2026-11-02T16:50:20.404Z"
-    },
-    {
-      "id": 2,
-      "boxCode": "CB-1002",
-      "titleFa": "صندوق مرکزی دفتر تهران",
-      "balanceIrr": 200000000,
-      "status": "ACTIVE",
-      "createdAt": "2026-11-02T16:50:20.423Z"
-    },
-    {
-      "id": 3,
-      "boxCode": "CB-1003",
-      "titleFa": "صندوق تنخواه‌گردان شعبه شیراز",
-      "balanceIrr": 50000000,
-      "status": "ACTIVE",
-      "createdAt": "2026-11-02T16:50:20.424Z"
+      "createdAt": "2026-11-26T06:45:58.572Z"
     }
   ],
   "bankAccounts": [
@@ -2216,74 +1599,13 @@
       "shabaNumber": "IR000000000000000000000000",
       "balanceIrr": 0,
       "status": "ACTIVE",
-      "createdAt": "2026-11-02T16:50:20.404Z"
-    },
-    {
-      "id": 2,
-      "accountCode": "BA-1002",
-      "bankNameFa": "بانک ملی - حساب جاری مرکزی هولدینگ",
-      "accountNumber": "010044556677",
-      "shabaNumber": "IR010170000000010044556677",
-      "balanceIrr": 2600000000,
-      "status": "ACTIVE",
-      "createdAt": "2026-11-02T16:50:20.421Z"
+      "createdAt": "2026-11-26T06:45:58.572Z"
     }
   ],
   "cheques": [],
-  "treasuryTransactions": [
-    {
-      "id": 1,
-      "txNumber": "TRN-1405-1001",
-      "txType": "RECEIPT",
-      "dateJalali": "1405/01/18",
-      "partyId": 2,
-      "partyNameFa": "سازمان توسعه زیرساخت‌های ارتباطی شیراز",
-      "amountIrr": 600000000,
-      "paymentMethod": "BANK_TRANSFER",
-      "sourceCashBoxId": null,
-      "sourceBankAccountId": null,
-      "targetCashBoxId": null,
-      "targetBankAccountId": 2,
-      "chequeId": null,
-      "notesFa": "دریافت وجه هنگام صدور فاکتور فروش INV-1405-1001",
-      "actorUserId": 1,
-      "createdAt": "2026-11-02T16:50:20.501Z"
-    },
-    {
-      "id": 2,
-      "txNumber": "TRN-1405-1002",
-      "txType": "EXPENSE",
-      "dateJalali": "1405/01/20",
-      "partyId": null,
-      "partyNameFa": null,
-      "amountIrr": 50000000,
-      "paymentMethod": "CASH",
-      "sourceCashBoxId": 3,
-      "sourceBankAccountId": null,
-      "targetCashBoxId": null,
-      "targetBankAccountId": null,
-      "chequeId": null,
-      "notesFa": "هزینه عملیاتی [80104] - هزینه ترخیص و لجستیک محموله انبار شیراز",
-      "actorUserId": 1,
-      "createdAt": "2026-11-02T16:50:20.517Z"
-    }
-  ],
+  "treasuryTransactions": [],
   "installments": [],
-  "operationalExpenses": [
-    {
-      "id": 1,
-      "expenseCode": "EXP-1405-1001",
-      "categoryFa": "80104",
-      "titleFa": "هزینه ترخیص و لجستیک محموله انبار شیراز",
-      "amountIrr": 50000000,
-      "dateJalali": "1405/01/20",
-      "paymentMethod": "CASH",
-      "sourceBankOrCash": "صندوق",
-      "notesFa": "پرداخت هزینه لجستیک و انبارداری منطقه شیراز از صندوق تنخواه",
-      "actorUserId": 1,
-      "createdAt": "2026-11-02T16:50:20.517Z"
-    }
-  ],
+  "operationalExpenses": [],
   "operationalIncomes": [],
   "accountsChart": [
     {
@@ -2803,313 +2125,8 @@
       "createdAt": "2026-11-02T16:50:20.371Z"
     }
   ],
-  "accountingDocuments": [
-    {
-      "id": 1,
-      "docNumber": "DOC-OPENING-101",
-      "referenceNumber": "EXCEL-IMPORT-101",
-      "dateJalali": "1405/01/01",
-      "dateIso": "2026-11-02T16:50:20.443Z",
-      "docType": "CLOSING",
-      "sourceDocType": "CLOSING_PERIOD",
-      "sourceDocId": 101,
-      "descriptionFa": "سند تراز افتتاحیه جامع سال مالی ۱۴۰۵ مجموعه هولدینگ و شعب",
-      "status": "PERMANENT",
-      "totalDebitIrr": 4900000000,
-      "totalCreditIrr": 4900000000,
-      "lines": [
-        {
-          "id": 1,
-          "rowNumber": 1,
-          "accountCode": "10101",
-          "accountTitleFa": "بانک ملی - حساب مرکزی",
-          "detailId": null,
-          "detailType": null,
-          "detailTitleFa": "بانک ملی - حساب مرکزی",
-          "debitIrr": 2000000000,
-          "creditIrr": 0,
-          "descriptionFa": "مانده افتتاحیه بانک ملی - حساب مرکزی"
-        },
-        {
-          "id": 2,
-          "rowNumber": 2,
-          "accountCode": "10103",
-          "accountTitleFa": "صندوق مرکزی دفتر تهران",
-          "detailId": null,
-          "detailType": null,
-          "detailTitleFa": "صندوق مرکزی دفتر تهران",
-          "debitIrr": 200000000,
-          "creditIrr": 0,
-          "descriptionFa": "مانده افتتاحیه صندوق مرکزی دفتر تهران"
-        },
-        {
-          "id": 3,
-          "rowNumber": 3,
-          "accountCode": "10104",
-          "accountTitleFa": "صندوق تنخواه‌گردان شعبه شیراز",
-          "detailId": null,
-          "detailType": null,
-          "detailTitleFa": "صندوق تنخواه‌گردان شعبه شیراز",
-          "debitIrr": 100000000,
-          "creditIrr": 0,
-          "descriptionFa": "مانده افتتاحیه صندوق تنخواه‌گردان شعبه شیراز"
-        },
-        {
-          "id": 4,
-          "rowNumber": 4,
-          "accountCode": "10501",
-          "accountTitleFa": "موجودی انبار مرکزی - سرورها",
-          "detailId": null,
-          "detailType": null,
-          "detailTitleFa": "موجودی انبار مرکزی - سرورها",
-          "debitIrr": 2000000000,
-          "creditIrr": 0,
-          "descriptionFa": "مانده افتتاحیه موجودی انبار مرکزی - سرورها"
-        },
-        {
-          "id": 5,
-          "rowNumber": 5,
-          "accountCode": "10502",
-          "accountTitleFa": "موجودی انبار مرکزی - سوئیچ‌ها",
-          "detailId": null,
-          "detailType": null,
-          "detailTitleFa": "موجودی انبار مرکزی - سوئیچ‌ها",
-          "debitIrr": 600000000,
-          "creditIrr": 0,
-          "descriptionFa": "مانده افتتاحیه موجودی انبار مرکزی - سوئیچ‌ها"
-        },
-        {
-          "id": 6,
-          "rowNumber": 6,
-          "accountCode": "20101",
-          "accountTitleFa": "حساب‌های پرداختنی - بازرگانی پارس",
-          "detailId": null,
-          "detailType": null,
-          "detailTitleFa": "حساب‌های پرداختنی - بازرگانی پارس",
-          "debitIrr": 0,
-          "creditIrr": 900000000,
-          "descriptionFa": "مانده افتتاحیه حساب‌های پرداختنی - بازرگانی پارس"
-        },
-        {
-          "id": 7,
-          "rowNumber": 7,
-          "accountCode": "30101",
-          "accountTitleFa": "سرمایه اولیه ثبت‌شده هولدینگ",
-          "detailId": null,
-          "detailType": null,
-          "detailTitleFa": "سرمایه اولیه ثبت‌شده هولدینگ",
-          "debitIrr": 0,
-          "creditIrr": 4000000000,
-          "descriptionFa": "مانده افتتاحیه سرمایه اولیه ثبت‌شده هولدینگ"
-        }
-      ],
-      "createdByUserId": 1,
-      "createdByName": "مدیر کل و راهبر سیستم مهرگان",
-      "approvedByUserId": 1,
-      "approvedByName": "مدیر کل و راهبر سیستم مهرگان",
-      "permanentByUserId": 1,
-      "permanentByName": "مدیر کل و راهبر سیستم مهرگان",
-      "createdAt": "2026-11-02T16:50:20.443Z",
-      "updatedAt": "2026-11-02T16:50:20.443Z"
-    },
-    {
-      "id": 2,
-      "docNumber": "DOC-1405-0002",
-      "referenceNumber": "TRN-1405-1001",
-      "dateJalali": "1405/01/18",
-      "dateIso": "2026-11-02T16:50:20.504Z",
-      "docType": "AUTO",
-      "sourceDocType": "TREASURY_RECEIPT",
-      "sourceDocId": 1,
-      "descriptionFa": "سند اتوماتیک خزانه: دریافت وجه [TRN-1405-1001] - مبلغ: 600,000,000 ریال",
-      "status": "APPROVED",
-      "totalDebitIrr": 600000000,
-      "totalCreditIrr": 600000000,
-      "lines": [
-        {
-          "id": 1,
-          "rowNumber": 1,
-          "accountCode": "10102",
-          "accountTitleFa": "حساب‌های جاری بانکی",
-          "detailId": 2,
-          "detailType": "BANK_ACCOUNT",
-          "detailTitleFa": "حساب جاری بانک",
-          "debitIrr": 600000000,
-          "creditIrr": 0,
-          "descriptionFa": "وصول وجه نقد/حواله طبق سند TRN-1405-1001"
-        },
-        {
-          "id": 2,
-          "rowNumber": 2,
-          "accountCode": "10301",
-          "accountTitleFa": "بدهکاران تجاری - خریداران حقیقی و پروژه‌ای",
-          "detailId": 2,
-          "detailType": "PARTY",
-          "detailTitleFa": "سازمان توسعه زیرساخت‌های ارتباطی شیراز",
-          "debitIrr": 0,
-          "creditIrr": 600000000,
-          "descriptionFa": "بستانکاری طرف‌حساب بابت دریافت وجه (سازمان توسعه زیرساخت‌های ارتباطی شیراز)"
-        }
-      ],
-      "createdByUserId": 1,
-      "createdByName": "مدیر کل و راهبر سیستم مهرگان",
-      "approvedByUserId": 1,
-      "approvedByName": "مدیر کل و راهبر سیستم مهرگان",
-      "permanentByUserId": null,
-      "permanentByName": null,
-      "createdAt": "2026-11-02T16:50:20.504Z",
-      "updatedAt": "2026-11-02T16:50:20.504Z"
-    },
-    {
-      "id": 3,
-      "docNumber": "DOC-1405-0003",
-      "referenceNumber": "INV-1405-1001",
-      "dateJalali": "1405/01/18",
-      "dateIso": "2026-11-02T16:50:20.511Z",
-      "docType": "AUTO",
-      "sourceDocType": "SALES_INVOICE",
-      "sourceDocId": 1,
-      "descriptionFa": "سند اتوماتیک فروش و خروج انبار فاکتور INV-1405-1001 - خریدار: سازمان توسعه زیرساخت‌های ارتباطی شیراز",
-      "status": "APPROVED",
-      "totalDebitIrr": 1400000000,
-      "totalCreditIrr": 1400000000,
-      "lines": [
-        {
-          "id": 1,
-          "rowNumber": 1,
-          "accountCode": "10301",
-          "accountTitleFa": "بدهکاران تجاری - خریداران حقیقی و پروژه‌ای",
-          "detailId": 2,
-          "detailType": "PARTY",
-          "detailTitleFa": "سازمان توسعه زیرساخت‌های ارتباطی شیراز",
-          "debitIrr": 250000000,
-          "creditIrr": 0,
-          "descriptionFa": "بدهی خریدار بابت فاکتور فروش INV-1405-1001"
-        },
-        {
-          "id": 2,
-          "rowNumber": 2,
-          "accountCode": "10101",
-          "accountTitleFa": "صندوق‌های فروشگاه و دفتر مرکزی",
-          "detailId": 1,
-          "detailType": "CASH_BOX",
-          "detailTitleFa": "صندوق اصلی فروشگاه",
-          "debitIrr": 600000000,
-          "creditIrr": 0,
-          "descriptionFa": "دریافتی نقد بابت فاکتور INV-1405-1001"
-        },
-        {
-          "id": 3,
-          "rowNumber": 3,
-          "accountCode": "60101",
-          "accountTitleFa": "درآمد فروش دوربین‌های مداربسته، دستگاه‌های ضبط و تجهیزات",
-          "detailId": null,
-          "detailType": null,
-          "detailTitleFa": null,
-          "debitIrr": 0,
-          "creditIrr": 850000000,
-          "descriptionFa": "فروش کالا و متعلقات به «سازمان توسعه زیرساخت‌های ارتباطی شیراز»"
-        },
-        {
-          "id": 4,
-          "rowNumber": 4,
-          "accountCode": "70101",
-          "accountTitleFa": "بهای تمام‌شده اقلام خارج‌شده از انبار",
-          "detailId": null,
-          "detailType": null,
-          "detailTitleFa": null,
-          "debitIrr": 550000000,
-          "creditIrr": 0,
-          "descriptionFa": "بهای تمام‌شده کالای فروش‌رفته (COGS) فاکتور INV-1405-1001"
-        },
-        {
-          "id": 5,
-          "rowNumber": 5,
-          "accountCode": "10401",
-          "accountTitleFa": "موجودی انبار مرکزی و فروشگاه (دوربین مداربسته و ملزومات)",
-          "detailId": null,
-          "detailType": null,
-          "detailTitleFa": null,
-          "debitIrr": 0,
-          "creditIrr": 550000000,
-          "descriptionFa": "کاهش موجودی انبار بابت خروج اقلام فاکتور INV-1405-1001"
-        }
-      ],
-      "createdByUserId": 1,
-      "createdByName": "مدیر کل و راهبر سیستم مهرگان",
-      "approvedByUserId": 1,
-      "approvedByName": "مدیر کل و راهبر سیستم مهرگان",
-      "permanentByUserId": null,
-      "permanentByName": null,
-      "createdAt": "2026-11-02T16:50:20.511Z",
-      "updatedAt": "2026-11-02T16:50:20.511Z"
-    },
-    {
-      "id": 4,
-      "docNumber": "DOC-1405-0004",
-      "referenceNumber": "TRN-1405-1002",
-      "dateJalali": "1405/01/20",
-      "dateIso": "2026-11-02T16:50:20.518Z",
-      "docType": "AUTO",
-      "sourceDocType": "TREASURY_PAYMENT",
-      "sourceDocId": 2,
-      "descriptionFa": "سند اتوماتیک خزانه: پرداخت وجه [TRN-1405-1002] - مبلغ: 50,000,000 ریال",
-      "status": "APPROVED",
-      "totalDebitIrr": 50000000,
-      "totalCreditIrr": 50000000,
-      "lines": [
-        {
-          "id": 1,
-          "rowNumber": 1,
-          "accountCode": "10102",
-          "accountTitleFa": "حساب‌های جاری بانکی",
-          "detailId": 1,
-          "detailType": "BANK_ACCOUNT",
-          "detailTitleFa": "حساب مقصد",
-          "debitIrr": 50000000,
-          "creditIrr": 0,
-          "descriptionFa": "انتقال بین‌حسابی - واریز به حساب مقصد"
-        },
-        {
-          "id": 2,
-          "rowNumber": 2,
-          "accountCode": "10101",
-          "accountTitleFa": "صندوق‌های فروشگاه و دفتر مرکزی",
-          "detailId": 3,
-          "detailType": "CASH_BOX",
-          "detailTitleFa": "صندوق مبدأ",
-          "debitIrr": 0,
-          "creditIrr": 50000000,
-          "descriptionFa": "انتقال بین‌حسابی - برداشت از صندوق مبدأ"
-        }
-      ],
-      "createdByUserId": 1,
-      "createdByName": "مدیر کل و راهبر سیستم مهرگان",
-      "approvedByUserId": 1,
-      "approvedByName": "مدیر کل و راهبر سیستم مهرگان",
-      "permanentByUserId": null,
-      "permanentByName": null,
-      "createdAt": "2026-11-02T16:50:20.518Z",
-      "updatedAt": "2026-11-02T16:50:20.518Z"
-    }
-  ],
+  "accountingDocuments": [],
   "fiscalYears": [
-    {
-      "id": 1,
-      "yearCode": "1404",
-      "titleFa": "سال مالی ۱۴۰۴ (بسته‌شده)",
-      "startDateJalali": "1404/01/01",
-      "endDateJalali": "1404/12/29",
-      "status": "CLOSED",
-      "isDefault": false,
-      "closingDocId": null,
-      "closingDocNumber": "DOC-1404-CLOSE-FINAL",
-      "closedAt": "2025-03-20T18:30:00.000Z",
-      "closedByUserId": 1,
-      "closedByNameFa": "مدیر ارشد مهرگان",
-      "createdAt": "2026-11-02T16:50:20.371Z",
-      "updatedAt": "2026-11-02T16:50:20.371Z"
-    },
     {
       "id": 2,
       "yearCode": "1405",
@@ -3123,6 +2140,22 @@
       "closedAt": null,
       "closedByUserId": null,
       "closedByNameFa": null,
+      "createdAt": "2026-11-02T16:50:20.371Z",
+      "updatedAt": "2026-11-02T16:50:20.371Z"
+    },
+    {
+      "id": 1,
+      "yearCode": "1404",
+      "titleFa": "سال مالی ۱۴۰۴ (بسته‌شده)",
+      "startDateJalali": "1404/01/01",
+      "endDateJalali": "1404/12/29",
+      "status": "CLOSED",
+      "isDefault": false,
+      "closingDocId": null,
+      "closingDocNumber": "DOC-1404-CLOSE-FINAL",
+      "closedAt": "2025-03-20T18:30:00.000Z",
+      "closedByUserId": 1,
+      "closedByNameFa": "مدیر ارشد مهرگان",
       "createdAt": "2026-11-02T16:50:20.371Z",
       "updatedAt": "2026-11-02T16:50:20.371Z"
     }
@@ -3300,13 +2333,43 @@
   "costCenters": [
     {
       "id": 1,
-      "code": "CC-SHIRAZ-201",
-      "titleFa": "مرکز هزینه عملیاتی و پشتیبانی شعبه شیراز",
+      "code": "CC-101",
+      "titleFa": "فروشگاه مرکزی و شوروم تخصصی دوربین",
       "managerNameFa": "مهندس حسینی",
-      "budgetIrr": 2000000000,
+      "budgetIrr": 5000000000,
       "isActive": true,
-      "descriptionFa": "هزینه‌های اداری، حمل و توزیع منطقه جنوب",
-      "createdAt": "2026-11-02T16:50:20.426Z"
+      "descriptionFa": "واحد فروش حضوری، آنلاین و ارتباط با مشتریان خرد و همکار",
+      "createdAt": "2026-11-26T06:51:16.866Z"
+    },
+    {
+      "id": 2,
+      "code": "CC-102",
+      "titleFa": "پروژه‌ها و خدمات نصب و اجرا CCTV",
+      "managerNameFa": "مهندس اکبری",
+      "budgetIrr": 8000000000,
+      "isActive": true,
+      "descriptionFa": "تیم‌های اجرایی نصب مداربسته، کابل‌کشی، داکت‌کشی و راه‌اندازی رک و NVR",
+      "createdAt": "2026-11-26T06:51:16.866Z"
+    },
+    {
+      "id": 3,
+      "code": "CC-103",
+      "titleFa": "تعمیرات تخصصی و گارانتی تجهیزات",
+      "managerNameFa": "مهندس رضایی",
+      "budgetIrr": 2500000000,
+      "isActive": true,
+      "descriptionFa": "مرکز خدمات پس از فروش، تست لنز، برد سنسور و منبع تغذیه",
+      "createdAt": "2026-11-26T06:51:16.866Z"
+    },
+    {
+      "id": 4,
+      "code": "CC-104",
+      "titleFa": "عمومی، پشتیبانی و ستاد اداری",
+      "managerNameFa": "خانم احمدی",
+      "budgetIrr": 3000000000,
+      "isActive": true,
+      "descriptionFa": "هزینه‌های مشترک، اداری، مالی و حسابداری مجموعه",
+      "createdAt": "2026-11-26T06:51:16.866Z"
     }
   ],
   "projects": [],
@@ -3389,42 +2452,5 @@
   "serviceJobTickets": [],
   "mobileDevices": [],
   "mobileRepairTickets": [],
-  "inventoryTransfers": [
-    {
-      "id": 1,
-      "transferNumber": "TRN-1405-0001",
-      "sourceWarehouseId": 1,
-      "sourceWarehouseTitleFa": "انبار مرکزی",
-      "targetWarehouseId": 2,
-      "targetWarehouseTitleFa": "انبار شعبه و مرکز توزیع شیراز",
-      "dateJalali": "1405/01/10",
-      "driverNameFa": "حمیدرضا رضایی",
-      "vehiclePlateFa": "۶۸ ب ۴۵۶ ایران ۷۷",
-      "notesFa": "حواله شارژ موجودی انبار شعبه شیراز جهت پوشش سفارشات جنوب",
-      "descriptionFa": "حواله شارژ موجودی انبار شعبه شیراز جهت پوشش سفارشات جنوب",
-      "status": "COMPLETED",
-      "lines": [
-        {
-          "itemId": 1,
-          "itemCode": "ITM-10001",
-          "itemTitleFa": "رک و سرور پردازشی مرکزی ۴۲ یونیت",
-          "quantity": 4,
-          "unitCostIrr": 200000000
-        },
-        {
-          "itemId": 2,
-          "itemCode": "ITM-10002",
-          "itemTitleFa": "سوئیچ شبکه مدیریتی ۲۴ پورت گیگابیت",
-          "quantity": 10,
-          "unitCostIrr": 30000000
-        }
-      ],
-      "outgoingInventoryDocId": 3,
-      "incomingInventoryDocId": 3,
-      "actorUserId": 1,
-      "createdAt": "2026-11-02T16:50:20.487Z",
-      "receivedAt": "2026-11-02T16:50:20.492Z",
-      "receivedByUserId": 1
-    }
-  ]
+  "inventoryTransfers": []
 }

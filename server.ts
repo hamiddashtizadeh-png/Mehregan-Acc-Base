@@ -1256,6 +1256,40 @@ async function startServer() {
     }
   );
 
+  app.put(
+    '/api/inventory/categories/:id',
+    requirePermission('inventory.items.manage'),
+    (req: Request, res: Response) => {
+      try {
+        const activeUser = foundationStore.getActiveUser();
+        const category = foundationStore.updateItemCategory(Number(req.params.id), req.body || {}, activeUser.id);
+        res.json({ ok: true, messageFa: `دسته‌بندی «${category.nameFa}» به‌روزرسانی شد.`, category });
+      } catch (err: unknown) {
+        res.status(400).json({
+          ok: false,
+          messageFa: err instanceof Error ? err.message : 'خطا در ویرایش دسته‌بندی.',
+        });
+      }
+    }
+  );
+
+  app.delete(
+    '/api/inventory/categories/:id',
+    requirePermission('inventory.items.manage'),
+    (req: Request, res: Response) => {
+      try {
+        const activeUser = foundationStore.getActiveUser();
+        foundationStore.deleteItemCategory(Number(req.params.id), activeUser.id);
+        res.json({ ok: true, messageFa: 'دسته‌بندی با موفقیت حذف گردید.' });
+      } catch (err: unknown) {
+        res.status(400).json({
+          ok: false,
+          messageFa: err instanceof Error ? err.message : 'خطا در حذف دسته‌بندی.',
+        });
+      }
+    }
+  );
+
   // 8. Brands
   app.get('/api/inventory/brands', requirePermission('inventory.view'), (_req: Request, res: Response) => {
     res.json({ ok: true, brands: foundationStore.getItemBrands() });
@@ -1274,9 +1308,74 @@ async function startServer() {
     }
   });
 
+  app.put('/api/inventory/brands/:id', requirePermission('inventory.items.manage'), (req: Request, res: Response) => {
+    try {
+      const activeUser = foundationStore.getActiveUser();
+      const brand = foundationStore.updateItemBrand(Number(req.params.id), req.body || {}, activeUser.id);
+      res.json({ ok: true, messageFa: `برند «${brand.nameFa}» به‌روزرسانی شد.`, brand });
+    } catch (err: unknown) {
+      res.status(400).json({
+        ok: false,
+        messageFa: err instanceof Error ? err.message : 'خطا در ویرایش برند.',
+      });
+    }
+  });
+
+  app.delete('/api/inventory/brands/:id', requirePermission('inventory.items.manage'), (req: Request, res: Response) => {
+    try {
+      const activeUser = foundationStore.getActiveUser();
+      foundationStore.deleteItemBrand(Number(req.params.id), activeUser.id);
+      res.json({ ok: true, messageFa: 'برند با موفقیت حذف گردید.' });
+    } catch (err: unknown) {
+      res.status(400).json({
+        ok: false,
+        messageFa: err instanceof Error ? err.message : 'خطا در حذف برند.',
+      });
+    }
+  });
+
   // 9. Units of Measurement
   app.get('/api/inventory/units', requirePermission('inventory.view'), (_req: Request, res: Response) => {
     res.json({ ok: true, units: foundationStore.getItemUnits() });
+  });
+
+  app.post('/api/inventory/units', requirePermission('inventory.items.manage'), (req: Request, res: Response) => {
+    try {
+      const activeUser = foundationStore.getActiveUser();
+      const unit = foundationStore.createItemUnit(req.body || {}, activeUser.id);
+      res.status(201).json({ ok: true, messageFa: `واحد سنجش «${unit.nameFa}» ایجاد شد.`, unit });
+    } catch (err: unknown) {
+      res.status(400).json({
+        ok: false,
+        messageFa: err instanceof Error ? err.message : 'خطا در تعریف واحد سنجش.',
+      });
+    }
+  });
+
+  app.put('/api/inventory/units/:id', requirePermission('inventory.items.manage'), (req: Request, res: Response) => {
+    try {
+      const activeUser = foundationStore.getActiveUser();
+      const unit = foundationStore.updateItemUnit(Number(req.params.id), req.body || {}, activeUser.id);
+      res.json({ ok: true, messageFa: `واحد سنجش «${unit.nameFa}» به‌روزرسانی شد.`, unit });
+    } catch (err: unknown) {
+      res.status(400).json({
+        ok: false,
+        messageFa: err instanceof Error ? err.message : 'خطا در ویرایش واحد سنجش.',
+      });
+    }
+  });
+
+  app.delete('/api/inventory/units/:id', requirePermission('inventory.items.manage'), (req: Request, res: Response) => {
+    try {
+      const activeUser = foundationStore.getActiveUser();
+      foundationStore.deleteItemUnit(Number(req.params.id), activeUser.id);
+      res.json({ ok: true, messageFa: 'واحد سنجش با موفقیت حذف گردید.' });
+    } catch (err: unknown) {
+      res.status(400).json({
+        ok: false,
+        messageFa: err instanceof Error ? err.message : 'خطا در حذف واحد سنجش.',
+      });
+    }
   });
 
   // 10. Warehouses
@@ -1296,6 +1395,40 @@ async function startServer() {
         res.status(400).json({
           ok: false,
           messageFa: err instanceof Error ? err.message : 'خطا در ایجاد انبار.',
+        });
+      }
+    }
+  );
+
+  app.put(
+    '/api/inventory/warehouses/:id',
+    requirePermission('inventory.items.manage'),
+    (req: Request, res: Response) => {
+      try {
+        const activeUser = foundationStore.getActiveUser();
+        const warehouse = foundationStore.updateWarehouse(Number(req.params.id), req.body || {}, activeUser.id);
+        res.json({ ok: true, messageFa: `انبار «${warehouse.titleFa}» به‌روزرسانی شد.`, warehouse });
+      } catch (err: unknown) {
+        res.status(400).json({
+          ok: false,
+          messageFa: err instanceof Error ? err.message : 'خطا در ویرایش انبار.',
+        });
+      }
+    }
+  );
+
+  app.delete(
+    '/api/inventory/warehouses/:id',
+    requirePermission('inventory.items.manage'),
+    (req: Request, res: Response) => {
+      try {
+        const activeUser = foundationStore.getActiveUser();
+        foundationStore.deleteWarehouse(Number(req.params.id), activeUser.id);
+        res.json({ ok: true, messageFa: 'انبار با موفقیت حذف گردید.' });
+      } catch (err: unknown) {
+        res.status(400).json({
+          ok: false,
+          messageFa: err instanceof Error ? err.message : 'خطا در حذف انبار.',
         });
       }
     }
@@ -2542,21 +2675,33 @@ async function startServer() {
   // ============================================================================
   app.post('/api/ai/analyze-document', async (req: Request, res: Response) => {
     try {
-      const { imageBase64, mimeType } = req.body || {};
-      if (!imageBase64) {
+      const { imageBase64, mimeType, extractedPdfText, additionalImages } = req.body || {};
+      if (!imageBase64 && !extractedPdfText) {
         return res.status(400).json({
           ok: false,
-          messageFa: 'تصویر جهت تحلیل فاکتور یا سند دریافت نشد.',
+          messageFa: 'تصویر یا فایل جهت تحلیل فاکتور یا سند دریافت نشد.',
         });
       }
 
       const { analyzeDocumentImage } = await import('./src/server/geminiService');
-      const activeIndustry = foundationStore.getFoundationData().industryProfile?.titleFa || 'حسابداری عمومی';
-      const extracted = await analyzeDocumentImage(imageBase64, mimeType || 'image/jpeg', activeIndustry);
+      const fData = foundationStore.getFoundationData();
+      const activeIndustry = fData.industryProfile?.titleFa || 'حسابداری عمومی';
+      const companyTitle =
+        (fData.settings as any)?.businessTitleFa ||
+        (fData.settings as any)?.companyNameFa ||
+        (fData.settings as any)?.storeNameFa ||
+        '';
+      const extracted = await analyzeDocumentImage(imageBase64 || '', mimeType || 'image/jpeg', {
+        industryContextFa: activeIndustry,
+        companyTitle,
+        extractedPdfText: typeof extractedPdfText === 'string' ? extractedPdfText : undefined,
+        additionalImages: Array.isArray(additionalImages) ? additionalImages : undefined,
+      });
 
       res.json({
         ok: true,
         success: true,
+        companyTitle,
         data: extracted,
         messageFa: `سند با موفقیت تحلیل شد: ${extracted.documentTypeFa}`,
       });
@@ -2571,6 +2716,31 @@ async function startServer() {
     }
   });
 
+  // Server-side Persian Voice Transcription Fallback (Gemini 3.5 Transcribe)
+  app.post('/api/ai/transcribe-voice', async (req: Request, res: Response) => {
+    try {
+      const { audioBase64, mimeType } = req.body || {};
+      if (!audioBase64 || typeof audioBase64 !== 'string') {
+        return res.status(400).json({ ok: false, messageFa: 'فایل صوتی دریافت نشد.' });
+      }
+      const { transcribeVoiceAudio } = await import('./src/server/geminiService');
+      const result = await transcribeVoiceAudio(audioBase64, typeof mimeType === 'string' ? mimeType : 'audio/webm');
+      if (!result.ok) {
+        return res.status(result.missingApiKey ? 200 : 500).json({
+          ok: false,
+          missingApiKey: Boolean(result.missingApiKey),
+          messageFa: result.error || 'خطا در تبدیل صوت به متن.',
+        });
+      }
+      return res.json({ ok: true, transcript: result.transcript });
+    } catch (err: unknown) {
+      return res.status(500).json({
+        ok: false,
+        messageFa: err instanceof Error ? err.message : 'خطا در پردازش صوت.',
+      });
+    }
+  });
+
   // Execute confirmed action from analyzed document
   app.post('/api/ai/commit-document-action', (req: Request, res: Response) => {
     try {
@@ -2580,15 +2750,40 @@ async function startServer() {
 
       const activeParties = foundationStore.getParties().filter((p) => p.status === 'ACTIVE');
       const activeWarehouses = foundationStore.getWarehouses().filter((w) => w.status === 'ACTIVE');
-      const activeItems = foundationStore.getItems().filter((i) => i.status === 'ACTIVE');
+      const activeItems = [...foundationStore.getItems().filter((i) => i.status === 'ACTIVE')];
+      const categories = foundationStore.getItemCategories();
+      const brands = foundationStore.getItemBrands();
+      const units = foundationStore.getItemUnits();
 
       const requestedPartyName = String(payload.partyName || '').trim();
-      const matchedParty =
+      let matchedParty =
         (payload.partyId ? activeParties.find((p) => p.id === Number(payload.partyId)) : undefined) ||
         (requestedPartyName
-          ? activeParties.find((p) => p.fullName && (p.fullName.includes(requestedPartyName) || requestedPartyName.includes(p.fullName)))
-          : undefined) ||
-        activeParties[0];
+          ? activeParties.find(
+              (p) => p.fullName && (p.fullName.includes(requestedPartyName) || requestedPartyName.includes(p.fullName))
+            )
+          : undefined);
+
+      if (!matchedParty && (actionType === 'REGISTER_PURCHASE' || actionType === 'REGISTER_SALE')) {
+        if (requestedPartyName) {
+          const cleanMobile = String(payload.partyPhone || '').replace(/[^\d]/g, '');
+          const safeMobile = cleanMobile.length >= 8 ? cleanMobile : `0900${String(Date.now()).slice(-7)}`;
+          matchedParty = foundationStore.createParty(
+            {
+              fullName: requestedPartyName,
+              primaryType: actionType === 'REGISTER_PURCHASE' ? 'SUPPLIER' : 'CUSTOMER',
+              mobile: safeMobile,
+              status: 'ACTIVE',
+            },
+            activeUser.id,
+            true
+          );
+        } else {
+          matchedParty = activeParties[0];
+        }
+      } else if (!matchedParty) {
+        matchedParty = activeParties[0];
+      }
 
       const resolvedWarehouseId = Number(payload.warehouseId) || activeWarehouses[0]?.id || 1;
       const defaultItemId = activeItems[0]?.id || 1;
@@ -2601,8 +2796,34 @@ async function startServer() {
         if (it.itemId && activeItems.some((a) => a.id === Number(it.itemId))) return Number(it.itemId);
         const title = String(it.title || '').trim();
         if (title) {
-          const found = activeItems.find((a) => a.titleFa && (a.titleFa.includes(title) || title.includes(a.titleFa)));
+          const found = activeItems.find(
+            (a) => a.titleFa && (a.titleFa.trim() === title || a.titleFa.includes(title) || title.includes(a.titleFa))
+          );
           if (found) return found.id;
+
+          if (categories.length > 0 && brands.length > 0 && units.length > 0) {
+            try {
+              const priceIrr = Math.max(0, (Number(it.unitPrice) || Number(it.unitPriceToman) || 0) * 10);
+              const created = foundationStore.createItem(
+                {
+                  titleFa: title.slice(0, 80),
+                  model: `SCN-${Date.now().toString().slice(-5)}-${activeItems.length + 1}`,
+                  categoryId: categories[0].id,
+                  brandId: brands[0].id,
+                  unitId: units[0].id,
+                  defaultWarehouseId: resolvedWarehouseId,
+                  purchasePriceIrr: priceIrr,
+                  salePriceIrr: priceIrr,
+                  status: 'ACTIVE',
+                },
+                activeUser.id
+              );
+              activeItems.push(created);
+              return created.id;
+            } catch {
+              // fallback below
+            }
+          }
         }
         return defaultItemId;
       };
@@ -2612,8 +2833,8 @@ async function startServer() {
           return res.status(400).json({
             success: false,
             ok: false,
-            error: 'هیچ شخص فعالی در سیستم برای ثبت فاکتور خرید یافت نشد.',
-            messageFa: 'هیچ شخص فعالی در سیستم برای ثبت فاکتور خرید یافت نشد.',
+            error: 'نام طرف حساب (فروشنده) برای ثبت فاکتور خرید الزامی است.',
+            messageFa: 'نام طرف حساب (فروشنده) برای ثبت فاکتور خرید الزامی است.',
           });
         }
         const purchase = foundationStore.createPurchaseInvoice(
@@ -3962,6 +4183,55 @@ async function startServer() {
     }
   });
 
+  // 92b. Export Full Database Backup (JSON)
+  app.get(
+    '/api/settings/backup',
+    requirePermission('foundation.settings.manage'),
+    (req: Request, res: Response) => {
+      try {
+        const activeUser = getRequestUser(req) || foundationStore.getActiveUser();
+        const backup = foundationStore.exportDatabaseBackup(activeUser.id);
+        const datePart = new Date().toISOString().slice(0, 10);
+        if (req.query.download === '1' || req.query.download === 'true') {
+          res.setHeader('Content-Type', 'application/json; charset=utf-8');
+          res.setHeader('Content-Disposition', `attachment; filename="mehregan-backup-${datePart}.json"`);
+          res.send(JSON.stringify(backup, null, 2));
+          return;
+        }
+        res.json({ ok: true, backup });
+      } catch (err: unknown) {
+        res.status(500).json({
+          ok: false,
+          messageFa: err instanceof Error ? err.message : 'خطا در تهیه فایل پشتیبان دیتابیس.',
+        });
+      }
+    }
+  );
+
+  // 92c. Preview & Restore Full Database Backup (JSON)
+  app.post(
+    '/api/settings/restore',
+    requirePermission('foundation.settings.manage'),
+    (req: Request, res: Response) => {
+      try {
+        const activeUser = getRequestUser(req) || foundationStore.getActiveUser();
+        const backupPayload = req.body?.backupPayload !== undefined ? req.body.backupPayload : req.body;
+        const previewOnly = Boolean(req.body?.previewOnly);
+        const result = foundationStore.previewOrRestoreDatabaseBackup(
+          backupPayload,
+          { previewOnly },
+          activeUser.id
+        );
+        res.json(result);
+      } catch (err: unknown) {
+        res.status(400).json({
+          ok: false,
+          messageFa: err instanceof Error ? err.message : 'خطا در بررسی یا بازگردانی فایل پشتیبان.',
+        });
+      }
+    }
+  );
+
   // 93. Reset Database / Factory Clear / Clean Zero Slate
   app.post('/api/settings/reset-database', (req: Request, res: Response) => {
     try {
@@ -4219,7 +4489,7 @@ ${JSON.stringify(foundationDataSummary || {}, null, 2)}"
 }`;
 
       let responseText = '';
-      const candidateModels = ['gemini-3.8-flash', 'gemini-flash-latest', 'gemini-3.1-flash-lite'];
+      const candidateModels = ['gemini-4-hydrogen', 'gemini-3.1-flash-lite'];
 
       for (const modelName of candidateModels) {
         try {
@@ -4229,7 +4499,6 @@ ${JSON.stringify(foundationDataSummary || {}, null, 2)}"
             config: {
               systemInstruction,
               responseMimeType: 'application/json',
-              temperature: 0.1,
             },
           });
           if (response && response.text) {

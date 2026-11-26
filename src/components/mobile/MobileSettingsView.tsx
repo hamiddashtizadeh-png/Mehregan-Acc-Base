@@ -17,6 +17,7 @@ import {
   CheckCircle2,
   HelpCircle,
   FolderTree,
+  DatabaseBackup,
 } from 'lucide-react';
 import { FoundationDataResponse } from '../../types/foundation';
 
@@ -207,6 +208,24 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
         <div className="text-xs font-extrabold text-slate-800 dark:text-slate-200 px-1 pb-1">
           تنظیمات پیشرفته و امنیت
         </div>
+
+        {/* Item: پشتیبان‌گیری و بازگردانی دیتابیس */}
+        <button
+          type="button"
+          onClick={() => onNavigateTab('SETTINGS_HEALTH')}
+          className="w-full p-3 rounded-2xl hover:bg-slate-50 dark:hover:bg-slate-800/60 border border-transparent hover:border-slate-200 text-right flex items-center justify-between transition-colors"
+        >
+          <div className="flex items-center gap-3">
+            <div className="w-8 h-8 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 flex items-center justify-center shrink-0">
+              <DatabaseBackup className="w-4 h-4" />
+            </div>
+            <div>
+              <div className="text-xs font-bold text-slate-900 dark:text-slate-100">پشتیبان‌گیری و بازگردانی دیتابیس</div>
+              <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">دانلود فایل بکاپ JSON و بازگردانی اطلاعات</div>
+            </div>
+          </div>
+          <ChevronLeft className="w-4 h-4 text-slate-400" />
+        </button>
 
         {/* Item: لاگ رویدادها (جعبه سیاه) */}
         <button

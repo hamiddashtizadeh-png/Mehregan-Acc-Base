@@ -1,16 +1,30 @@
 [
   {
-    "sessionId": "c81dd06bfefaeb059756124e8bd78b5cfa74207cdec8a4b4136f5dbaa465f151",
+    "sessionId": "daac4f84a0e89f1b93c7a9d34707a212fa83bb2c544ec59ecee902642d094032",
     "userId": 1,
     "username": "admin",
     "roleCodes": [
       "OWNER"
     ],
-    "ip": "51.195.242.234",
-    "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36",
-    "csrfToken": "535ba3b34712047fb7325ae248661f53d844cb5c9f920d1f9e33f0103fe60e1c",
-    "createdAt": 1793681041663,
-    "lastActiveAt": 1793681042686,
-    "expiresAt": 1793767442686
+    "ip": "108.181.133.223",
+    "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+    "csrfToken": "969d8ab8b490154e41fdbb400820379f804e4f6b6e733a87170df7d238e782a7",
+    "createdAt": 1795675504427,
+    "lastActiveAt": 1795675577400,
+    "expiresAt": 1795761977400
+  },
+  {
+    "sessionId": "2e5ce0563c602b3e9dedcdf28035bbfa96b302da46c819093bd551d1a6ac5a56",
+    "userId": 1,
+    "username": "admin",
+    "roleCodes": [
+      "OWNER"
+    ],
+    "ip": "127.0.0.1",
+    "userAgent": "node",
+    "csrfToken": "282ea3b5f52b7a33651ad8eba34f28a0e1e3b74768c9a5a2ec36aec7fbc7b9d0",
+    "createdAt": 1795675913593,
+    "lastActiveAt": 1795675913692,
+    "expiresAt": 1795762313692
   }
 ]

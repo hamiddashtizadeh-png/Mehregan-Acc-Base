@@ -29,6 +29,7 @@ import { TreasuryManagementView } from './components/TreasuryManagementView';
 import { AccountingManagementView } from './components/AccountingManagementView';
 import { DashboardView } from './components/DashboardView';
 import { SmartAgentWidget } from './components/SmartAgentWidget';
+import { VoiceAssistantWidget } from './components/VoiceAssistantWidget';
 import { GoldDualLedgerView } from './components/GoldDualLedgerView';
 import { RestaurantCafeManagementView } from './components/RestaurantCafeManagementView';
 import { WholesaleDistributionView } from './components/WholesaleDistributionView';
@@ -623,6 +624,14 @@ export default function App() {
             }}
           />
         )}
+
+        {/* Dedicated Offline+Online Persian Voice Assistant (Always Accessible) */}
+        <VoiceAssistantWidget
+          foundationData={foundationData}
+          onRefresh={fetchFoundationData}
+          onNavigateTab={(tab) => setActiveTab(tab)}
+          onOpenGlobalSearch={() => setIsGlobalSearchOpen(true)}
+        />
 
         {/* Global Search Modal (Ctrl+K) */}
         <GlobalSearchModal

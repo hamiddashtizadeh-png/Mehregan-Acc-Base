@@ -476,6 +476,230 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
     }
   };
 
+  const latestSalesFdRef = useRef(foundationData);
+  latestSalesFdRef.current = foundationData;
+  const latestSalesCheckoutRef = useRef(handleCheckoutQuickPos);
+  latestSalesCheckoutRef.current = handleCheckoutQuickPos;
+
+  useEffect(() => {
+    const resolveOrCreateCustomer = async (customerId?: number, customerName?: string): Promise<number | null> => {
+      if (customerId) return customerId;
+      if (!customerName) return null;
+      const fd = latestSalesFdRef.current;
+      const existing = fd.parties?.find(
+        (p) => p.fullName && (p.fullName.includes(customerName) || customerName.includes(p.fullName))
+      );
+      if (existing) return existing.id;
+
+      try {
+        const res = await fetch('/api/parties', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            fullName: customerName,
+            primaryType: 'CUSTOMER',
+            roles: ['CUSTOMER'],
+            mobile: `0900${String(Date.now()).slice(-7)}`,
+            status: 'ACTIVE',
+            allowDuplicates: true,
+          }),
+        });
+        const data = await res.json();
+        if (data.ok && data.party?.id) {
+          onRefresh();
+          return data.party.id;
+        }
+      } catch {
+        // ignore
+      }
+      return null;
+    };
+
+    const resolveOrCreateSaleItem = async (it: {
+      itemId?: number;
+      title: string;
+      quantity: number;
+      unitPriceToman?: number;
+    }): Promise<CartLine> => {
+      const fd = latestSalesFdRef.current;
+      const existing =
+        (it.itemId ? fd.items?.find((i) => i.id === it.itemId) : undefined) ||
+        fd.items?.find(
+          (i) => i.titleFa && (i.titleFa === it.title || i.titleFa.includes(it.title) || it.title.includes(i.titleFa))
+        );
+
+      if (existing) {
+        const priceIrr =
+          it.unitPriceToman && it.unitPriceToman > 0
+            ? Math.round(it.unitPriceToman * 10)
+            : existing.salePriceIrr || 0;
+        return {
+          itemId: existing.id,
+          itemCode: existing.itemCode,
+          itemTitleFa: existing.titleFa,
+          unitNameFa: existing.unitNameFa || 'عدد',
+          isSerialized: Boolean(existing.isSerialized),
+          quantity: Number(it.quantity) || 1,
+          unitPriceIrr: priceIrr,
+          discountIrr: 0,
+          vatAmountIrr: 0,
+          selectedSerials: [],
+        };
+      }
+
+      // Auto-create item so spoken sales lines can also work even on a clean catalog
+      let catId = fd.itemCategories?.[0]?.id || 1;
+      let brandId = fd.itemBrands?.[0]?.id || 1;
+      let unitId = fd.itemUnits?.[0]?.id || 1;
+      if (!fd.itemCategories?.length) {
+        try {
+          const r = await fetch('/api/inventory/categories', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ titleFa: 'عمومی' }) }).then((x) => x.json());
+          if (r.category?.id) catId = r.category.id;
+        } catch { /* ignore */ }
+      }
+      if (!fd.itemBrands?.length) {
+        try {
+          const r = await fetch('/api/inventory/brands', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ titleFa: 'سایر برندها' }) }).then((x) => x.json());
+          if (r.brand?.id) brandId = r.brand.id;
+        } catch { /* ignore */ }
+      }
+      if (!fd.itemUnits?.length) {
+        try {
+          const r = await fetch('/api/inventory/units', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ titleFa: 'عدد' }) }).then((x) => x.json());
+          if (r.unit?.id) unitId = r.unit.id;
+        } catch { /* ignore */ }
+      }
+
+      const priceIrr = Math.round((Number(it.unitPriceToman) || 0) * 10);
+      try {
+        const res = await fetch('/api/inventory/items', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            titleFa: it.title.trim().slice(0, 90),
+            model: `VOX-${Date.now().toString().slice(-5)}`,
+            categoryId: catId,
+            brandId,
+            unitId,
+            defaultWarehouseId: fd.warehouses?.[0]?.id || 1,
+            purchasePriceIrr: priceIrr,
+            salePriceIrr: priceIrr,
+            status: 'ACTIVE',
+          }),
+        });
+        const data = await res.json();
+        if (data.ok && data.item?.id) {
+          onRefresh();
+          return {
+            itemId: data.item.id,
+            itemCode: data.item.itemCode,
+            itemTitleFa: data.item.titleFa,
+            unitNameFa: data.item.unitNameFa || 'عدد',
+            isSerialized: false,
+            quantity: Number(it.quantity) || 1,
+            unitPriceIrr: priceIrr,
+            discountIrr: 0,
+            vatAmountIrr: 0,
+            selectedSerials: [],
+          };
+        }
+      } catch {
+        // fallback below
+      }
+
+      return {
+        itemId: fd.items?.[0]?.id || 0,
+        itemCode: 'VOICE',
+        itemTitleFa: it.title,
+        unitNameFa: 'عدد',
+        isSerialized: false,
+        quantity: Number(it.quantity) || 1,
+        unitPriceIrr: priceIrr,
+        discountIrr: 0,
+        vatAmountIrr: 0,
+        selectedSerials: [],
+      };
+    };
+
+    const applySalesVoiceDirective = async (cmd: any) => {
+      if (!cmd || typeof cmd !== 'object') return;
+
+      if (cmd.action === 'OPEN_POS') {
+        setActiveSubTab('QUICK_POS');
+        if (cmd.customerId || cmd.customerName) {
+          const cid = await resolveOrCreateCustomer(cmd.customerId, cmd.customerName);
+          if (cid) setPosCustomerId(cid);
+        }
+        if (Array.isArray(cmd.items) && cmd.items.length > 0) {
+          const newLines = await Promise.all(cmd.items.map((it: any) => resolveOrCreateSaleItem(it)));
+          setCartLines((prev) => [...prev, ...newLines]);
+          setFeedback({ type: 'success', message: `${newLines.length} قلم کالا با دستور صوتی به سبد فروش اضافه شد.` });
+        }
+      } else if (cmd.action === 'SET_CUSTOMER') {
+        setActiveSubTab('QUICK_POS');
+        const cid = await resolveOrCreateCustomer(cmd.customerId, cmd.customerName);
+        if (cid) {
+          setPosCustomerId(cid);
+          setFeedback({ type: 'success', message: `مشتری فاکتور روی «${cmd.customerName || 'انتخاب‌شده'}» تنظیم شد.` });
+        }
+      } else if (cmd.action === 'SET_WAREHOUSE' && cmd.warehouseId) {
+        setPosWarehouseId(Number(cmd.warehouseId));
+      } else if (cmd.action === 'ADD_ITEMS' && Array.isArray(cmd.items)) {
+        setActiveSubTab('QUICK_POS');
+        const newLines = await Promise.all(cmd.items.map((it: any) => resolveOrCreateSaleItem(it)));
+        setCartLines((prev) => [...prev, ...newLines]);
+        setFeedback({ type: 'success', message: `${newLines.length} قلم جدید به سبد فروش اضافه شد.` });
+      } else if (cmd.action === 'REMOVE_LINE') {
+        setCartLines((prev) => {
+          const idx = cmd.lineIndex === -1 || cmd.lineIndex === undefined ? prev.length - 1 : Number(cmd.lineIndex);
+          return prev.filter((_, i) => i !== idx);
+        });
+      } else if (cmd.action === 'CLEAR_LINES') {
+        setCartLines([]);
+      } else if (cmd.action === 'SET_PAYMENT') {
+        if (cmd.paymentMethod) setPaymentMethod(cmd.paymentMethod);
+        if (cmd.paidAmountToman) setPosPaidAmount(Math.round(Number(cmd.paidAmountToman) * 10));
+      } else if (cmd.action === 'SUBMIT') {
+        setTimeout(() => {
+          void latestSalesCheckoutRef.current();
+        }, 120);
+      }
+    };
+
+    const applySubTab = (detail: any) => {
+      if (detail?.tab === 'SALES' && detail?.subTab) {
+        setActiveSubTab(detail.subTab as SalesSubTab);
+      }
+    };
+
+    const pendingSales = (window as any).__mehreganPendingVoiceSalesCmd;
+    if (pendingSales) {
+      delete (window as any).__mehreganPendingVoiceSalesCmd;
+      void applySalesVoiceDirective(pendingSales);
+    }
+
+    const pendingSub = (window as any).__mehreganPendingVoiceSubTab;
+    if (pendingSub?.tab === 'SALES') {
+      delete (window as any).__mehreganPendingVoiceSubTab;
+      applySubTab(pendingSub);
+    }
+
+    const salesListener = (e: Event) => {
+      if ((window as any).__mehreganPendingVoiceSalesCmd) {
+        delete (window as any).__mehreganPendingVoiceSalesCmd;
+      }
+      void applySalesVoiceDirective((e as CustomEvent).detail);
+    };
+    const subTabListener = (e: Event) => applySubTab((e as CustomEvent).detail);
+
+    window.addEventListener('mehregan:voice-sales-invoice', salesListener);
+    window.addEventListener('mehregan:voice-subtab', subTabListener);
+    return () => {
+      window.removeEventListener('mehregan:voice-sales-invoice', salesListener);
+      window.removeEventListener('mehregan:voice-subtab', subTabListener);
+    };
+  }, []);
+
   // Convert Proforma To Invoice
   const handleConvertProforma = async (proformaId: number) => {
     try {

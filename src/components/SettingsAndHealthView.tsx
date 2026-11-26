@@ -28,6 +28,10 @@ import {
   Layers,
   FileText,
   Activity,
+  Download,
+  Upload,
+  FileJson,
+  RefreshCw,
 } from 'lucide-react';
 import {
   EnvDocItem,
@@ -274,6 +278,27 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
   onRefresh,
 }) => {
   const [activeTab, setActiveTab] = useState<SettingsTab>('profile_ai');
+
+  // Database Backup & Restore state
+  const [isDownloadingBackup, setIsDownloadingBackup] = useState(false);
+  const [isPreviewingRestore, setIsPreviewingRestore] = useState(false);
+  const [isExecutingRestore, setIsExecutingRestore] = useState(false);
+  const [restoreFileName, setRestoreFileName] = useState<string>('');
+  const [restorePayload, setRestorePayload] = useState<unknown>(null);
+  const [restorePreview, setRestorePreview] = useState<{
+    companyName: string;
+    exportedAt: string;
+    partiesCount: number;
+    itemsCount: number;
+    salesInvoicesCount: number;
+    purchaseInvoicesCount: number;
+    accountingDocumentsCount: number;
+    treasuryTransactionsCount: number;
+    bankAccountsCount: number;
+    cashBoxesCount: number;
+    warehousesCount: number;
+    usersCount: number;
+  } | null>(null);
 
   const [companyName, setCompanyName] = useState(foundationData.settings.companyName);
   const [economicCode, setEconomicCode] = useState(foundationData.settings.economicCode);
@@ -1805,9 +1830,265 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
         </div>
       )}
 
-      {/* TAB 6: Database Reset & Admin */}
+      {/* TAB 6: Database Backup, Restore & Reset */}
       {activeTab === 'database_admin' && (
-        <div className="rounded-2xl border border-rose-300 dark:border-rose-900/60 bg-rose-50/50 dark:bg-rose-950/20 p-6 space-y-4 shadow-xs">
+        <div className="space-y-6">
+          {/* Backup & Restore Grid */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            {/* Export / Download Backup Card */}
+            <div className="rounded-2xl border border-emerald-200 dark:border-emerald-900/60 bg-white dark:bg-slate-900 p-6 space-y-4 shadow-xs flex flex-col justify-between">
+              <div className="space-y-4">
+                <div className="flex items-center gap-3 border-b border-slate-100 dark:border-slate-800 pb-3">
+                  <div className="p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400">
+                    <Download className="h-5 w-5" />
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-black text-slate-900 dark:text-slate-100">
+                      پشتیبان‌گیری کامل از دیتابیس (Backup)
+                    </h3>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                      دریافت خروجی یکپارچه JSON از تمام فاکتورها، کالاها، اشخاص، بانک‌ها و اسناد
+                    </p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-xs">
+                  <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/80">
+                    <span className="text-[10px] text-slate-500 block">اشخاص / طرف‌حساب</span>
+                    <span className="font-mono font-black text-slate-900 dark:text-slate-100">
+                      {(foundationData.parties || []).length.toLocaleString('fa-IR')}
+                    </span>
+                  </div>
+                  <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/80">
+                    <span className="text-[10px] text-slate-500 block">کالاها و خدمات</span>
+                    <span className="font-mono font-black text-slate-900 dark:text-slate-100">
+                      {(foundationData.items || []).length.toLocaleString('fa-IR')}
+                    </span>
+                  </div>
+                  <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/80">
+                    <span className="text-[10px] text-slate-500 block">فاکتور فروش</span>
+                    <span className="font-mono font-black text-slate-900 dark:text-slate-100">
+                      {(foundationData.salesInvoices || []).length.toLocaleString('fa-IR')}
+                    </span>
+                  </div>
+                  <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/80">
+                    <span className="text-[10px] text-slate-500 block">فاکتور خرید</span>
+                    <span className="font-mono font-black text-slate-900 dark:text-slate-100">
+                      {(foundationData.purchaseInvoices || []).length.toLocaleString('fa-IR')}
+                    </span>
+                  </div>
+                  <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/80">
+                    <span className="text-[10px] text-slate-500 block">اسناد حسابداری</span>
+                    <span className="font-mono font-black text-slate-900 dark:text-slate-100">
+                      {(foundationData.accountingDocuments || []).length.toLocaleString('fa-IR')}
+                    </span>
+                  </div>
+                  <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/80">
+                    <span className="text-[10px] text-slate-500 block">حساب‌های بانکی</span>
+                    <span className="font-mono font-black text-slate-900 dark:text-slate-100">
+                      {(foundationData.bankAccounts || []).length.toLocaleString('fa-IR')}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="pt-2">
+                <button
+                  type="button"
+                  disabled={isDownloadingBackup}
+                  onClick={async () => {
+                    setIsDownloadingBackup(true);
+                    setFeedbackMsg(null);
+                    try {
+                      const res = await fetch('/api/settings/backup');
+                      const data = await res.json();
+                      if (!res.ok || !data.ok || !data.backup) {
+                        throw new Error(data.messageFa || 'خطا در تهیه فایل پشتیبان.');
+                      }
+                      const jsonText = JSON.stringify(data.backup, null, 2);
+                      const blob = new Blob([jsonText], { type: 'application/json;charset=utf-8' });
+                      const url = URL.createObjectURL(blob);
+                      const link = document.createElement('a');
+                      const dateStamp = new Date().toISOString().slice(0, 10);
+                      link.href = url;
+                      link.download = `mehregan-backup-${dateStamp}.json`;
+                      document.body.appendChild(link);
+                      link.click();
+                      document.body.removeChild(link);
+                      URL.revokeObjectURL(url);
+                      setFeedbackMsg({
+                        type: 'SUCCESS',
+                        textFa: `فایل پشتیبان کامل دیتابیس (mehregan-backup-${dateStamp}.json) با موفقیت دانلود شد.`,
+                      });
+                    } catch (err: unknown) {
+                      setFeedbackMsg({
+                        type: 'ERROR',
+                        textFa: err instanceof Error ? err.message : 'خطا در دانلود فایل پشتیبان.',
+                      });
+                    } finally {
+                      setIsDownloadingBackup(false);
+                    }
+                  }}
+                  className="w-full px-5 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-extrabold text-xs shadow-md transition-colors cursor-pointer flex items-center justify-center gap-2"
+                >
+                  {isDownloadingBackup ? (
+                    <RefreshCw className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Download className="h-4 w-4" />
+                  )}
+                  <span>{isDownloadingBackup ? 'در حال آماده‌سازی فایل...' : 'دانلود فایل پشتیبان کامل (JSON)'}</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Restore Backup Card */}
+            <div className="rounded-2xl border border-blue-200 dark:border-blue-900/60 bg-white dark:bg-slate-900 p-6 space-y-4 shadow-xs flex flex-col justify-between">
+              <div className="space-y-4">
+                <div className="flex items-center gap-3 border-b border-slate-100 dark:border-slate-800 pb-3">
+                  <div className="p-2.5 rounded-xl bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400">
+                    <Upload className="h-5 w-5" />
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-black text-slate-900 dark:text-slate-100">
+                      بازگردانی اطلاعات از فایل پشتیبان (Restore)
+                    </h3>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                      انتخاب فایل بکاپ JSON، بررسی محتویات و بازگردانی امن با ذخیره نسخه ایمنی قبلی
+                    </p>
+                  </div>
+                </div>
+
+                <label className="flex flex-col items-center justify-center gap-2 p-4 rounded-xl border-2 border-dashed border-blue-300 dark:border-blue-800 bg-blue-50/40 dark:bg-blue-950/20 hover:bg-blue-50 dark:hover:bg-blue-950/40 cursor-pointer transition-colors text-center">
+                  <FileJson className="h-6 w-6 text-blue-600 dark:text-blue-400" />
+                  <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                    {restoreFileName ? `فایل انتخاب‌شده: ${restoreFileName}` : 'برای انتخاب فایل بکاپ (.json) اینجا کلیک کنید'}
+                  </span>
+                  <input
+                    type="file"
+                    accept=".json,application/json"
+                    className="hidden"
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = '';
+                      if (!file) return;
+                      setRestoreFileName(file.name);
+                      setRestorePreview(null);
+                      setRestorePayload(null);
+                      setIsPreviewingRestore(true);
+                      setFeedbackMsg(null);
+                      try {
+                        const text = await file.text();
+                        const parsed = JSON.parse(text);
+                        const res = await fetch('/api/settings/restore', {
+                          method: 'POST',
+                          headers: { 'Content-Type': 'application/json' },
+                          body: JSON.stringify({ backupPayload: parsed, previewOnly: true }),
+                        });
+                        const data = await res.json();
+                        if (!res.ok || !data.ok) {
+                          throw new Error(data.messageFa || 'فایل انتخاب‌شده معتبر نیست.');
+                        }
+                        setRestorePayload(parsed);
+                        setRestorePreview(data.summary);
+                        setFeedbackMsg({ type: 'SUCCESS', textFa: data.messageFa });
+                      } catch (err: unknown) {
+                        setRestoreFileName('');
+                        setFeedbackMsg({
+                          type: 'ERROR',
+                          textFa: err instanceof Error ? err.message : 'فایل JSON معتبر نیست.',
+                        });
+                      } finally {
+                        setIsPreviewingRestore(false);
+                      }
+                    }}
+                  />
+                </label>
+
+                {restorePreview && (
+                  <div className="rounded-xl border border-blue-200 dark:border-blue-800 bg-blue-50/60 dark:bg-blue-950/30 p-3.5 text-xs space-y-2">
+                    <div className="flex items-center justify-between font-black text-blue-900 dark:text-blue-200">
+                      <span>پیش‌نمایش بکاپ: {restorePreview.companyName}</span>
+                      <span className="font-mono text-[10px]">
+                        {new Date(restorePreview.exportedAt).toLocaleDateString('fa-IR')}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-3 gap-2 text-[11px] font-mono text-slate-700 dark:text-slate-300">
+                      <div>اشخاص: {restorePreview.partiesCount.toLocaleString('fa-IR')}</div>
+                      <div>کالاها: {restorePreview.itemsCount.toLocaleString('fa-IR')}</div>
+                      <div>فروش: {restorePreview.salesInvoicesCount.toLocaleString('fa-IR')}</div>
+                      <div>خرید: {restorePreview.purchaseInvoicesCount.toLocaleString('fa-IR')}</div>
+                      <div>اسناد: {restorePreview.accountingDocumentsCount.toLocaleString('fa-IR')}</div>
+                      <div>بانک: {restorePreview.bankAccountsCount.toLocaleString('fa-IR')}</div>
+                    </div>
+                    <p className="text-[10px] text-emerald-700 dark:text-emerald-300 font-bold">
+                      پیش از بازگردانی، یک نسخه ایمنی خودکار از اطلاعات فعلی روی سرور ذخیره می‌شود.
+                    </p>
+                  </div>
+                )}
+              </div>
+
+              <div className="pt-2 flex items-center gap-2">
+                {restorePreview && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRestoreFileName('');
+                      setRestorePayload(null);
+                      setRestorePreview(null);
+                    }}
+                    className="px-4 py-3 rounded-xl border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 font-bold text-xs cursor-pointer hover:bg-slate-100 dark:hover:bg-slate-800"
+                  >
+                    انصراف
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={!restorePayload || !restorePreview || isPreviewingRestore || isExecutingRestore}
+                  onClick={async () => {
+                    if (!restorePayload) return;
+                    setIsExecutingRestore(true);
+                    setFeedbackMsg(null);
+                    try {
+                      const res = await fetch('/api/settings/restore', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ backupPayload: restorePayload, previewOnly: false }),
+                      });
+                      const data = await res.json();
+                      if (!res.ok || !data.ok) {
+                        throw new Error(data.messageFa || 'خطا در بازگردانی اطلاعات.');
+                      }
+                      setRestoreFileName('');
+                      setRestorePayload(null);
+                      setRestorePreview(null);
+                      setFeedbackMsg({ type: 'SUCCESS', textFa: data.messageFa });
+                      await onRefresh();
+                    } catch (err: unknown) {
+                      setFeedbackMsg({
+                        type: 'ERROR',
+                        textFa: err instanceof Error ? err.message : 'خطا در بازگردانی فایل بکاپ.',
+                      });
+                    } finally {
+                      setIsExecutingRestore(false);
+                    }
+                  }}
+                  className="flex-1 px-5 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-extrabold text-xs shadow-md transition-colors cursor-pointer flex items-center justify-center gap-2"
+                >
+                  {isExecutingRestore ? (
+                    <RefreshCw className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <ShieldCheck className="h-4 w-4" />
+                  )}
+                  <span>
+                    {isExecutingRestore ? 'در حال بازگردانی...' : 'تأیید و بازگردانی کامل اطلاعات از فایل'}
+                  </span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Danger Zone: Reset Database */}
+          <div className="rounded-2xl border border-rose-300 dark:border-rose-900/60 bg-rose-50/50 dark:bg-rose-950/20 p-6 space-y-4 shadow-xs">
           <div className="flex items-center gap-2 border-b border-rose-200 dark:border-rose-900/60 pb-3">
             <AlertTriangle className="h-5 w-5 text-rose-600 dark:text-rose-400 shrink-0" />
             <div>
@@ -1954,6 +2235,7 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
               </button>
             </div>
           </form>
+          </div>
         </div>
       )}
 

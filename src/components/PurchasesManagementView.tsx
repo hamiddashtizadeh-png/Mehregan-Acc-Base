@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   FoundationDataResponse,
   PurchaseInvoiceRecord,
@@ -116,9 +116,16 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
   // Form State for Payment
+  const defaultBank = foundationData.bankAccounts?.[0];
+  const defaultCash = foundationData.cashBoxes?.[0];
   const [payAmountIrr, setPayAmountIrr] = useState<number>(0);
   const [payMethod, setPayMethod] = useState<PurchasePaymentMethod>('SATNA_PAYA');
-  const [paySourceBank, setPaySourceBank] = useState('بانک ملت - حساب جاری مرکزی مهرگان');
+  const [paySourceSelection, setPaySourceSelection] = useState<string>(
+    defaultBank ? `BANK:${defaultBank.id}` : defaultCash ? `CASH:${defaultCash.id}` : 'CUSTOM'
+  );
+  const [payCustomSource, setPayCustomSource] = useState<string>(
+    defaultBank ? `${defaultBank.bankNameFa} (${defaultBank.accountNumber})` : ''
+  );
   const [payRef, setPayRef] = useState('');
   const [payNotes, setPayNotes] = useState('');
 
@@ -157,18 +164,21 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
       macAddressesText: string;
       notesFa: string;
     }>
-  >([
-    {
-      itemId: foundationData.items?.[0]?.id || 1,
-      quantity: 5,
-      unitPriceForeign: 42000000,
-      discountIrr: 0,
-      vatAmountIrr: 0,
-      serialNumbersText: 'SN-TEST-NEW-01, SN-TEST-NEW-02, SN-TEST-NEW-03, SN-TEST-NEW-04, SN-TEST-NEW-05',
-      macAddressesText: '',
-      notesFa: 'ردیف اول خرید کالا',
-    },
-  ]);
+  >(() => {
+    const firstItem = foundationData.items?.[0];
+    return [
+      {
+        itemId: firstItem?.id || 0,
+        quantity: 1,
+        unitPriceForeign: firstItem?.purchasePriceIrr || 0,
+        discountIrr: 0,
+        vatAmountIrr: 0,
+        serialNumbersText: '',
+        macAddressesText: '',
+        notesFa: '',
+      },
+    ];
+  });
 
   // Landed Cost Engine Interactive Calculator State
   const [calcMethod, setCalcMethod] = useState<CostAllocationMethod>('BY_VALUE');
@@ -234,12 +244,12 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
   // Handle Add Item Line in Form
   const handleAddLine = () => {
     const firstItem = foundationData.items?.[0];
-    setInvoiceLines([
-      ...invoiceLines,
+    setInvoiceLines((prev) => [
+      ...prev,
       {
-        itemId: firstItem?.id || 1,
+        itemId: firstItem?.id || 0,
         quantity: 1,
-        unitPriceForeign: firstItem?.purchasePriceIrr || 10000000,
+        unitPriceForeign: firstItem?.purchasePriceIrr || 0,
         discountIrr: 0,
         vatAmountIrr: 0,
         serialNumbersText: '',
@@ -252,6 +262,24 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
   const handleRemoveLine = (index: number) => {
     if (invoiceLines.length === 1) return;
     setInvoiceLines(invoiceLines.filter((_, i) => i !== index));
+  };
+
+  const openPaymentModal = (inv: PurchaseInvoiceRecord | null, amountIrr: number) => {
+    setPaymentInvoice(inv);
+    setPayAmountIrr(amountIrr);
+    setActionError(null);
+    const banks = foundationData.bankAccounts || [];
+    const cashes = foundationData.cashBoxes || [];
+    if (payMethod === 'CASH' && cashes.length > 0) {
+      setPaySourceSelection(`CASH:${cashes[0].id}`);
+    } else if (banks.length > 0) {
+      setPaySourceSelection(`BANK:${banks[0].id}`);
+    } else if (cashes.length > 0) {
+      setPaySourceSelection(`CASH:${cashes[0].id}`);
+    } else {
+      setPaySourceSelection('CUSTOM');
+    }
+    setIsPaymentModalOpen(true);
   };
 
   // Populate Invoice for Edit / Re-use
@@ -307,8 +335,7 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
   };
 
   // Submit New Purchase Invoice
-  const handleSubmitInvoice = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const submitPurchaseInvoiceCore = async () => {
     setActionError(null);
     setActionSuccess(null);
     setSubmitting(true);
@@ -380,6 +407,328 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
     }
   };
 
+  const handleSubmitInvoice = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await submitPurchaseInvoiceCore();
+  };
+
+  const latestFoundationRef = useRef(foundationData);
+  latestFoundationRef.current = foundationData;
+  const latestWarehouseIdRef = useRef(formWarehouseId);
+  latestWarehouseIdRef.current = formWarehouseId;
+  const latestSubmitRef = useRef(submitPurchaseInvoiceCore);
+  latestSubmitRef.current = submitPurchaseInvoiceCore;
+
+  useEffect(() => {
+    const resolveOrCreateSupplierId = async (supplierId?: number, supplierName?: string): Promise<number | null> => {
+      if (supplierId) return supplierId;
+      if (!supplierName) return null;
+      const fd = latestFoundationRef.current;
+      const existing = fd.parties?.find(
+        (p) => p.fullName && (p.fullName.includes(supplierName) || supplierName.includes(p.fullName))
+      );
+      if (existing) return existing.id;
+
+      try {
+        const res = await fetch('/api/parties', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            fullName: supplierName,
+            primaryType: 'SUPPLIER',
+            roles: ['SUPPLIER'],
+            mobile: `0900${String(Date.now()).slice(-7)}`,
+            status: 'ACTIVE',
+            allowDuplicates: true,
+          }),
+        });
+        const data = await res.json();
+        if (data.ok && data.party?.id) {
+          onRefresh();
+          return data.party.id;
+        }
+      } catch {
+        // ignore network errors
+      }
+      return null;
+    };
+
+    const resolveOrCreateItem = async (
+      itemInput: { itemId?: number; title: string; quantity: number; unitPriceToman?: number }
+    ): Promise<{ itemId: number; titleFa: string; defaultPriceIrr: number }> => {
+      const fd = latestFoundationRef.current;
+      if (itemInput.itemId) {
+        const found = fd.items?.find((i) => i.id === itemInput.itemId);
+        if (found) {
+          return {
+            itemId: found.id,
+            titleFa: found.titleFa,
+            defaultPriceIrr: found.purchasePriceIrr || 0,
+          };
+        }
+      }
+
+      const normTitle = itemInput.title.trim();
+      const matched = fd.items?.find(
+        (i) => i.titleFa && (i.titleFa === normTitle || i.titleFa.includes(normTitle) || normTitle.includes(i.titleFa))
+      );
+      if (matched) {
+        return {
+          itemId: matched.id,
+          titleFa: matched.titleFa,
+          defaultPriceIrr: matched.purchasePriceIrr || 0,
+        };
+      }
+
+      // Ensure baseline category / brand / unit exist before auto-creating spoken item
+      let catId = fd.itemCategories?.[0]?.id;
+      let brandId = fd.itemBrands?.[0]?.id;
+      let unitId = fd.itemUnits?.[0]?.id;
+
+      if (!catId) {
+        try {
+          const r = await fetch('/api/inventory/categories', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ titleFa: 'عمومی' }),
+          }).then((x) => x.json());
+          catId = r.category?.id || 1;
+        } catch {
+          catId = 1;
+        }
+      }
+      if (!brandId) {
+        try {
+          const r = await fetch('/api/inventory/brands', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ titleFa: 'سایر برندها' }),
+          }).then((x) => x.json());
+          brandId = r.brand?.id || 1;
+        } catch {
+          brandId = 1;
+        }
+      }
+      if (!unitId) {
+        try {
+          const r = await fetch('/api/inventory/units', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ titleFa: 'عدد' }),
+          }).then((x) => x.json());
+          unitId = r.unit?.id || 1;
+        } catch {
+          unitId = 1;
+        }
+      }
+
+      try {
+        const priceIrr = Math.max(0, (itemInput.unitPriceToman || 0) * 10);
+        const res = await fetch('/api/inventory/items', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            titleFa: normTitle.slice(0, 90),
+            model: `VOX-${Date.now().toString().slice(-5)}`,
+            categoryId: catId,
+            brandId,
+            unitId,
+            defaultWarehouseId: latestWarehouseIdRef.current || fd.warehouses?.[0]?.id || 1,
+            purchasePriceIrr: priceIrr,
+            salePriceIrr: priceIrr,
+            status: 'ACTIVE',
+          }),
+        });
+        const data = await res.json();
+        if (data.ok && data.item?.id) {
+          onRefresh();
+          return {
+            itemId: data.item.id,
+            titleFa: data.item.titleFa,
+            defaultPriceIrr: priceIrr,
+          };
+        }
+      } catch {
+        // fallback below
+      }
+
+      return {
+        itemId: fd.items?.[0]?.id || 0,
+        titleFa: normTitle,
+        defaultPriceIrr: (itemInput.unitPriceToman || 0) * 10,
+      };
+    };
+
+    const applyPurchaseVoiceDirective = async (cmd: any) => {
+      if (!cmd || typeof cmd !== 'object') return;
+
+      if (cmd.action === 'OPEN_CREATE') {
+        setActiveTab('CREATE_INVOICE');
+        setEditingInvoiceNumber(null);
+        if (cmd.supplierId || cmd.supplierName) {
+          const resolvedSup = await resolveOrCreateSupplierId(cmd.supplierId, cmd.supplierName);
+          if (resolvedSup) setFormSupplierId(resolvedSup);
+        }
+        if (Array.isArray(cmd.items) && cmd.items.length > 0) {
+          const built = await Promise.all(
+            cmd.items.map(async (it: any) => {
+              const resolved = await resolveOrCreateItem(it);
+              const priceIrr =
+                it.unitPriceToman && it.unitPriceToman > 0
+                  ? Math.round(it.unitPriceToman * 10)
+                  : resolved.defaultPriceIrr;
+              return {
+                itemId: resolved.itemId,
+                quantity: Number(it.quantity) || 1,
+                unitPriceForeign: priceIrr,
+                discountIrr: Math.round((Number(it.discountToman) || 0) * 10),
+                vatAmountIrr: 0,
+                serialNumbersText: '',
+                macAddressesText: '',
+                notesFa: it.title && resolved.titleFa !== it.title ? it.title : '',
+              };
+            })
+          );
+          setInvoiceLines((prev) => {
+            const isStarterBlank =
+              prev.length === 1 &&
+              prev[0].unitPriceForeign === 0 &&
+              !prev[0].notesFa;
+            return isStarterBlank ? built : [...prev, ...built];
+          });
+          setActionSuccess(`${built.length} قلم کالا با دستور صوتی به فاکتور خرید اضافه شد.`);
+        } else {
+          setActionSuccess('فرم صدور فاکتور خرید با دستور صوتی آماده دریافت اقلام است.');
+        }
+      } else if (cmd.action === 'SET_SUPPLIER') {
+        setActiveTab('CREATE_INVOICE');
+        const resolvedSup = await resolveOrCreateSupplierId(cmd.supplierId, cmd.supplierName);
+        if (resolvedSup) {
+          setFormSupplierId(resolvedSup);
+          setActionSuccess(`تأمین‌کننده فاکتور روی «${cmd.supplierName || 'انتخاب‌شده'}» تنظیم شد.`);
+        }
+      } else if (cmd.action === 'SET_WAREHOUSE' && cmd.warehouseId) {
+        setActiveTab('CREATE_INVOICE');
+        setFormWarehouseId(Number(cmd.warehouseId));
+      } else if (cmd.action === 'ADD_ITEMS' && Array.isArray(cmd.items)) {
+        setActiveTab('CREATE_INVOICE');
+        const built = await Promise.all(
+          cmd.items.map(async (it: any) => {
+            const resolved = await resolveOrCreateItem(it);
+            const priceIrr =
+              it.unitPriceToman && it.unitPriceToman > 0
+                ? Math.round(it.unitPriceToman * 10)
+                : resolved.defaultPriceIrr;
+            return {
+              itemId: resolved.itemId,
+              quantity: Number(it.quantity) || 1,
+              unitPriceForeign: priceIrr,
+              discountIrr: Math.round((Number(it.discountToman) || 0) * 10),
+              vatAmountIrr: 0,
+              serialNumbersText: '',
+              macAddressesText: '',
+              notesFa: it.title && resolved.titleFa !== it.title ? it.title : '',
+            };
+          })
+        );
+        setInvoiceLines((prev) => {
+          const isStarterBlank =
+            prev.length === 1 &&
+            prev[0].unitPriceForeign === 0 &&
+            !prev[0].notesFa;
+          return isStarterBlank ? built : [...prev, ...built];
+        });
+        setActionSuccess(`${built.length} ردیف جدید به اقلام فاکتور خرید اضافه شد.`);
+      } else if (cmd.action === 'REMOVE_LINE') {
+        setInvoiceLines((prev) => {
+          if (prev.length <= 1) {
+            return [
+              {
+                itemId: latestFoundationRef.current.items?.[0]?.id || 0,
+                quantity: 1,
+                unitPriceForeign: 0,
+                discountIrr: 0,
+                vatAmountIrr: 0,
+                serialNumbersText: '',
+                macAddressesText: '',
+                notesFa: '',
+              },
+            ];
+          }
+          const idx = cmd.lineIndex === -1 || cmd.lineIndex === undefined ? prev.length - 1 : Number(cmd.lineIndex);
+          return prev.filter((_, i) => i !== idx);
+        });
+        setActionSuccess('ردیف مورد نظر از اقلام فاکتور حذف شد.');
+      } else if (cmd.action === 'CLEAR_LINES') {
+        setInvoiceLines([
+          {
+            itemId: latestFoundationRef.current.items?.[0]?.id || 0,
+            quantity: 1,
+            unitPriceForeign: 0,
+            discountIrr: 0,
+            vatAmountIrr: 0,
+            serialNumbersText: '',
+            macAddressesText: '',
+            notesFa: '',
+          },
+        ]);
+        setActionSuccess('اقلام فاکتور پاک‌سازی شدند.');
+      } else if (cmd.action === 'SET_META') {
+        if (cmd.freightToman !== undefined) setLandedFreight(Math.round(Number(cmd.freightToman) * 10));
+        if (cmd.supplierInvoiceNumber !== undefined) setFormSupplierInvNum(String(cmd.supplierInvoiceNumber));
+        if (cmd.notesFa !== undefined) setFormNotes(String(cmd.notesFa));
+        if (cmd.lineDiscountToman !== undefined) {
+          const discIrr = Math.round(Number(cmd.lineDiscountToman) * 10);
+          setInvoiceLines((prev) =>
+            prev.map((l, idx) => (idx === prev.length - 1 ? { ...l, discountIrr: discIrr } : l))
+          );
+        } else if (cmd.globalDiscountToman !== undefined) {
+          const discIrr = Math.round(Number(cmd.globalDiscountToman) * 10);
+          setInvoiceLines((prev) =>
+            prev.map((l, idx) => (idx === 0 ? { ...l, discountIrr: discIrr } : l))
+          );
+        }
+      } else if (cmd.action === 'SUBMIT') {
+        setTimeout(() => {
+          latestSubmitRef.current();
+        }, 120);
+      }
+    };
+
+    const applySubTab = (detail: any) => {
+      if (detail?.tab === 'PURCHASES' && detail?.subTab) {
+        setActiveTab(detail.subTab as TabType);
+      }
+    };
+
+    const pendingPurchase = (window as any).__mehreganPendingVoicePurchaseCmd;
+    if (pendingPurchase) {
+      delete (window as any).__mehreganPendingVoicePurchaseCmd;
+      void applyPurchaseVoiceDirective(pendingPurchase);
+    }
+
+    const pendingSub = (window as any).__mehreganPendingVoiceSubTab;
+    if (pendingSub?.tab === 'PURCHASES') {
+      delete (window as any).__mehreganPendingVoiceSubTab;
+      applySubTab(pendingSub);
+    }
+
+    const purchaseListener = (e: Event) => {
+      if ((window as any).__mehreganPendingVoicePurchaseCmd) {
+        delete (window as any).__mehreganPendingVoicePurchaseCmd;
+      }
+      void applyPurchaseVoiceDirective((e as CustomEvent).detail);
+    };
+    const subTabListener = (e: Event) => applySubTab((e as CustomEvent).detail);
+
+    window.addEventListener('mehregan:voice-purchase-invoice', purchaseListener);
+    window.addEventListener('mehregan:voice-subtab', subTabListener);
+    return () => {
+      window.removeEventListener('mehregan:voice-purchase-invoice', purchaseListener);
+      window.removeEventListener('mehregan:voice-subtab', subTabListener);
+    };
+  }, []);
+
   const handleDeleteInvoice = (invoice: PurchaseInvoiceRecord) => {
     setDeleteError(null);
     setInvoiceToDelete(invoice);
@@ -420,6 +769,30 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
     setSubmitting(true);
 
     try {
+      let sourceBankAccountId: number | undefined;
+      let sourceCashBoxId: number | undefined;
+      let sourceLabel = payCustomSource.trim();
+
+      if (paySourceSelection.startsWith('BANK:')) {
+        const bId = Number(paySourceSelection.slice(5));
+        const bank = (foundationData.bankAccounts || []).find((b) => b.id === bId);
+        if (bank) {
+          sourceBankAccountId = bank.id;
+          sourceLabel = `${bank.bankNameFa} (${bank.accountNumber})`;
+        }
+      } else if (paySourceSelection.startsWith('CASH:')) {
+        const cId = Number(paySourceSelection.slice(5));
+        const cash = (foundationData.cashBoxes || []).find((c) => c.id === cId);
+        if (cash) {
+          sourceCashBoxId = cash.id;
+          sourceLabel = `صندوق ${cash.titleFa} (${cash.boxCode})`;
+        }
+      }
+
+      if (!sourceLabel) {
+        throw new Error('لطفاً بانک یا صندوق مبدا پرداخت را انتخاب یا وارد نمایید.');
+      }
+
       const res = await fetch('/api/purchases/payments', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -429,7 +802,9 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
           paymentDateJalali: '1405/01/28',
           amountIrr: payAmountIrr,
           paymentMethod: payMethod,
-          sourceAccountOrBank: paySourceBank,
+          sourceBankAccountId,
+          sourceCashBoxId,
+          sourceAccountOrBank: sourceLabel,
           trackingReference: payRef,
           notesFa: payNotes,
         }),
@@ -923,11 +1298,7 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
                                 type="button"
                                 variant="success"
                                 size="sm"
-                                onClick={() => {
-                                  setPaymentInvoice(inv);
-                                  setPayAmountIrr(inv.remainingDebtIrr);
-                                  setIsPaymentModalOpen(true);
-                                }}
+                                onClick={() => openPaymentModal(inv, inv.remainingDebtIrr)}
                                 className="px-2 h-7 text-xs font-bold"
                                 title="ثبت پرداخت وجه فاکتور"
                               >
@@ -1044,11 +1415,7 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
                           type="button"
                           variant="success"
                           size="sm"
-                          onClick={() => {
-                            setPaymentInvoice(inv);
-                            setPayAmountIrr(inv.remainingDebtIrr);
-                            setIsPaymentModalOpen(true);
-                          }}
+                          onClick={() => openPaymentModal(inv, inv.remainingDebtIrr)}
                           className="px-2 h-7"
                         >
                           تسویه
@@ -1542,16 +1909,16 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
               </div>
             </Card>
 
-            {/* Item Lines Builder with Discounts & VAT */}
+            {/* Item Lines Builder — Clean Compact Table with Bottom & Sticky Controls */}
             <div className="space-y-3">
-              <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-2">
-                <div>
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800 pb-2.5">
+                <div className="flex items-center gap-2">
                   <h4 className="text-xs font-black text-slate-900 dark:text-slate-100">
-                    اقلام فاکتور خرید، قیمت، تخفیف، مالیات و شماره‌های سریال
+                    اقلام فاکتور خرید
                   </h4>
-                  <p className="text-[11px] text-slate-500">
-                    {invoiceLines.length} قلم کالا ثبت شده است
-                  </p>
+                  <Badge variant="primary" size="sm" className="font-mono">
+                    {invoiceLines.length.toLocaleString('fa-IR')} ردیف
+                  </Badge>
                 </div>
                 <Button
                   type="button"
@@ -1564,167 +1931,216 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
                 </Button>
               </div>
 
-              {invoiceLines.map((line, idx) => {
-                const selectedItem = foundationData.items?.find((i) => i.id === line.itemId);
-                const lineGrossIrr = Number(line.quantity || 0) * Number(line.unitPriceForeign || 0) * Number(formExchangeRate || 1);
-                const lineNetIrr = Math.max(0, lineGrossIrr - Number(line.discountIrr || 0) + Number(line.vatAmountIrr || 0));
+              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden shadow-2xs">
+                {/* Shared Desktop Header Row */}
+                <div className="hidden lg:grid lg:grid-cols-12 gap-2 px-3 py-2.5 bg-slate-50 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-700 text-[11px] font-extrabold text-slate-700 dark:text-slate-200">
+                  <div className="col-span-1 text-center">#</div>
+                  <div className="col-span-3">شرح کالا</div>
+                  <div className="col-span-1 text-center">تعداد</div>
+                  <div className="col-span-2">قیمت واحد ({formCurrency === 'IRR' ? 'ریال' : formCurrency})</div>
+                  <div className="col-span-2">تخفیف (ریال)</div>
+                  <div className="col-span-2">مالیات ارزش‌افزوده</div>
+                  <div className="col-span-1 text-left">جمع / حذف</div>
+                </div>
 
-                return (
-                  <Card key={idx} variant="default" padding="md" className="space-y-3.5 text-xs border-slate-200 dark:border-slate-800">
-                    <div className="flex items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-2">
-                      <div className="flex items-center gap-2">
-                        <span className="font-extrabold text-slate-800 dark:text-slate-200">ردیف {idx + 1}</span>
-                        {selectedItem?.isSerialized && (
-                          <Badge variant="warning" size="sm">سریال‌دار</Badge>
-                        )}
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <span className="font-mono font-bold text-slate-700 dark:text-slate-300">
-                          جمع خالص این ردیف: {(lineNetIrr / 10).toLocaleString('fa-IR')} تومان
-                        </span>
-                        {invoiceLines.length > 1 && (
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => handleRemoveLine(idx)}
-                            className="text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-xs p-1 h-7"
-                            leftIcon={<Trash2 className="h-3.5 w-3.5" />}
-                          >
-                            حذف
-                          </Button>
-                        )}
-                      </div>
-                    </div>
+                <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {invoiceLines.map((line, idx) => {
+                    const selectedItem = foundationData.items?.find((i) => i.id === line.itemId);
+                    const lineGrossIrr =
+                      Number(line.quantity || 0) * Number(line.unitPriceForeign || 0) * Number(formExchangeRate || 1);
+                    const lineNetIrr = Math.max(
+                      0,
+                      lineGrossIrr - Number(line.discountIrr || 0) + Number(line.vatAmountIrr || 0)
+                    );
+                    const enteredSerialCount = line.serialNumbersText
+                      ? line.serialNumbersText.split(/[\n,]+/).map((s) => s.trim()).filter(Boolean).length
+                      : 0;
 
-                    <div className="grid grid-cols-1 md:grid-cols-6 gap-3">
-                      {/* Item Selector */}
-                      <div className="md:col-span-2">
-                        <Select
-                          label="شرح کالا:"
-                          value={line.itemId}
-                          onChange={(e) => {
-                            const newLines = [...invoiceLines];
-                            newLines[idx].itemId = Number(e.target.value);
-                            setInvoiceLines(newLines);
-                          }}
-                        >
-                          {foundationData.items?.map((item) => (
-                            <option key={item.id} value={item.id}>
-                              {item.titleFa} ({item.itemCode}) {item.isSerialized ? '[سریال‌دار]' : ''}
-                            </option>
-                          ))}
-                        </Select>
-                      </div>
+                    return (
+                      <div key={idx} className="p-3 hover:bg-slate-50/50 dark:hover:bg-slate-800/30 transition-colors space-y-2.5 text-xs">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5 items-center">
+                          {/* Row Number */}
+                          <div className="lg:col-span-1 flex items-center justify-between lg:justify-center gap-2">
+                            <span className="inline-flex items-center justify-center w-6 h-6 rounded-lg bg-slate-100 dark:bg-slate-800 font-mono font-bold text-slate-700 dark:text-slate-300 text-[11px]">
+                              {(idx + 1).toLocaleString('fa-IR')}
+                            </span>
+                            {selectedItem?.isSerialized && (
+                              <Badge variant="warning" size="sm" className="lg:hidden">سریال‌دار</Badge>
+                            )}
+                          </div>
 
-                      {/* Quantity Stepper */}
-                      <div>
-                        <label className="block text-xs font-extrabold text-slate-800 dark:text-slate-200 mb-1">
-                          تعداد:
-                        </label>
-                        <QuantityStepper
-                          value={line.quantity}
-                          onChange={(val) => {
-                            const newLines = [...invoiceLines];
-                            newLines[idx].quantity = val;
-                            setInvoiceLines(newLines);
-                          }}
-                          min={1}
-                          size="md"
-                        />
-                      </div>
+                          {/* Item Selector */}
+                          <div className="lg:col-span-3 min-w-0">
+                            <label className="lg:hidden block text-[11px] font-bold text-slate-500 mb-1">شرح کالا:</label>
+                            <Select
+                              value={line.itemId}
+                              onChange={(e) => {
+                                const nextId = Number(e.target.value);
+                                const nextItem = foundationData.items?.find((i) => i.id === nextId);
+                                const newLines = [...invoiceLines];
+                                newLines[idx].itemId = nextId;
+                                if (nextItem && (!newLines[idx].unitPriceForeign || newLines[idx].unitPriceForeign === 0)) {
+                                  newLines[idx].unitPriceForeign = nextItem.purchasePriceIrr || 0;
+                                }
+                                setInvoiceLines(newLines);
+                              }}
+                            >
+                              {(foundationData.items || []).length === 0 && (
+                                <option value={0}>هیچ کالایی تعریف نشده</option>
+                              )}
+                              {foundationData.items?.map((item) => (
+                                <option key={item.id} value={item.id}>
+                                  {item.titleFa} ({item.itemCode}) {item.isSerialized ? '★' : ''}
+                                </option>
+                              ))}
+                            </Select>
+                          </div>
 
-                      {/* Unit Price */}
-                      <div>
-                        <label className="block text-xs font-extrabold text-slate-800 dark:text-slate-200 mb-1">
-                          قیمت واحد ({formCurrency}):
-                        </label>
-                        <PriceInput
-                          value={line.unitPriceForeign}
-                          onChange={(val) => {
-                            const newLines = [...invoiceLines];
-                            newLines[idx].unitPriceForeign = val;
-                            setInvoiceLines(newLines);
-                          }}
-                          className="w-full"
-                          unit={formCurrency === 'IRR' ? 'ریال' : formCurrency}
-                        />
-                      </div>
+                          {/* Quantity */}
+                          <div className="lg:col-span-1">
+                            <label className="lg:hidden block text-[11px] font-bold text-slate-500 mb-1">تعداد:</label>
+                            <QuantityStepper
+                              value={line.quantity}
+                              onChange={(val) => {
+                                const newLines = [...invoiceLines];
+                                newLines[idx].quantity = val;
+                                setInvoiceLines(newLines);
+                              }}
+                              min={1}
+                              size="sm"
+                            />
+                          </div>
 
-                      {/* Line Discount */}
-                      <div>
-                        <label className="block text-xs font-extrabold text-slate-800 dark:text-slate-200 mb-1">
-                          تخفیف ردیف (ریال):
-                        </label>
-                        <PriceInput
-                          value={line.discountIrr}
-                          onChange={(val) => {
-                            const newLines = [...invoiceLines];
-                            newLines[idx].discountIrr = val;
-                            setInvoiceLines(newLines);
-                          }}
-                          className="w-full"
-                          unit="ریال"
-                        />
-                      </div>
+                          {/* Unit Price */}
+                          <div className="lg:col-span-2">
+                            <label className="lg:hidden block text-[11px] font-bold text-slate-500 mb-1">
+                              قیمت واحد ({formCurrency}):
+                            </label>
+                            <PriceInput
+                              value={line.unitPriceForeign}
+                              onChange={(val) => {
+                                const newLines = [...invoiceLines];
+                                newLines[idx].unitPriceForeign = val;
+                                setInvoiceLines(newLines);
+                              }}
+                              className="w-full"
+                              unit={formCurrency === 'IRR' ? 'ریال' : formCurrency}
+                            />
+                          </div>
 
-                      {/* VAT Amount with 10% auto-calc shortcut */}
-                      <div>
-                        <div className="flex items-center justify-between mb-1">
-                          <label className="text-xs font-extrabold text-slate-800 dark:text-slate-200">
-                            مالیات (VAT):
-                          </label>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const baseForTax = Math.max(0, lineGrossIrr - Number(line.discountIrr || 0));
-                              const tax10 = Math.round(baseForTax * 0.1);
-                              const newLines = [...invoiceLines];
-                              newLines[idx].vatAmountIrr = tax10;
-                              setInvoiceLines(newLines);
-                            }}
-                            className="text-[10px] text-blue-600 hover:text-blue-800 font-bold flex items-center gap-0.5 cursor-pointer"
-                            title="محاسبه ۱۰٪ مالیات قانونی ارزش افزوده"
-                          >
-                            <Percent className="w-2.5 h-2.5" />
-                            <span>۱۰٪ خودکار</span>
-                          </button>
+                          {/* Discount */}
+                          <div className="lg:col-span-2">
+                            <label className="lg:hidden block text-[11px] font-bold text-slate-500 mb-1">تخفیف (ریال):</label>
+                            <PriceInput
+                              value={line.discountIrr}
+                              onChange={(val) => {
+                                const newLines = [...invoiceLines];
+                                newLines[idx].discountIrr = val;
+                                setInvoiceLines(newLines);
+                              }}
+                              className="w-full"
+                              unit="ریال"
+                            />
+                          </div>
+
+                          {/* VAT */}
+                          <div className="lg:col-span-2">
+                            <div className="flex items-center justify-between mb-1 lg:hidden">
+                              <label className="text-[11px] font-bold text-slate-500">مالیات (ریال):</label>
+                            </div>
+                            <div className="flex items-center gap-1">
+                              <PriceInput
+                                value={line.vatAmountIrr}
+                                onChange={(val) => {
+                                  const newLines = [...invoiceLines];
+                                  newLines[idx].vatAmountIrr = val;
+                                  setInvoiceLines(newLines);
+                                }}
+                                className="w-full"
+                                unit="ریال"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const baseForTax = Math.max(0, lineGrossIrr - Number(line.discountIrr || 0));
+                                  const tax10 = Math.round(baseForTax * 0.1);
+                                  const newLines = [...invoiceLines];
+                                  newLines[idx].vatAmountIrr = tax10;
+                                  setInvoiceLines(newLines);
+                                }}
+                                className="shrink-0 px-1.5 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 font-bold text-[10px] cursor-pointer"
+                                title="محاسبه ۱۰٪ مالیات قانونی ارزش افزوده"
+                              >
+                                ۱۰٪
+                              </button>
+                            </div>
+                          </div>
+
+                          {/* Net Total & Delete */}
+                          <div className="lg:col-span-1 flex items-center justify-between lg:justify-end gap-1.5">
+                            <span
+                              className="font-mono font-extrabold text-[11px] text-slate-800 dark:text-slate-200 truncate"
+                              title={`جمع خالص ردیف: ${(lineNetIrr / 10).toLocaleString('fa-IR')} تومان`}
+                            >
+                              {(lineNetIrr / 10).toLocaleString('fa-IR')} <span className="text-[9px] text-slate-400 font-sans">ت</span>
+                            </span>
+                            {invoiceLines.length > 1 && (
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveLine(idx)}
+                                className="p-1.5 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-lg transition-colors cursor-pointer shrink-0"
+                                title="حذف این ردیف"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+                          </div>
                         </div>
-                        <PriceInput
-                          value={line.vatAmountIrr}
-                          onChange={(val) => {
-                            const newLines = [...invoiceLines];
-                            newLines[idx].vatAmountIrr = val;
-                            setInvoiceLines(newLines);
-                          }}
-                          className="w-full"
-                          unit="ریال"
-                        />
-                      </div>
-                    </div>
 
-                    {/* Serial Numbers Box for Serialized Items */}
-                    {selectedItem?.isSerialized && (
-                      <div className="rounded-2xl border border-amber-300 dark:border-amber-700 bg-amber-50/60 dark:bg-amber-950/30 p-3.5 space-y-1.5">
-                        <label className="block font-bold text-amber-900 dark:text-amber-300 text-[11px]">
-                          شماره‌های سریال این کالا (دقیقاً {line.quantity} عدد با کاما یا خط جدید جدا شوند):
-                        </label>
-                        <textarea
-                          rows={2}
-                          value={line.serialNumbersText}
-                          onChange={(e) => {
-                            const newLines = [...invoiceLines];
-                            newLines[idx].serialNumbersText = e.target.value;
-                            setInvoiceLines(newLines);
-                          }}
-                          placeholder="SN-DH-1001, SN-DH-1002, ..."
-                          className="w-full rounded-xl border border-amber-300 dark:border-amber-700 p-2 font-mono text-xs bg-white dark:bg-slate-900 dir-ltr text-left focus-ring"
-                        />
+                        {/* Compact Inline Serial Input (Only when item is serialized) */}
+                        {selectedItem?.isSerialized && (
+                          <div className="flex flex-wrap items-center gap-2 rounded-xl border border-amber-300/80 dark:border-amber-700/70 bg-amber-50/50 dark:bg-amber-950/25 px-3 py-2">
+                            <span className="font-bold text-amber-900 dark:text-amber-300 text-[11px] shrink-0">
+                              سریال‌ها ({enteredSerialCount}/{line.quantity}):
+                            </span>
+                            <input
+                              type="text"
+                              value={line.serialNumbersText}
+                              onChange={(e) => {
+                                const newLines = [...invoiceLines];
+                                newLines[idx].serialNumbersText = e.target.value;
+                                setInvoiceLines(newLines);
+                              }}
+                              placeholder="شماره سریال‌ها را با کاما ( , ) جدا کنید: SN-101, SN-102, ..."
+                              className="flex-1 min-w-[220px] rounded-lg border border-amber-300 dark:border-amber-700 px-2.5 py-1 font-mono text-[11px] bg-white dark:bg-slate-900 dir-ltr text-left outline-none"
+                            />
+                          </div>
+                        )}
                       </div>
-                    )}
-                  </Card>
-                );
-              })}
+                    );
+                  })}
+                </div>
+
+                {/* Persistent Bottom Row Add Bar right below items */}
+                <div className="px-3.5 py-2.5 bg-slate-50/90 dark:bg-slate-800/60 border-t border-slate-200 dark:border-slate-700 flex flex-wrap items-center justify-between gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={handleAddLine}
+                    leftIcon={<Plus className="h-4 w-4 text-blue-600" />}
+                    className="border-dashed border-blue-400 dark:border-blue-600 text-blue-700 dark:text-blue-300 hover:bg-blue-50 dark:hover:bg-blue-950/40 font-extrabold"
+                  >
+                    + افزودن ردیف کالا به فاکتور
+                  </Button>
+                  <span className="text-[11px] font-bold text-slate-500">
+                    جمع اقلام ({invoiceLines.length.toLocaleString('fa-IR')} ردیف):{' '}
+                    <strong className="font-mono text-slate-900 dark:text-slate-100">
+                      {(formNetItemsPayableIrr / 10).toLocaleString('fa-IR')} تومان
+                    </strong>
+                  </span>
+                </div>
+              </div>
             </div>
 
             {/* Comprehensive Invoice Financial Summary Panel */}
@@ -1794,31 +2210,53 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
               </div>
             </Card>
 
-            <div className="flex justify-end gap-2 pt-4 border-t border-slate-200 dark:border-slate-800">
-              {editingInvoiceNumber && (
+            {/* Sticky Floating Bottom Action Bar */}
+            <div className="sticky bottom-2 z-20 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border border-slate-200 dark:border-slate-700 rounded-2xl p-3 shadow-lg flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
                 <Button
                   type="button"
                   variant="outline"
-                  size="lg"
-                  onClick={handleCancelEdit}
+                  size="md"
+                  onClick={handleAddLine}
+                  leftIcon={<Plus className="h-4 w-4 text-blue-600" />}
+                  className="font-bold"
                 >
-                  انصراف
+                  افزودن ردیف کالا
                 </Button>
-              )}
-              <Button
-                type="submit"
-                variant="primary"
-                size="lg"
-                isLoading={submitting}
-                leftIcon={<CheckCircle2 className="h-4 w-4" />}
-                className="font-black px-8"
-              >
-                <span>
-                  {editingInvoiceNumber
-                    ? 'ذخیره تغییرات و صدور مجدد رسید انبار'
-                    : 'ثبت قطعی فاکتور خرید و صدور رسید انبار'}
+                <span className="hidden sm:inline text-xs text-slate-500 font-mono">
+                  قابل پرداخت:{' '}
+                  <strong className="text-slate-900 dark:text-slate-100 font-black">
+                    {(formFinalPayableToSupplierIrr / 10).toLocaleString('fa-IR')} تومان
+                  </strong>
                 </span>
-              </Button>
+              </div>
+
+              <div className="flex items-center gap-2">
+                {editingInvoiceNumber && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="md"
+                    onClick={handleCancelEdit}
+                  >
+                    انصراف
+                  </Button>
+                )}
+                <Button
+                  type="submit"
+                  variant="primary"
+                  size="lg"
+                  isLoading={submitting}
+                  leftIcon={<CheckCircle2 className="h-4 w-4" />}
+                  className="font-black px-6"
+                >
+                  <span>
+                    {editingInvoiceNumber
+                      ? 'ذخیره تغییرات و صدور مجدد رسید انبار'
+                      : 'ثبت قطعی فاکتور خرید و صدور رسید انبار'}
+                  </span>
+                </Button>
+              </div>
             </div>
           </Card>
         </form>
@@ -1876,13 +2314,10 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
                                 (i) => i.supplierId === s.id && i.remainingDebtIrr > 0
                               );
                               if (inv) {
-                                setPaymentInvoice(inv);
-                                setPayAmountIrr(inv.remainingDebtIrr);
+                                openPaymentModal(inv, inv.remainingDebtIrr);
                               } else {
-                                setPaymentInvoice(null);
-                                setPayAmountIrr(netBalance > 0 ? netBalance : 10000000);
+                                openPaymentModal(null, netBalance > 0 ? netBalance : 10000000);
                               }
-                              setIsPaymentModalOpen(true);
                             }}
                           >
                             پرداخت وجه
@@ -2220,7 +2655,17 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
                 <Select
                   label="روش پرداخت:"
                   value={payMethod}
-                  onChange={(e) => setPayMethod(e.target.value as PurchasePaymentMethod)}
+                  onChange={(e) => {
+                    const nextMethod = e.target.value as PurchasePaymentMethod;
+                    setPayMethod(nextMethod);
+                    const banks = foundationData.bankAccounts || [];
+                    const cashes = foundationData.cashBoxes || [];
+                    if (nextMethod === 'CASH' && cashes.length > 0 && !paySourceSelection.startsWith('CASH:')) {
+                      setPaySourceSelection(`CASH:${cashes[0].id}`);
+                    } else if (nextMethod !== 'CASH' && banks.length > 0 && paySourceSelection.startsWith('CASH:')) {
+                      setPaySourceSelection(`BANK:${banks[0].id}`);
+                    }
+                  }}
                 >
                   <option value="SATNA_PAYA">حواله ساتنا / پایا</option>
                   <option value="BANK_TRANSFER">حواله کارت به کارت / حساب</option>
@@ -2229,10 +2674,10 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
                   <option value="CASH">نقد و صندوق</option>
                 </Select>
 
-                <div>
+                <div className="space-y-2">
                   <div className="flex items-center justify-between mb-1">
                     <label className="text-xs font-extrabold text-slate-800 dark:text-slate-200">
-                      بانک / حساب مبدا پرداخت:
+                      بانک / حساب مبدا پرداخت ({(foundationData.bankAccounts || []).length} بانک، {(foundationData.cashBoxes || []).length} صندوق):
                     </label>
                     <div className="flex items-center gap-1.5">
                       <Button
@@ -2257,27 +2702,47 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
                     </div>
                   </div>
                   <div className="flex items-center gap-1.5">
-                    <Input
-                      type="text"
-                      list="purchase-pay-source-list"
-                      value={paySourceBank}
-                      onChange={(e) => setPaySourceBank(e.target.value)}
-                      placeholder="انتخاب یا تایپ نام بانک یا صندوق..."
-                      required
-                    />
-                    <datalist id="purchase-pay-source-list">
-                      {(foundationData.bankAccounts || []).map((b) => (
-                        <option key={b.id} value={`${b.bankNameFa} (${b.accountNumber})`} />
-                      ))}
-                      {(foundationData.cashBoxes || []).map((c) => (
-                        <option key={c.id} value={`صندوق ${c.titleFa} (${c.boxCode})`} />
-                      ))}
-                    </datalist>
+                    <div className="flex-1 min-w-0">
+                      <Select
+                        value={paySourceSelection}
+                        onChange={(e) => setPaySourceSelection(e.target.value)}
+                        required
+                      >
+                        {(foundationData.bankAccounts || []).length > 0 && (
+                          <optgroup label="حساب‌های بانکی">
+                            {(foundationData.bankAccounts || []).map((b) => (
+                              <option key={`bank-${b.id}`} value={`BANK:${b.id}`}>
+                                🏦 {b.bankNameFa} — {b.accountNumber} (موجودی: {((b.balanceIrr || 0) / 10).toLocaleString('fa-IR')} ت)
+                              </option>
+                            ))}
+                          </optgroup>
+                        )}
+                        {(foundationData.cashBoxes || []).length > 0 && (
+                          <optgroup label="صندوق‌های نقد">
+                            {(foundationData.cashBoxes || []).map((c) => (
+                              <option key={`cash-${c.id}`} value={`CASH:${c.id}`}>
+                                💵 صندوق {c.titleFa} ({c.boxCode}) (موجودی: {((c.balanceIrr || 0) / 10).toLocaleString('fa-IR')} ت)
+                              </option>
+                            ))}
+                          </optgroup>
+                        )}
+                        <option value="CUSTOM">ورود دستی نام بانک / حساب دیگر...</option>
+                      </Select>
+                    </div>
                     <QuickAddButton
                       onClick={() => setQuickMasterType(payMethod === 'CASH' ? 'CASH_BOX' : 'BANK_ACCOUNT')}
                       title="افزودن حساب بانکی یا صندوق جدید"
                     />
                   </div>
+                  {paySourceSelection === 'CUSTOM' && (
+                    <Input
+                      type="text"
+                      value={payCustomSource}
+                      onChange={(e) => setPayCustomSource(e.target.value)}
+                      placeholder="نام بانک یا شماره حساب پرداختی را بنویسید..."
+                      required
+                    />
+                  )}
                 </div>
 
                 <Input
@@ -2335,9 +2800,9 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
           } else if (result.type === 'WAREHOUSE') {
             setFormWarehouseId(result.id);
           } else if (result.type === 'BANK_ACCOUNT') {
-            setPaySourceBank(result.title);
+            setPaySourceSelection(`BANK:${result.id}`);
           } else if (result.type === 'CASH_BOX') {
-            setPaySourceBank(`صندوق ${result.title}`);
+            setPaySourceSelection(`CASH:${result.id}`);
           }
           setActionSuccess(`«${result.title}» با موفقیت ثبت و بلافاصله انتخاب گردید.`);
         }}

@@ -381,6 +381,41 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
     fetchPartiesList();
   }, [selectedTypeTab, selectedStatus, searchQuery]);
 
+  // Voice Assistant bridge for opening a person's ledger or searching/creating
+  useEffect(() => {
+    const applyPartyVoiceAction = (payload: any) => {
+      if (!payload || typeof payload !== 'object') return;
+      if (payload.action === 'OPEN_LEDGER' && payload.partyId) {
+        setSelectedTypeTab('ALL');
+        setSelectedStatus('ALL');
+        setSearchQuery('');
+        handleViewPartyDetail(Number(payload.partyId));
+      } else if (payload.action === 'SEARCH') {
+        setSelectedTypeTab('ALL');
+        setSelectedStatus('ALL');
+        setSearchQuery(String(payload.query || ''));
+      } else if (payload.action === 'OPEN_CREATE') {
+        handleOpenCreateModal();
+      }
+    };
+
+    const pending = (window as any).__mehreganPendingVoicePartyAction;
+    if (pending) {
+      delete (window as any).__mehreganPendingVoicePartyAction;
+      applyPartyVoiceAction(pending);
+    }
+
+    const listener = (e: Event) => {
+      const detail = (e as CustomEvent).detail;
+      if ((window as any).__mehreganPendingVoicePartyAction) {
+        delete (window as any).__mehreganPendingVoicePartyAction;
+      }
+      applyPartyVoiceAction(detail);
+    };
+    window.addEventListener('mehregan:voice-party-action', listener);
+    return () => window.removeEventListener('mehregan:voice-party-action', listener);
+  }, []);
+
   // Real-time duplicate check as user enters national ID, mobile, or name
   useEffect(() => {
     if (!isCreateModalOpen && !editingParty) return;

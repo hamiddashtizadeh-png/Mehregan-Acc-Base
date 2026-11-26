@@ -96,41 +96,49 @@ export const StatCard: React.FC<StatCardProps> = ({
 
   const scheme = colorMap[resolvedColor] || colorMap.blue;
 
+  const formattedValue = typeof value === 'number' ? value.toLocaleString('fa-IR') : String(value);
+  const autoValueSizeClass =
+    formattedValue.length >= 13
+      ? 'text-lg sm:text-xl'
+      : formattedValue.length >= 9
+      ? 'text-xl sm:text-2xl'
+      : 'text-2xl sm:text-3xl';
+
   return (
     <div
       onClick={onClick}
-      className={`bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-2xl p-4 sm:p-5 transition-all duration-200 flex flex-col justify-between ${
+      className={`min-w-0 overflow-hidden bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-2xl p-4 sm:p-5 transition-all duration-200 flex flex-col justify-between ${
         onClick
           ? `cursor-pointer active:scale-[0.99] hover:shadow-md ${scheme.accentBorder}`
           : 'shadow-2xs'
       } ${className}`}
     >
-      <div>
+      <div className="min-w-0">
         {/* Top Header Row */}
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex items-center justify-between gap-2">
           <span className="text-xs font-bold text-slate-500 dark:text-slate-400 truncate">
             {title}
           </span>
           {icon && (
-            <div className={`p-2.5 rounded-xl ${scheme.iconBg} ${scheme.iconColor} shrink-0`}>
+            <div className={`p-2 rounded-xl ${scheme.iconBg} ${scheme.iconColor} shrink-0`}>
               {icon}
             </div>
           )}
         </div>
 
         {/* Primary Metric Number */}
-        <div className="mt-3 flex items-baseline gap-1.5 flex-wrap">
+        <div className="mt-3 flex items-baseline gap-1.5 flex-wrap min-w-0">
           <span
             className={
               valueClassName
-                ? `${valueClassName} text-slate-900 dark:text-slate-100 tracking-tight tabular-nums`
-                : 'font-mono font-black text-2xl sm:text-3xl text-slate-900 dark:text-slate-100 tracking-tight tabular-nums'
+                ? `${valueClassName} max-w-full break-words text-slate-900 dark:text-slate-100 tracking-tight tabular-nums`
+                : `font-mono font-black ${autoValueSizeClass} max-w-full break-words leading-tight text-slate-900 dark:text-slate-100 tracking-tight tabular-nums`
             }
           >
-            {typeof value === 'number' ? value.toLocaleString('fa-IR') : value}
+            {formattedValue}
           </span>
           {unit && (
-            <span className="text-xs font-bold text-slate-500 dark:text-slate-400">{unit}</span>
+            <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 shrink-0">{unit}</span>
           )}
         </div>
 

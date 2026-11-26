@@ -86,6 +86,22 @@ export const AccountingManagementView: React.FC<AccountingManagementViewProps> =
   onRefresh,
 }) => {
   const [activeTab, setActiveTab] = useState<AccountingTab>('DOCUMENTS');
+
+  useEffect(() => {
+    const applySubTab = (detail: any) => {
+      if (detail?.tab === 'ACCOUNTING' && detail?.subTab) {
+        setActiveTab(detail.subTab as AccountingTab);
+      }
+    };
+    const pending = (window as any).__mehreganPendingVoiceSubTab;
+    if (pending?.tab === 'ACCOUNTING') {
+      delete (window as any).__mehreganPendingVoiceSubTab;
+      applySubTab(pending);
+    }
+    const listener = (e: Event) => applySubTab((e as CustomEvent).detail);
+    window.addEventListener('mehregan:voice-subtab', listener);
+    return () => window.removeEventListener('mehregan:voice-subtab', listener);
+  }, []);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const [quickMasterType, setQuickMasterType] = useState<QuickMasterType | null>(null);
   const [quickMasterRole, setQuickMasterRole] = useState<'CUSTOMER' | 'SUPPLIER' | 'INSTALLER' | 'OTHER'>('CUSTOMER');
@@ -200,58 +216,30 @@ export const AccountingManagementView: React.FC<AccountingManagementViewProps> =
   const [dimensionSearch, setDimensionSearch] = useState('');
 
   // Stage 12 & Opening Balance State
-  const [openingItems, setOpeningItems] = useState<OpeningBalanceImportItem[]>([
-    {
-      type: 'PARTY',
-      code: 'PRT-101',
-      titleFa: 'شرکت مهندسی نظارت گستر (مشتری حقوقی)',
-      accountCode: '10301',
-      debitIrr: 125000000,
-      creditIrr: 0,
-      notesFa: 'مانده بدهکار فاکتورهای سال قبل',
-    },
-    {
-      type: 'PARTY',
-      code: 'PRT-102',
-      titleFa: 'بازرگانی پارس هایک (تأمین‌کننده)',
-      accountCode: '20101',
-      debitIrr: 0,
-      creditIrr: 85000000,
-      notesFa: 'مانده بستانکار خریدهای قبلی',
-    },
-    {
-      type: 'INVENTORY',
-      code: 'ITM-101',
-      titleFa: 'دوربین مداربسته دام IP داهوا 4MP',
-      accountCode: '10401',
-      debitIrr: 180000000,
-      creditIrr: 0,
-      qty: 10,
-      unitCostIrr: 18000000,
-      warehouseId: 1,
-      notesFa: 'موجودی اولیه ۱۰ عدد در انبار مرکزی',
-    },
-    {
-      type: 'BANK_CASH',
-      code: 'BNK-01',
-      titleFa: 'حساب جاری بانک ملی ایران (شعبه جمهوری)',
-      accountCode: '10201',
-      debitIrr: 350000000,
-      creditIrr: 0,
-      notesFa: 'موجودی بانک در شروع سال مالی',
-    },
-    {
-      type: 'GENERAL_ACCOUNT',
-      code: 'ACC-301',
-      titleFa: 'سرمایه اولیه سهامداران و مالکان',
-      accountCode: '30101',
-      debitIrr: 0,
-      creditIrr: 570000000,
-      notesFa: 'حساب سرمایه اولیه ثبت‌شده',
-    },
-  ]);
+  const [openingItems, setOpeningItems] = useState<OpeningBalanceImportItem[]>(() => {
+    const docLines = foundationData.openingBalanceDoc?.lines || [];
+    if (docLines.length > 0) {
+      return docLines.map((l, idx) => ({
+        type:
+          l.accountCode === '10301' || l.accountCode === '20101'
+            ? 'PARTY'
+            : l.accountCode === '10401'
+            ? 'INVENTORY'
+            : l.accountCode === '10101' || l.accountCode === '10102' || l.accountCode === '10201'
+            ? 'BANK_CASH'
+            : 'GENERAL_ACCOUNT',
+        code: `ROW-${idx + 1}`,
+        titleFa: l.accountTitleFa || l.detailTitleFa || 'حساب افتتاحیه',
+        accountCode: l.accountCode,
+        debitIrr: Number(l.debitIrr) || 0,
+        creditIrr: Number(l.creditIrr) || 0,
+        notesFa: l.descriptionFa || '',
+      }));
+    }
+    return [];
+  });
   const [openingDateJalali, setOpeningDateJalali] = useState('1405/01/01');
-  const [openingDescFa, setOpeningDescFa] = useState('سند افتتاحیه سال مالی (تأییدشده از فایل اکسل و سوابق دستی)');
+  const [openingDescFa, setOpeningDescFa] = useState('سند افتتاحیه سال مالی');
   const [excelPasteText, setExcelPasteText] = useState('');
   const [isSubmittingOpening, setIsSubmittingOpening] = useState(false);
 
@@ -271,13 +259,73 @@ export const AccountingManagementView: React.FC<AccountingManagementViewProps> =
       balanceIrr: c.balanceIrr || 0,
     }))
   );
-  const [simpleParties, setSimpleParties] = useState<Array<{ partyId: number; partyTitleFa: string; type: 'DEBTOR' | 'CREDITOR'; amountIrr: number }>>([
-    { partyId: 1, partyTitleFa: 'شرکت مهندسی آرمان جاوید', type: 'DEBTOR', amountIrr: 120000000 },
-    { partyId: 2, partyTitleFa: 'بازرگانی سیستم‌های حفاظتی پارس', type: 'CREDITOR', amountIrr: 350000000 },
-  ]);
-  const [simpleInventory, setSimpleInventory] = useState<Array<{ itemId: number; itemTitleFa: string; warehouseId: number; qty: number; unitCostIrr: number }>>([
-    { itemId: 1, itemTitleFa: 'دوربین مداربسته تحت شبکه 4K سونی', warehouseId: 1, qty: 15, unitCostIrr: 18500000 },
-  ]);
+  const [simpleParties, setSimpleParties] = useState<
+    Array<{ partyId: number; partyTitleFa: string; type: 'DEBTOR' | 'CREDITOR'; amountIrr: number }>
+  >(() => {
+    const docLines = foundationData.openingBalanceDoc?.lines || [];
+    if (docLines.length === 0) return [];
+    const seen = new Set<string>();
+    const result: Array<{ partyId: number; partyTitleFa: string; type: 'DEBTOR' | 'CREDITOR'; amountIrr: number }> = [];
+    for (const line of docLines) {
+      if (line.accountCode === '10301' || line.accountCode === '20101') {
+        const type: 'DEBTOR' | 'CREDITOR' = line.accountCode === '10301' ? 'DEBTOR' : 'CREDITOR';
+        const amountIrr = type === 'DEBTOR' ? Number(line.debitIrr) || 0 : Number(line.creditIrr) || 0;
+        if (amountIrr <= 0) continue;
+        const codeMatch = line.detailTitleFa?.match(/\[کد:\s*PRT-(\d+)\]/i);
+        const parsedId = codeMatch ? Number(codeMatch[1]) : 0;
+        const matchedParty =
+          (foundationData.parties || []).find((p) => p.id === parsedId) ||
+          (foundationData.parties || []).find((p) => line.accountTitleFa && p.fullName === line.accountTitleFa);
+        if (matchedParty) {
+          const dedupeKey = `${matchedParty.id}-${type}`;
+          if (!seen.has(dedupeKey)) {
+            seen.add(dedupeKey);
+            result.push({
+              partyId: matchedParty.id,
+              partyTitleFa: matchedParty.fullName,
+              type,
+              amountIrr,
+            });
+          }
+        }
+      }
+    }
+    return result;
+  });
+  const [simpleInventory, setSimpleInventory] = useState<
+    Array<{ itemId: number; itemTitleFa: string; warehouseId: number; qty: number; unitCostIrr: number }>
+  >(() => {
+    const docLines = foundationData.openingBalanceDoc?.lines || [];
+    if (docLines.length === 0) return [];
+    const defaultWhId =
+      foundationData.warehouses?.find((w) => w.isDefault)?.id || foundationData.warehouses?.[0]?.id || 1;
+    const seen = new Set<number>();
+    const result: Array<{ itemId: number; itemTitleFa: string; warehouseId: number; qty: number; unitCostIrr: number }> = [];
+    for (const line of docLines) {
+      if (line.accountCode === '10401') {
+        const amountIrr = Number(line.debitIrr) || 0;
+        if (amountIrr <= 0) continue;
+        const codeMatch = line.detailTitleFa?.match(/\[کد:\s*ITM-(\d+)\]/i);
+        const parsedId = codeMatch ? Number(codeMatch[1]) : 0;
+        const matchedItem =
+          (foundationData.items || []).find((i) => i.id === parsedId) ||
+          (foundationData.items || []).find((i) => line.accountTitleFa && i.titleFa === line.accountTitleFa);
+        if (matchedItem && !seen.has(matchedItem.id)) {
+          seen.add(matchedItem.id);
+          const qtyMatch = line.descriptionFa?.match(/\((\d+)/);
+          const qty = qtyMatch ? Math.max(1, Number(qtyMatch[1])) : 1;
+          result.push({
+            itemId: matchedItem.id,
+            itemTitleFa: matchedItem.titleFa,
+            warehouseId: defaultWhId,
+            qty,
+            unitCostIrr: Math.round(amountIrr / qty),
+          });
+        }
+      }
+    }
+    return result;
+  });
 
   const [fixedAssets, setFixedAssets] = useState<FixedAssetRecord[]>(foundationData.fixedAssets || []);
   const [depreciationEntries, setDepreciationEntries] = useState<DepreciationEntryRecord[]>(foundationData.depreciationEntries || []);
@@ -342,6 +390,28 @@ export const AccountingManagementView: React.FC<AccountingManagementViewProps> =
       setDocuments(foundationData.accountingDocuments);
     }
   }, [foundationData.accountingDocuments]);
+
+  useEffect(() => {
+    setSimpleBanks((prev) => {
+      const prevMap = new Map<number, number>(prev.map((b) => [b.id, b.balanceIrr]));
+      return (foundationData.bankAccounts || []).map((b) => ({
+        id: b.id,
+        titleFa: `${b.bankNameFa} (${b.accountNumber})`,
+        balanceIrr: prevMap.has(b.id) ? prevMap.get(b.id)! : b.balanceIrr || 0,
+      }));
+    });
+  }, [foundationData.bankAccounts]);
+
+  useEffect(() => {
+    setSimpleCashes((prev) => {
+      const prevMap = new Map<number, number>(prev.map((c) => [c.id, c.balanceIrr]));
+      return (foundationData.cashBoxes || []).map((c) => ({
+        id: c.id,
+        titleFa: c.titleFa,
+        balanceIrr: prevMap.has(c.id) ? prevMap.get(c.id)! : c.balanceIrr || 0,
+      }));
+    });
+  }, [foundationData.cashBoxes]);
 
   const fetchProfitability = async (yearCode = profitabilityYearFilter) => {
     setProfitabilityLoading(true);
@@ -803,6 +873,7 @@ export const AccountingManagementView: React.FC<AccountingManagementViewProps> =
           icon={<FileText className="w-5 h-5 text-purple-500" />}
           description={`${metrics.approvedCount.toLocaleString('fa-IR')} تایید شده | ${metrics.permanentCount.toLocaleString('fa-IR')} قطعی`}
           variant="primary"
+          valueClassName="font-mono font-black text-lg sm:text-xl leading-snug"
         />
 
         <StatCard
@@ -812,6 +883,7 @@ export const AccountingManagementView: React.FC<AccountingManagementViewProps> =
           icon={<TrendingUp className="w-5 h-5 text-emerald-500" />}
           description="جمع کل آرتیکل‌های بدهکار"
           variant="emerald"
+          valueClassName="font-mono font-black text-base sm:text-lg leading-snug"
         />
 
         <StatCard
@@ -821,6 +893,7 @@ export const AccountingManagementView: React.FC<AccountingManagementViewProps> =
           icon={<TrendingUp className="w-5 h-5 text-blue-500" />}
           description="جمع کل آرتیکل‌های بستانکار"
           variant="default"
+          valueClassName="font-mono font-black text-base sm:text-lg leading-snug"
         />
 
         <StatCard
@@ -829,6 +902,7 @@ export const AccountingManagementView: React.FC<AccountingManagementViewProps> =
           icon={<Scale className={`w-5 h-5 ${metrics.isBalanced ? 'text-emerald-500' : 'text-rose-500'}`} />}
           description={metrics.isBalanced ? 'انطباق کامل بدهکار و بستانکار' : `اختلاف تراز: ${(Math.abs(metrics.totalDebitTurnover - metrics.totalCreditTurnover) / 10).toLocaleString('fa-IR')} تومان`}
           variant={metrics.isBalanced ? 'emerald' : 'danger'}
+          valueClassName="font-mono font-black text-base sm:text-lg leading-snug"
         />
 
         <StatCard
@@ -838,6 +912,7 @@ export const AccountingManagementView: React.FC<AccountingManagementViewProps> =
           icon={<Zap className="w-5 h-5 text-amber-500" />}
           description="رویدادهای تجاری نیازمند سند اتوماتیک"
           variant={autoCandidates.totalPendingCount > 0 ? 'warning' : 'default'}
+          valueClassName="font-mono font-black text-lg sm:text-xl leading-snug"
         />
       </div>
 
@@ -2707,18 +2782,26 @@ export const AccountingManagementView: React.FC<AccountingManagementViewProps> =
                 <div className="flex items-center justify-between border-b border-slate-100 pb-3">
                   <h4 className="font-black text-xs text-slate-900 flex items-center gap-2">
                     <Zap className="w-4 h-4 text-purple-600" />
-                    <span>۲. بدهی و بستانکاری اول دوره اشخاص (مشتریان / تأمین‌کنندگان / نصابان)</span>
+                    <span>۲. بدهی و بستانکاری اول دوره اشخاص ({simpleParties.length.toLocaleString('fa-IR')} مورد)</span>
                   </h4>
                   <button
                     type="button"
                     onClick={() => {
-                      const firstParty = foundationData.parties?.[0];
-                      if (firstParty) {
-                        setSimpleParties([
-                          ...simpleParties,
-                          { partyId: firstParty.id, partyTitleFa: firstParty.fullName, type: 'DEBTOR', amountIrr: 0 },
-                        ]);
+                      const availableParties = foundationData.parties || [];
+                      if (availableParties.length === 0) {
+                        setQuickMasterType('PARTY');
+                        setFeedback({
+                          type: 'error',
+                          message: 'ابتدا حداقل یک شخص (مشتری یا تأمین‌کننده) تعریف کنید تا در سند افتتاحیه انتخاب شود.',
+                        });
+                        return;
                       }
+                      const firstParty =
+                        availableParties.find((p) => !simpleParties.some((sp) => sp.partyId === p.id)) || availableParties[0];
+                      setSimpleParties([
+                        ...simpleParties,
+                        { partyId: firstParty.id, partyTitleFa: firstParty.fullName, type: 'DEBTOR', amountIrr: 0 },
+                      ]);
                     }}
                     className="px-3 py-1 bg-purple-50 hover:bg-purple-100 text-purple-700 font-bold text-xs rounded-lg transition-colors cursor-pointer flex items-center gap-1"
                   >
@@ -2728,68 +2811,79 @@ export const AccountingManagementView: React.FC<AccountingManagementViewProps> =
                 </div>
 
                 <div className="space-y-2">
-                  {simpleParties.map((sp, idx) => (
-                    <div key={idx} className="flex flex-wrap items-center gap-3 p-3 bg-slate-50 border border-slate-200 rounded-xl text-xs">
-                      <div className="flex items-center gap-1.5">
+                  {simpleParties.length === 0 ? (
+                    <div className="p-4 rounded-xl border border-dashed border-slate-200 bg-slate-50/70 text-center text-xs text-slate-500">
+                      هنوز بدهی یا طلب اول دوره‌ای برای اشخاص ثبت نشده است. در صورت نیاز از دکمه «افزودن شخص» استفاده کنید.
+                    </div>
+                  ) : (
+                    simpleParties.map((sp, idx) => (
+                      <div key={idx} className="flex flex-wrap items-center gap-3 p-3 bg-slate-50 border border-slate-200 rounded-xl text-xs">
+                        <span className="text-[11px] font-mono text-slate-400 w-5 text-center">{idx + 1}</span>
+                        <div className="flex items-center gap-1.5">
+                          <select
+                            value={sp.partyId}
+                            onChange={(e) => {
+                              const pId = Number(e.target.value);
+                              const party = foundationData.parties?.find((p) => p.id === pId);
+                              const copy = [...simpleParties];
+                              copy[idx].partyId = pId;
+                              if (party) copy[idx].partyTitleFa = party.fullName;
+                              setSimpleParties(copy);
+                            }}
+                            className="p-2 bg-white border border-slate-300 rounded-lg font-bold outline-none"
+                          >
+                            {(foundationData.parties || []).length === 0 && (
+                              <option value={sp.partyId}>{sp.partyTitleFa || 'بدون شخص ثبت‌شده'}</option>
+                            )}
+                            {(foundationData.parties || []).map((p) => (
+                              <option key={p.id} value={p.id}>
+                                {p.fullName} ({p.primaryType === 'CUSTOMER' ? 'مشتری' : p.primaryType === 'SUPPLIER' ? 'تأمین‌کننده' : 'همکار'})
+                              </option>
+                            ))}
+                          </select>
+                          <QuickAddButton
+                            onClick={() => setQuickMasterType('PARTY')}
+                            title="افزودن سریع شخص / طرف حساب جدید"
+                          />
+                        </div>
+
                         <select
-                          value={sp.partyId}
+                          value={sp.type}
                           onChange={(e) => {
-                            const pId = Number(e.target.value);
-                            const party = foundationData.parties?.find((p) => p.id === pId);
                             const copy = [...simpleParties];
-                            copy[idx].partyId = pId;
-                            if (party) copy[idx].partyTitleFa = party.fullName;
+                            copy[idx].type = e.target.value as 'DEBTOR' | 'CREDITOR';
                             setSimpleParties(copy);
                           }}
                           className="p-2 bg-white border border-slate-300 rounded-lg font-bold outline-none"
                         >
-                          {(foundationData.parties || []).map((p) => (
-                            <option key={p.id} value={p.id}>
-                              {p.fullName} ({p.primaryType === 'CUSTOMER' ? 'مشتری' : 'تأمین‌کننده'})
-                            </option>
-                          ))}
+                          <option value="DEBTOR">🔴 بدهکار است (به ما بدهکار است)</option>
+                          <option value="CREDITOR">🟢 بستانکار است (ما به او بدهکاریم)</option>
                         </select>
-                        <QuickAddButton
-                          onClick={() => setQuickMasterType('PARTY')}
-                          title="افزودن سریع شخص / طرف حساب جدید"
+
+                        <input
+                          type="text"
+                          placeholder="مبلغ مانده (ریال)"
+                          value={sp.amountIrr || ''}
+                          onChange={(e) => {
+                            const val = Number(e.target.value.replace(/,/g, '')) || 0;
+                            const copy = [...simpleParties];
+                            copy[idx].amountIrr = val;
+                            setSimpleParties(copy);
+                          }}
+                          className="w-40 p-2 bg-white border border-slate-300 rounded-lg text-left font-mono font-bold text-slate-900 outline-none"
                         />
+
+                        <button
+                          type="button"
+                          onClick={() => setSimpleParties(simpleParties.filter((_, i) => i !== idx))}
+                          className="p-2 text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
+                          title="حذف این ردیف"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
                       </div>
-
-                      <select
-                        value={sp.type}
-                        onChange={(e) => {
-                          const copy = [...simpleParties];
-                          copy[idx].type = e.target.value as 'DEBTOR' | 'CREDITOR';
-                          setSimpleParties(copy);
-                        }}
-                        className="p-2 bg-white border border-slate-300 rounded-lg font-bold outline-none"
-                      >
-                        <option value="DEBTOR">🔴 بدهکار است (به ما بدهکار است)</option>
-                        <option value="CREDITOR">🟢 بستانکار است (ما به او بدهکاریم)</option>
-                      </select>
-
-                      <input
-                        type="text"
-                        placeholder="مبلغ مانده (ریال)"
-                        value={sp.amountIrr || ''}
-                        onChange={(e) => {
-                          const val = Number(e.target.value.replace(/,/g, '')) || 0;
-                          const copy = [...simpleParties];
-                          copy[idx].amountIrr = val;
-                          setSimpleParties(copy);
-                        }}
-                        className="w-40 p-2 bg-white border border-slate-300 rounded-lg text-left font-mono font-bold text-slate-900 outline-none"
-                      />
-
-                      <button
-                        type="button"
-                        onClick={() => setSimpleParties(simpleParties.filter((_, i) => i !== idx))}
-                        className="p-2 text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </div>
-                  ))}
+                    ))
+                  )}
                 </div>
               </div>
 
@@ -2798,24 +2892,35 @@ export const AccountingManagementView: React.FC<AccountingManagementViewProps> =
                 <div className="flex items-center justify-between border-b border-slate-100 pb-3">
                   <h4 className="font-black text-xs text-slate-900 flex items-center gap-2">
                     <Boxes className="w-4 h-4 text-indigo-600" />
-                    <span>۳. موجودی اول دوره کالاها در انبارها</span>
+                    <span>۳. موجودی اول دوره کالاها در انبارها ({simpleInventory.length.toLocaleString('fa-IR')} مورد)</span>
                   </h4>
                   <button
                     type="button"
                     onClick={() => {
-                      const firstItem = foundationData.items?.[0];
-                      if (firstItem) {
-                        setSimpleInventory([
-                          ...simpleInventory,
-                          {
-                            itemId: firstItem.id,
-                            itemTitleFa: firstItem.titleFa,
-                            warehouseId: 1,
-                            qty: 1,
-                            unitCostIrr: 10000000,
-                          },
-                        ]);
+                      const availableItems = foundationData.items || [];
+                      if (availableItems.length === 0) {
+                        setFeedback({
+                          type: 'error',
+                          message: 'هنوز هیچ کالایی در بخش انبار و کالاها تعریف نشده است. ابتدا کالا را تعریف کنید.',
+                        });
+                        return;
                       }
+                      const defaultWhId =
+                        foundationData.warehouses?.find((w) => w.isDefault)?.id ||
+                        foundationData.warehouses?.[0]?.id ||
+                        1;
+                      const firstItem =
+                        availableItems.find((i) => !simpleInventory.some((si) => si.itemId === i.id)) || availableItems[0];
+                      setSimpleInventory([
+                        ...simpleInventory,
+                        {
+                          itemId: firstItem.id,
+                          itemTitleFa: firstItem.titleFa,
+                          warehouseId: defaultWhId,
+                          qty: 1,
+                          unitCostIrr: firstItem.purchasePriceIrr || 0,
+                        },
+                      ]);
                     }}
                     className="px-3 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold text-xs rounded-lg transition-colors cursor-pointer flex items-center gap-1"
                   >
@@ -2825,86 +2930,103 @@ export const AccountingManagementView: React.FC<AccountingManagementViewProps> =
                 </div>
 
                 <div className="space-y-2">
-                  {simpleInventory.map((si, idx) => (
-                    <div key={idx} className="flex flex-wrap items-center gap-3 p-3 bg-slate-50 border border-slate-200 rounded-xl text-xs">
-                      <select
-                        value={si.itemId}
-                        onChange={(e) => {
-                          const iId = Number(e.target.value);
-                          const item = foundationData.items?.find((i) => i.id === iId);
-                          const copy = [...simpleInventory];
-                          copy[idx].itemId = iId;
-                          if (item) copy[idx].itemTitleFa = item.titleFa;
-                          setSimpleInventory(copy);
-                        }}
-                        className="p-2 bg-white border border-slate-300 rounded-lg font-bold outline-none max-w-xs"
-                      >
-                        {(foundationData.items || []).map((item) => (
-                          <option key={item.id} value={item.id}>
-                            {item.titleFa} ({item.itemCode})
-                          </option>
-                        ))}
-                      </select>
-
-                      <div className="flex items-center gap-1.5">
+                  {simpleInventory.length === 0 ? (
+                    <div className="p-4 rounded-xl border border-dashed border-slate-200 bg-slate-50/70 text-center text-xs text-slate-500">
+                      هنوز موجودی اول دوره‌ای برای کالاها اضافه نشده است. در صورت نیاز از دکمه «افزودن کالا به انبار» استفاده کنید.
+                    </div>
+                  ) : (
+                    simpleInventory.map((si, idx) => (
+                      <div key={idx} className="flex flex-wrap items-center gap-3 p-3 bg-slate-50 border border-slate-200 rounded-xl text-xs">
+                        <span className="text-[11px] font-mono text-slate-400 w-5 text-center">{idx + 1}</span>
                         <select
-                          value={si.warehouseId}
+                          value={si.itemId}
                           onChange={(e) => {
+                            const iId = Number(e.target.value);
+                            const item = foundationData.items?.find((i) => i.id === iId);
                             const copy = [...simpleInventory];
-                            copy[idx].warehouseId = Number(e.target.value);
+                            copy[idx].itemId = iId;
+                            if (item) {
+                              copy[idx].itemTitleFa = item.titleFa;
+                              if (!copy[idx].unitCostIrr && item.purchasePriceIrr) {
+                                copy[idx].unitCostIrr = item.purchasePriceIrr;
+                              }
+                            }
                             setSimpleInventory(copy);
                           }}
-                          className="p-2 bg-white border border-slate-300 rounded-lg font-bold outline-none"
+                          className="p-2 bg-white border border-slate-300 rounded-lg font-bold outline-none max-w-xs"
                         >
-                          {(foundationData.warehouses || []).map((w) => (
-                            <option key={w.id} value={w.id}>
-                              {w.titleFa}
+                          {(foundationData.items || []).length === 0 && (
+                            <option value={si.itemId}>{si.itemTitleFa || 'بدون کالا'}</option>
+                          )}
+                          {(foundationData.items || []).map((item) => (
+                            <option key={item.id} value={item.id}>
+                              {item.titleFa} ({item.itemCode})
                             </option>
                           ))}
                         </select>
-                        <QuickAddButton
-                          onClick={() => setQuickMasterType('WAREHOUSE')}
-                          title="افزودن سریع انبار جدید"
-                        />
-                      </div>
 
-                      <div className="flex items-center gap-1">
-                        <span className="text-slate-500">تعداد:</span>
-                        <input
-                          type="number"
-                          value={si.qty}
-                          onChange={(e) => {
-                            const copy = [...simpleInventory];
-                            copy[idx].qty = Number(e.target.value) || 0;
-                            setSimpleInventory(copy);
-                          }}
-                          className="w-20 p-2 bg-white border border-slate-300 rounded-lg font-mono font-bold text-center outline-none"
-                        />
-                      </div>
+                        <div className="flex items-center gap-1.5">
+                          <select
+                            value={si.warehouseId}
+                            onChange={(e) => {
+                              const copy = [...simpleInventory];
+                              copy[idx].warehouseId = Number(e.target.value);
+                              setSimpleInventory(copy);
+                            }}
+                            className="p-2 bg-white border border-slate-300 rounded-lg font-bold outline-none"
+                          >
+                            {(foundationData.warehouses || []).map((w) => (
+                              <option key={w.id} value={w.id}>
+                                {w.titleFa}
+                              </option>
+                            ))}
+                          </select>
+                          <QuickAddButton
+                            onClick={() => setQuickMasterType('WAREHOUSE')}
+                            title="افزودن سریع انبار جدید"
+                          />
+                        </div>
 
-                      <div className="flex items-center gap-1">
-                        <span className="text-slate-500">فی بهای تمام‌شده (ریال):</span>
-                        <PriceInput
-                          value={si.unitCostIrr}
-                          onChange={(val) => {
-                            const copy = [...simpleInventory];
-                            copy[idx].unitCostIrr = val;
-                            setSimpleInventory(copy);
-                          }}
-                          className="w-36 p-2 text-xs"
-                          unit="ریال"
-                        />
-                      </div>
+                        <div className="flex items-center gap-1">
+                          <span className="text-slate-500">تعداد:</span>
+                          <input
+                            type="number"
+                            min={1}
+                            value={si.qty}
+                            onChange={(e) => {
+                              const copy = [...simpleInventory];
+                              copy[idx].qty = Number(e.target.value) || 0;
+                              setSimpleInventory(copy);
+                            }}
+                            className="w-20 p-2 bg-white border border-slate-300 rounded-lg font-mono font-bold text-center outline-none"
+                          />
+                        </div>
 
-                      <button
-                        type="button"
-                        onClick={() => setSimpleInventory(simpleInventory.filter((_, i) => i !== idx))}
-                        className="p-2 text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </div>
-                  ))}
+                        <div className="flex items-center gap-1">
+                          <span className="text-slate-500">فی بهای تمام‌شده (ریال):</span>
+                          <PriceInput
+                            value={si.unitCostIrr}
+                            onChange={(val) => {
+                              const copy = [...simpleInventory];
+                              copy[idx].unitCostIrr = val;
+                              setSimpleInventory(copy);
+                            }}
+                            className="w-36 p-2 text-xs"
+                            unit="ریال"
+                          />
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => setSimpleInventory(simpleInventory.filter((_, i) => i !== idx))}
+                          className="p-2 text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
+                          title="حذف این ردیف"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    ))
+                  )}
                 </div>
               </div>
 

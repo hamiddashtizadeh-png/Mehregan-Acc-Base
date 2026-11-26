@@ -84,6 +84,10 @@ import {
 import { ItemCardMobile } from './inventory/ItemCardMobile';
 import { ItemFormModal } from './inventory/ItemFormModal';
 import { InventoryDocModal } from './inventory/InventoryDocModal';
+import {
+  InventoryListsManagerModal,
+  InventoryMasterListType,
+} from './inventory/InventoryListsManagerModal';
 
 interface InventoryManagementViewProps {
   foundationData: FoundationDataResponse;
@@ -184,6 +188,7 @@ export function InventoryManagementView({ foundationData, onRefresh }: Inventory
   const [isDocModalOpen, setIsDocModalOpen] = useState(false);
   const [isWarehouseModalOpen, setIsWarehouseModalOpen] = useState(false);
   const [quickMasterType, setQuickMasterType] = useState<QuickMasterType | null>(null);
+  const [listsManagerTab, setListsManagerTab] = useState<InventoryMasterListType | null>(null);
 
   // Item Form State
   const [itemFormData, setItemFormData] = useState({
@@ -193,6 +198,7 @@ export function InventoryManagementView({ foundationData, onRefresh }: Inventory
     categoryId: 1,
     brandId: 1,
     unitId: 1,
+    defaultWarehouseId: null as number | null,
     isSerialized: false,
     hasMacAddress: false,
     minStockAlert: 5,
@@ -278,6 +284,26 @@ export function InventoryManagementView({ foundationData, onRefresh }: Inventory
       loadTransfers();
     }
   }, [subTab]);
+
+  useEffect(() => {
+    const applySubTab = (detail: any) => {
+      if (detail?.tab === 'INVENTORY') {
+        if (detail.subTab) setSubTab(detail.subTab as SubTab);
+        if (detail.openNewItem) {
+          setEditingItem(null);
+          setIsItemModalOpen(true);
+        }
+      }
+    };
+    const pending = (window as any).__mehreganPendingVoiceSubTab;
+    if (pending?.tab === 'INVENTORY') {
+      delete (window as any).__mehreganPendingVoiceSubTab;
+      applySubTab(pending);
+    }
+    const listener = (e: Event) => applySubTab((e as CustomEvent).detail);
+    window.addEventListener('mehregan:voice-subtab', listener);
+    return () => window.removeEventListener('mehregan:voice-subtab', listener);
+  }, []);
 
   const loadAllInventoryData = async () => {
     try {
@@ -412,6 +438,7 @@ export function InventoryManagementView({ foundationData, onRefresh }: Inventory
       categoryId: categories[0]?.id || 1,
       brandId: brands[0]?.id || 1,
       unitId: units[0]?.id || 1,
+      defaultWarehouseId: warehouses.find((w) => w.isDefault)?.id || warehouses[0]?.id || null,
       isSerialized: false,
       hasMacAddress: false,
       minStockAlert: 5,
@@ -438,6 +465,7 @@ export function InventoryManagementView({ foundationData, onRefresh }: Inventory
       categoryId: item.categoryId,
       brandId: item.brandId,
       unitId: item.unitId,
+      defaultWarehouseId: item.defaultWarehouseId ?? null,
       isSerialized: item.isSerialized,
       hasMacAddress: item.hasMacAddress,
       minStockAlert: item.minStockAlert,
@@ -467,6 +495,7 @@ export function InventoryManagementView({ foundationData, onRefresh }: Inventory
         categoryId: Number(itemFormData.categoryId),
         brandId: Number(itemFormData.brandId),
         unitId: Number(itemFormData.unitId),
+        defaultWarehouseId: itemFormData.defaultWarehouseId ? Number(itemFormData.defaultWarehouseId) : null,
         isSerialized: itemFormData.isSerialized,
         hasMacAddress: itemFormData.hasMacAddress,
         minStockAlert: Number(itemFormData.minStockAlert),
@@ -872,7 +901,7 @@ export function InventoryManagementView({ foundationData, onRefresh }: Inventory
         </div>
 
         {/* Global Action Buttons */}
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button
             type="button"
             variant="primary"
@@ -881,6 +910,16 @@ export function InventoryManagementView({ foundationData, onRefresh }: Inventory
             leftIcon={<Plus className="w-4 h-4" />}
           >
             تعریف کالای جدید
+          </Button>
+
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => setListsManagerTab('CATEGORY')}
+            leftIcon={<Layers className="w-4 h-4" />}
+          >
+            مدیریت دسته، انبار، برند و واحد
           </Button>
 
           <Button
@@ -1366,8 +1405,8 @@ export function InventoryManagementView({ foundationData, onRefresh }: Inventory
                     </label>
                     <button
                       type="button"
-                      onClick={() => setQuickMasterType('WAREHOUSE')}
-                      className="text-[11px] text-blue-600 dark:text-blue-400 hover:underline font-bold"
+                      onClick={() => setListsManagerTab('WAREHOUSE')}
+                      className="text-[11px] text-blue-600 dark:text-blue-400 hover:underline font-bold cursor-pointer"
                     >
                       + انبار جدید
                     </button>
@@ -1388,7 +1427,7 @@ export function InventoryManagementView({ foundationData, onRefresh }: Inventory
                         </option>
                       ))}
                     </Select>
-                    <QuickAddButton onClick={() => setQuickMasterType('WAREHOUSE')} title="تعریف سریع انبار" />
+                    <QuickAddButton onClick={() => setListsManagerTab('WAREHOUSE')} title="مدیریت و تعریف انبارها" />
                   </div>
                 </div>
               </div>
@@ -1854,15 +1893,26 @@ export function InventoryManagementView({ foundationData, onRefresh }: Inventory
                 </CardDescription>
               </div>
 
-              <Button
-                type="button"
-                variant="primary"
-                size="sm"
-                onClick={() => setIsWarehouseModalOpen(true)}
-                leftIcon={<Plus className="w-4 h-4" />}
-              >
-                تعریف انبار جدید
-              </Button>
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setListsManagerTab('WAREHOUSE')}
+                  leftIcon={<Edit2 className="w-3.5 h-3.5" />}
+                >
+                  ویرایش / حذف انبارها
+                </Button>
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="sm"
+                  onClick={() => setIsWarehouseModalOpen(true)}
+                  leftIcon={<Plus className="w-4 h-4" />}
+                >
+                  تعریف انبار جدید
+                </Button>
+              </div>
             </CardHeader>
 
             <CardContent className="p-4">
@@ -1872,15 +1922,25 @@ export function InventoryManagementView({ foundationData, onRefresh }: Inventory
                     key={w.id}
                     className="p-4 rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/40 space-y-3 hover:border-indigo-300 transition-all"
                   >
-                    <div className="flex items-center justify-between">
+                    <div className="flex items-center justify-between gap-2">
                       <span className="font-mono font-bold text-xs text-indigo-700 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/40 px-2 py-0.5 rounded-lg border border-indigo-200 dark:border-indigo-800">
                         {w.warehouseCode}
                       </span>
-                      {w.isDefault && (
-                        <Badge variant="success" size="sm">
-                          انبار پیش‌فرض سیستم
-                        </Badge>
-                      )}
+                      <div className="flex items-center gap-1.5">
+                        {w.isDefault && (
+                          <Badge variant="success" size="sm">
+                            انبار پیش‌فرض سیستم
+                          </Badge>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setListsManagerTab('WAREHOUSE')}
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 transition-colors cursor-pointer"
+                          title="ویرایش یا حذف انبار"
+                        >
+                          <Edit2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                     </div>
 
                     <h4 className="text-sm font-black text-slate-900 dark:text-slate-100">
@@ -2071,12 +2131,11 @@ export function InventoryManagementView({ foundationData, onRefresh }: Inventory
         categories={categories}
         brands={brands}
         units={units}
+        warehouses={warehouses}
         onSubmit={handleSaveItem}
         isSubmitting={isSubmittingItem}
         onQuickAdd={(type) => {
-          if (type === 'CATEGORY' || type === 'BRAND' || type === 'UNIT') {
-            setSubTab('ITEMS');
-          }
+          setListsManagerTab(type);
         }}
         enableHardwareMacTracking={enableHardwareMacTracking}
       />
@@ -2095,7 +2154,7 @@ export function InventoryManagementView({ foundationData, onRefresh }: Inventory
         onSubmit={handleSaveDocument}
         isSubmitting={isSubmittingDoc}
         onQuickAdd={(type) => {
-          if (type === 'WAREHOUSE') setQuickMasterType('WAREHOUSE');
+          if (type === 'WAREHOUSE') setListsManagerTab('WAREHOUSE');
           else if (type === 'PARTY') setQuickMasterType('PARTY');
         }}
         enableHardwareMacTracking={enableHardwareMacTracking}
@@ -2338,6 +2397,51 @@ export function InventoryManagementView({ foundationData, onRefresh }: Inventory
           </div>
         </form>
       </Modal>
+
+      {/* --------------------------------------------------------------------- */}
+      {/* INVENTORY LISTS MANAGER MODAL (دسته، انبار، برند، واحد سنجش)        */}
+      {/* --------------------------------------------------------------------- */}
+      <InventoryListsManagerModal
+        isOpen={listsManagerTab !== null}
+        onClose={() => setListsManagerTab(null)}
+        initialTab={listsManagerTab || 'CATEGORY'}
+        categories={categories}
+        warehouses={warehouses}
+        brands={brands}
+        units={units}
+        selectedIds={{
+          categoryId: itemFormData.categoryId,
+          warehouseId: itemFormData.defaultWarehouseId,
+          brandId: itemFormData.brandId,
+          unitId: itemFormData.unitId,
+        }}
+        onRefreshLists={async () => {
+          await loadAllInventoryData();
+          await onRefresh();
+        }}
+        onSelectEntity={
+          isItemModalOpen || isDocModalOpen
+            ? (type, id) => {
+                if (isItemModalOpen) {
+                  setItemFormData((prev) => ({
+                    ...prev,
+                    ...(type === 'CATEGORY' ? { categoryId: id } : {}),
+                    ...(type === 'WAREHOUSE' ? { defaultWarehouseId: id } : {}),
+                    ...(type === 'BRAND' ? { brandId: id } : {}),
+                    ...(type === 'UNIT' ? { unitId: id } : {}),
+                  }));
+                }
+                if (isDocModalOpen && type === 'WAREHOUSE') {
+                  setDocFormData((prev) => ({
+                    ...prev,
+                    targetWarehouseId: id,
+                    sourceWarehouseId: id,
+                  }));
+                }
+              }
+            : undefined
+        }
+      />
 
       {/* --------------------------------------------------------------------- */}
       {/* QUICK MASTER CREATION MODAL                                           */}

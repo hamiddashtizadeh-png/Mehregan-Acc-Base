@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   Landmark,
   Wallet,
@@ -78,6 +78,22 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
   onRefresh,
 }) => {
   const [activeSubTab, setActiveSubTab] = useState<TreasurySubTab>('OVERVIEW');
+
+  useEffect(() => {
+    const applySubTab = (detail: any) => {
+      if (detail?.tab === 'TREASURY' && detail?.subTab) {
+        setActiveSubTab(detail.subTab as TreasurySubTab);
+      }
+    };
+    const pending = (window as any).__mehreganPendingVoiceSubTab;
+    if (pending?.tab === 'TREASURY') {
+      delete (window as any).__mehreganPendingVoiceSubTab;
+      applySubTab(pending);
+    }
+    const listener = (e: Event) => applySubTab((e as CustomEvent).detail);
+    window.addEventListener('mehregan:voice-subtab', listener);
+    return () => window.removeEventListener('mehregan:voice-subtab', listener);
+  }, []);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
   // Copy Sheba/Account notification

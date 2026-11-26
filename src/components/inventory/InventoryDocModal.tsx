@@ -173,41 +173,65 @@ export const InventoryDocModal: React.FC<InventoryDocModalProps> = ({
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           {showSourceWarehouse && (
             <div>
-              <label className="block text-xs font-extrabold text-slate-800 dark:text-slate-200 mb-1.5">
-                انبار مبدأ (کسر موجودی):
-              </label>
-              <Select
-                value={docFormData.sourceWarehouseId}
-                onChange={(e) =>
-                  setDocFormData((prev: any) => ({ ...prev, sourceWarehouseId: Number(e.target.value) }))
-                }
-              >
-                {warehouses.map((w) => (
-                  <option key={w.id} value={w.id}>
-                    {w.titleFa} ({w.warehouseCode})
-                  </option>
-                ))}
-              </Select>
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="text-xs font-extrabold text-slate-800 dark:text-slate-200">
+                  انبار مبدأ (کسر موجودی):
+                </label>
+                <button
+                  type="button"
+                  onClick={() => onQuickAdd('WAREHOUSE')}
+                  className="text-[11px] text-emerald-600 dark:text-emerald-400 hover:underline font-bold cursor-pointer"
+                >
+                  + مدیریت انبارها
+                </button>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <Select
+                  value={docFormData.sourceWarehouseId}
+                  onChange={(e) =>
+                    setDocFormData((prev: any) => ({ ...prev, sourceWarehouseId: Number(e.target.value) }))
+                  }
+                >
+                  {warehouses.map((w) => (
+                    <option key={w.id} value={w.id}>
+                      {w.titleFa} ({w.warehouseCode})
+                    </option>
+                  ))}
+                </Select>
+                <QuickAddButton onClick={() => onQuickAdd('WAREHOUSE')} title="مدیریت و تعریف انبارها" />
+              </div>
             </div>
           )}
 
           {showTargetWarehouse && (
             <div>
-              <label className="block text-xs font-extrabold text-slate-800 dark:text-slate-200 mb-1.5">
-                انبار مقصد (افزایش موجودی):
-              </label>
-              <Select
-                value={docFormData.targetWarehouseId}
-                onChange={(e) =>
-                  setDocFormData((prev: any) => ({ ...prev, targetWarehouseId: Number(e.target.value) }))
-                }
-              >
-                {warehouses.map((w) => (
-                  <option key={w.id} value={w.id}>
-                    {w.titleFa} ({w.warehouseCode})
-                  </option>
-                ))}
-              </Select>
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="text-xs font-extrabold text-slate-800 dark:text-slate-200">
+                  انبار مقصد (افزایش موجودی):
+                </label>
+                <button
+                  type="button"
+                  onClick={() => onQuickAdd('WAREHOUSE')}
+                  className="text-[11px] text-emerald-600 dark:text-emerald-400 hover:underline font-bold cursor-pointer"
+                >
+                  + مدیریت انبارها
+                </button>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <Select
+                  value={docFormData.targetWarehouseId}
+                  onChange={(e) =>
+                    setDocFormData((prev: any) => ({ ...prev, targetWarehouseId: Number(e.target.value) }))
+                  }
+                >
+                  {warehouses.map((w) => (
+                    <option key={w.id} value={w.id}>
+                      {w.titleFa} ({w.warehouseCode})
+                    </option>
+                  ))}
+                </Select>
+                <QuickAddButton onClick={() => onQuickAdd('WAREHOUSE')} title="مدیریت و تعریف انبارها" />
+              </div>
             </div>
           )}
         </div>

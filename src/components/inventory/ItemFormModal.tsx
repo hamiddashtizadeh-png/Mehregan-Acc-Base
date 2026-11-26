@@ -17,6 +17,7 @@ import {
   ItemCategoryRecord,
   ItemBrandRecord,
   ItemUnitRecord,
+  WarehouseRecord,
 } from '../../types/foundation';
 import { Modal, Button, Input, Select, Badge } from '../ui';
 import { PriceInput } from '../PriceInput';
@@ -33,6 +34,7 @@ interface ItemFormModalProps {
     categoryId: number;
     brandId: number;
     unitId: number;
+    defaultWarehouseId?: number | null;
     isSerialized: boolean;
     hasMacAddress: boolean;
     minStockAlert: number;
@@ -51,9 +53,10 @@ interface ItemFormModalProps {
   categories: ItemCategoryRecord[];
   brands: ItemBrandRecord[];
   units: ItemUnitRecord[];
+  warehouses?: WarehouseRecord[];
   onSubmit: (e: React.FormEvent) => Promise<void>;
   isSubmitting: boolean;
-  onQuickAdd: (type: 'CATEGORY' | 'BRAND' | 'UNIT') => void;
+  onQuickAdd: (type: 'CATEGORY' | 'WAREHOUSE' | 'BRAND' | 'UNIT') => void;
   enableHardwareMacTracking?: boolean;
 }
 
@@ -66,6 +69,7 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({
   categories,
   brands,
   units,
+  warehouses = [],
   onSubmit,
   isSubmitting,
   onQuickAdd,
@@ -161,7 +165,7 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({
               />
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {/* Category */}
               <div>
                 <div className="flex items-center justify-between mb-1.5">
@@ -171,9 +175,9 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({
                   <button
                     type="button"
                     onClick={() => onQuickAdd('CATEGORY')}
-                    className="text-[11px] text-blue-600 dark:text-blue-400 hover:underline font-bold"
+                    className="text-[11px] text-blue-600 dark:text-blue-400 hover:underline font-bold cursor-pointer"
                   >
-                    + دسته جدید
+                    + مدیریت / جدید
                   </button>
                 </div>
                 <div className="flex items-center gap-1.5">
@@ -189,7 +193,42 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({
                       </option>
                     ))}
                   </Select>
-                  <QuickAddButton onClick={() => onQuickAdd('CATEGORY')} title="افزودن دسته‌بندی جدید" />
+                  <QuickAddButton onClick={() => onQuickAdd('CATEGORY')} title="مدیریت و تعریف دسته‌بندی کالا" />
+                </div>
+              </div>
+
+              {/* Warehouse */}
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="text-xs font-extrabold text-slate-800 dark:text-slate-200">
+                    انبار پیش‌فرض کالا:
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => onQuickAdd('WAREHOUSE')}
+                    className="text-[11px] text-blue-600 dark:text-blue-400 hover:underline font-bold cursor-pointer"
+                  >
+                    + مدیریت / جدید
+                  </button>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <Select
+                    value={formData.defaultWarehouseId ?? ''}
+                    onChange={(e) =>
+                      setFormData((prev: any) => ({
+                        ...prev,
+                        defaultWarehouseId: e.target.value ? Number(e.target.value) : null,
+                      }))
+                    }
+                  >
+                    <option value="">همه انبارها (پیش‌فرض سیستم)</option>
+                    {warehouses.map((w) => (
+                      <option key={w.id} value={w.id}>
+                        {w.titleFa} ({w.warehouseCode || w.code})
+                      </option>
+                    ))}
+                  </Select>
+                  <QuickAddButton onClick={() => onQuickAdd('WAREHOUSE')} title="مدیریت و تعریف انبارها" />
                 </div>
               </div>
 
@@ -202,9 +241,9 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({
                   <button
                     type="button"
                     onClick={() => onQuickAdd('BRAND')}
-                    className="text-[11px] text-blue-600 dark:text-blue-400 hover:underline font-bold"
+                    className="text-[11px] text-blue-600 dark:text-blue-400 hover:underline font-bold cursor-pointer"
                   >
-                    + برند جدید
+                    + مدیریت / جدید
                   </button>
                 </div>
                 <div className="flex items-center gap-1.5">
@@ -220,7 +259,7 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({
                       </option>
                     ))}
                   </Select>
-                  <QuickAddButton onClick={() => onQuickAdd('BRAND')} title="افزودن برند جدید" />
+                  <QuickAddButton onClick={() => onQuickAdd('BRAND')} title="مدیریت و تعریف برندها" />
                 </div>
               </div>
 
@@ -233,9 +272,9 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({
                   <button
                     type="button"
                     onClick={() => onQuickAdd('UNIT')}
-                    className="text-[11px] text-blue-600 dark:text-blue-400 hover:underline font-bold"
+                    className="text-[11px] text-blue-600 dark:text-blue-400 hover:underline font-bold cursor-pointer"
                   >
-                    + واحد جدید
+                    + مدیریت / جدید
                   </button>
                 </div>
                 <div className="flex items-center gap-1.5">
@@ -251,7 +290,7 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({
                       </option>
                     ))}
                   </Select>
-                  <QuickAddButton onClick={() => onQuickAdd('UNIT')} title="افزودن واحد جدید" />
+                  <QuickAddButton onClick={() => onQuickAdd('UNIT')} title="مدیریت و تعریف واحد سنجش" />
                 </div>
               </div>
             </div>

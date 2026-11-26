@@ -3,6 +3,7 @@ import path from 'path';
 import crypto from 'crypto';
 import {
   CONNECTION_VAULT_FILE,
+  DATA_VAULT_DIR,
   LOCAL_STATE_DB_FILE,
   MIGRATIONS_DIR,
   ensureRuntimeDirectories,
@@ -6119,14 +6120,19 @@ export class FoundationStore {
 
   public createItemCategory(data: Partial<ItemCategoryRecord> & { categoryCode?: string; titleFa?: string; prefix?: string }, actorUserId: number = 1): ItemCategoryRecord {
     const actorUser = this.getUserById(actorUserId) || this.getActiveUser();
+    const categories = this.dbState.itemCategories || [];
     const newId =
-      (this.dbState.itemCategories || []).length > 0
-        ? Math.max(...this.dbState.itemCategories.map((c) => c.id)) + 1
+      categories.length > 0
+        ? Math.max(...categories.map((c) => c.id)) + 1
         : 1;
 
-    const code = (data.categoryCode || data.code || `CAT-${newId}`).toUpperCase().trim();
+    const rawCode = (data.categoryCode || data.code || '').toUpperCase().trim();
+    const code = rawCode || `CAT-${newId}`;
+    if (rawCode && categories.some((c) => c.code.toUpperCase() === code)) {
+      throw new Error(`کد دسته‌بندی «${code}» تکراری است.`);
+    }
     const nameFa = (data.titleFa || data.nameFa || '').trim();
-    if (!nameFa) throw new Error('عنوان گروه کالا الزامی است.');
+    if (!nameFa) throw new Error('عنوان دسته‌بندی کالا الزامی است.');
 
     const cat: ItemCategoryRecord = {
       id: newId,
@@ -6163,13 +6169,19 @@ export class FoundationStore {
     return this.dbState.itemBrands;
   }
 
-  public createItemBrand(data: Partial<ItemBrandRecord>, actorUserId: number): ItemBrandRecord {
+  public createItemBrand(data: Partial<ItemBrandRecord>, actorUserId: number = 1): ItemBrandRecord {
     const actorUser = this.getUserById(actorUserId) || this.getActiveUser();
+    const brands = this.dbState.itemBrands || [];
     const newId =
-      this.dbState.itemBrands.length > 0 ? Math.max(...this.dbState.itemBrands.map((b) => b.id)) + 1 : 1;
+      brands.length > 0 ? Math.max(...brands.map((b) => b.id)) + 1 : 1;
+
+    const nameFa = (data.nameFa || '').trim();
+    if (!nameFa) {
+      throw new Error('عنوان فارسی برند الزامی است.');
+    }
 
     const code = (data.code || `BRD-${newId}`).toUpperCase().trim();
-    if (this.dbState.itemBrands.some((b) => b.code === code)) {
+    if (brands.some((b) => b.code.toUpperCase() === code)) {
       throw new Error(`کد برند «${code}» تکراری است.`);
     }
 
@@ -6177,12 +6189,13 @@ export class FoundationStore {
       id: newId,
       code,
       nameEn: (data.nameEn || '').trim(),
-      nameFa: (data.nameFa || '').trim(),
-      originCountryFa: data.originCountryFa || null,
+      nameFa,
+      originCountryFa: data.originCountryFa ? data.originCountryFa.trim() : null,
       isActive: data.isActive !== undefined ? data.isActive : true,
       createdAt: new Date().toISOString(),
     };
 
+    if (!Array.isArray(this.dbState.itemBrands)) this.dbState.itemBrands = [];
     this.dbState.itemBrands.push(brand);
     this.saveDbState();
 
@@ -6194,15 +6207,198 @@ export class FoundationStore {
       targetEntity: 'item_brands',
       targetId: brand.code,
       status: 'SUCCESS',
-      detailsFa: `برند تجاری جدید «${brand.nameFa} / ${brand.nameEn}» [${brand.code}] تعریف شد.`,
+      detailsFa: `برند تجاری جدید «${brand.nameFa}${brand.nameEn ? ` / ${brand.nameEn}` : ''}» [${brand.code}] تعریف شد.`,
       metadata: { brandId: brand.id, code: brand.code },
     });
 
     return brand;
   }
 
+  public updateItemBrand(id: number, data: Partial<ItemBrandRecord>, actorUserId: number = 1): ItemBrandRecord {
+    const actorUser = this.getUserById(actorUserId) || this.getActiveUser();
+    const brand = (this.dbState.itemBrands || []).find((b) => b.id === id);
+    if (!brand) throw new Error('برند مورد نظر یافت نشد.');
+
+    if (data.nameFa !== undefined) {
+      const cleanName = data.nameFa.trim();
+      if (!cleanName) throw new Error('عنوان فارسی برند الزامی است.');
+      brand.nameFa = cleanName;
+    }
+    if (data.code !== undefined) {
+      const cleanCode = data.code.toUpperCase().trim();
+      if (!cleanCode) throw new Error('کد برند نمی‌تواند خالی باشد.');
+      if (this.dbState.itemBrands.some((b) => b.id !== id && b.code.toUpperCase() === cleanCode)) {
+        throw new Error(`کد برند «${cleanCode}» تکراری است.`);
+      }
+      brand.code = cleanCode;
+    }
+    if (data.nameEn !== undefined) brand.nameEn = data.nameEn.trim();
+    if (data.originCountryFa !== undefined) {
+      brand.originCountryFa = data.originCountryFa ? data.originCountryFa.trim() : null;
+    }
+    if (data.isActive !== undefined) brand.isActive = Boolean(data.isActive);
+
+    this.saveDbState();
+    this.recordAuditLog({
+      actorUserId: actorUser.id,
+      actorUsername: actorUser.username,
+      action: 'ITEM_BRAND_UPDATED',
+      category: 'SETTINGS',
+      targetEntity: 'item_brands',
+      targetId: brand.code,
+      status: 'SUCCESS',
+      detailsFa: `برند «${brand.nameFa}» [${brand.code}] ویرایش شد.`,
+      metadata: { brandId: brand.id },
+    });
+
+    return brand;
+  }
+
+  public deleteItemBrand(id: number, actorUserId: number = 1): boolean {
+    const actorUser = this.getUserById(actorUserId) || this.getActiveUser();
+    const brands = this.dbState.itemBrands || [];
+    const target = brands.find((b) => b.id === id);
+    if (!target) throw new Error('برند مورد نظر یافت نشد.');
+    if (brands.length <= 1) {
+      throw new Error('حداقل یک برند فعال باید در سیستم باقی بماند.');
+    }
+    const hasItems = (this.dbState.items || []).some((i) => i.brandId === id);
+    if (hasItems) {
+      throw new Error('به علت وجود کالا با این برند، ابتدا برند کالاهای مرتبط را تغییر دهید یا آن‌ها را حذف کنید.');
+    }
+    this.dbState.itemBrands = brands.filter((b) => b.id !== id);
+    this.saveDbState();
+    this.recordAuditLog({
+      actorUserId: actorUser.id,
+      actorUsername: actorUser.username,
+      action: 'ITEM_BRAND_DELETED',
+      category: 'SETTINGS',
+      targetEntity: 'item_brands',
+      targetId: target.code,
+      status: 'SUCCESS',
+      detailsFa: `برند «${target.nameFa}» [${target.code}] حذف گردید.`,
+      metadata: { brandId: id },
+    });
+    return true;
+  }
+
   public getItemUnits(): ItemUnitRecord[] {
     return this.dbState.itemUnits;
+  }
+
+  public createItemUnit(data: Partial<ItemUnitRecord>, actorUserId: number = 1): ItemUnitRecord {
+    const actorUser = this.getUserById(actorUserId) || this.getActiveUser();
+    const units = this.dbState.itemUnits || [];
+    const newId = units.length > 0 ? Math.max(...units.map((u) => u.id)) + 1 : 1;
+
+    const nameFa = (data.nameFa || '').trim();
+    if (!nameFa) {
+      throw new Error('عنوان واحد سنجش الزامی است.');
+    }
+    if (units.some((u) => u.nameFa.trim() === nameFa)) {
+      throw new Error(`واحد سنجش «${nameFa}» قبلاً تعریف شده است.`);
+    }
+
+    const code = (data.code || `UNIT-${newId}`).toUpperCase().trim();
+    if (units.some((u) => u.code.toUpperCase() === code)) {
+      throw new Error(`کد واحد «${code}» تکراری است.`);
+    }
+
+    const unit: ItemUnitRecord = {
+      id: newId,
+      code,
+      nameFa,
+      allowDecimals: Boolean(data.allowDecimals),
+      createdAt: new Date().toISOString(),
+    };
+
+    if (!Array.isArray(this.dbState.itemUnits)) this.dbState.itemUnits = [];
+    this.dbState.itemUnits.push(unit);
+    this.saveDbState();
+
+    this.recordAuditLog({
+      actorUserId: actorUser.id,
+      actorUsername: actorUser.username,
+      action: 'ITEM_UNIT_CREATED',
+      category: 'SETTINGS',
+      targetEntity: 'item_units',
+      targetId: unit.code,
+      status: 'SUCCESS',
+      detailsFa: `واحد سنجش جدید «${unit.nameFa}» [${unit.code}] ایجاد شد.`,
+      metadata: { unitId: unit.id, code: unit.code },
+    });
+
+    return unit;
+  }
+
+  public updateItemUnit(id: number, data: Partial<ItemUnitRecord>, actorUserId: number = 1): ItemUnitRecord {
+    const actorUser = this.getUserById(actorUserId) || this.getActiveUser();
+    const units = this.dbState.itemUnits || [];
+    const unit = units.find((u) => u.id === id);
+    if (!unit) throw new Error('واحد سنجش مورد نظر یافت نشد.');
+
+    if (data.nameFa !== undefined) {
+      const cleanName = data.nameFa.trim();
+      if (!cleanName) throw new Error('عنوان واحد سنجش الزامی است.');
+      if (units.some((u) => u.id !== id && u.nameFa.trim() === cleanName)) {
+        throw new Error(`واحد سنجش «${cleanName}» قبلاً ثبت شده است.`);
+      }
+      unit.nameFa = cleanName;
+    }
+    if (data.code !== undefined) {
+      const cleanCode = data.code.toUpperCase().trim();
+      if (!cleanCode) throw new Error('کد واحد سنجش نمی‌تواند خالی باشد.');
+      if (units.some((u) => u.id !== id && u.code.toUpperCase() === cleanCode)) {
+        throw new Error(`کد واحد «${cleanCode}» تکراری است.`);
+      }
+      unit.code = cleanCode;
+    }
+    if (data.allowDecimals !== undefined) {
+      unit.allowDecimals = Boolean(data.allowDecimals);
+    }
+
+    this.saveDbState();
+    this.recordAuditLog({
+      actorUserId: actorUser.id,
+      actorUsername: actorUser.username,
+      action: 'ITEM_UNIT_UPDATED',
+      category: 'SETTINGS',
+      targetEntity: 'item_units',
+      targetId: unit.code,
+      status: 'SUCCESS',
+      detailsFa: `واحد سنجش «${unit.nameFa}» [${unit.code}] ویرایش شد.`,
+      metadata: { unitId: unit.id },
+    });
+
+    return unit;
+  }
+
+  public deleteItemUnit(id: number, actorUserId: number = 1): boolean {
+    const actorUser = this.getUserById(actorUserId) || this.getActiveUser();
+    const units = this.dbState.itemUnits || [];
+    const target = units.find((u) => u.id === id);
+    if (!target) throw new Error('واحد سنجش مورد نظر یافت نشد.');
+    if (units.length <= 1) {
+      throw new Error('حداقل یک واحد سنجش باید در سیستم باقی بماند.');
+    }
+    const hasItems = (this.dbState.items || []).some((i) => i.unitId === id);
+    if (hasItems) {
+      throw new Error('به علت وجود کالا با این واحد سنجش، ابتدا واحد کالاهای مرتبط را تغییر دهید یا کالا را حذف کنید.');
+    }
+    this.dbState.itemUnits = units.filter((u) => u.id !== id);
+    this.saveDbState();
+    this.recordAuditLog({
+      actorUserId: actorUser.id,
+      actorUsername: actorUser.username,
+      action: 'ITEM_UNIT_DELETED',
+      category: 'SETTINGS',
+      targetEntity: 'item_units',
+      targetId: target.code,
+      status: 'SUCCESS',
+      detailsFa: `واحد سنجش «${target.nameFa}» [${target.code}] حذف گردید.`,
+      metadata: { unitId: id },
+    });
+    return true;
   }
 
   public getWarehouses(): WarehouseRecord[] {
@@ -6359,8 +6555,11 @@ export class FoundationStore {
     isLowStock?: boolean;
   }): ItemRecord[] {
     const catMap = new Map(this.dbState.itemCategories.map((c) => [c.id, c.nameFa]));
-    const brandMap = new Map(this.dbState.itemBrands.map((b) => [b.id, `${b.nameFa} (${b.nameEn})`]));
+    const brandMap = new Map(
+      this.dbState.itemBrands.map((b) => [b.id, b.nameEn ? `${b.nameFa} (${b.nameEn})` : b.nameFa])
+    );
     const unitMap = new Map(this.dbState.itemUnits.map((u) => [u.id, u.nameFa]));
+    const whMap = new Map(this.dbState.warehouses.map((w) => [w.id, w.titleFa]));
 
     return this.dbState.items
       .map((item) => {
@@ -6372,6 +6571,7 @@ export class FoundationStore {
           categoryNameFa: catMap.get(item.categoryId) || 'دسته‌بندی نامشخص',
           brandName: brandMap.get(item.brandId) || 'برند نامشخص',
           unitNameFa: unitMap.get(item.unitId) || 'عدد',
+          defaultWarehouseTitleFa: item.defaultWarehouseId ? whMap.get(item.defaultWarehouseId) : undefined,
           totalStock,
           warehouseStocks,
           activeSerialsCount,
@@ -6458,6 +6658,7 @@ export class FoundationStore {
       categoryId: data.categoryId,
       brandId: data.brandId,
       unitId: data.unitId,
+      defaultWarehouseId: data.defaultWarehouseId ? Number(data.defaultWarehouseId) : null,
       isSerialized: Boolean(data.isSerialized),
       hasMacAddress: Boolean(data.hasMacAddress),
       technicalSpecs: data.technicalSpecs || {},
@@ -6516,6 +6717,9 @@ export class FoundationStore {
     if (data.categoryId) item.categoryId = data.categoryId;
     if (data.brandId) item.brandId = data.brandId;
     if (data.unitId) item.unitId = data.unitId;
+    if (data.defaultWarehouseId !== undefined) {
+      item.defaultWarehouseId = data.defaultWarehouseId ? Number(data.defaultWarehouseId) : null;
+    }
     if (data.isSerialized !== undefined) item.isSerialized = Boolean(data.isSerialized);
     if (data.hasMacAddress !== undefined) item.hasMacAddress = Boolean(data.hasMacAddress);
     if (data.technicalSpecs) item.technicalSpecs = data.technicalSpecs;
@@ -13264,45 +13468,194 @@ export class FoundationStore {
     return true;
   }
 
-  public updateWarehouse(id: number, data: Partial<WarehouseRecord>): WarehouseRecord {
-    const wh = (this.dbState.warehouses || []).find((w) => w.id === id);
+  public updateWarehouse(id: number, data: Partial<WarehouseRecord> & { code?: string; managerNameFa?: string | null; locationAddressFa?: string | null }, actorUserId: number = 1): WarehouseRecord {
+    const actorUser = this.getUserById(actorUserId) || this.getActiveUser();
+    const warehouses = this.dbState.warehouses || [];
+    const wh = warehouses.find((w) => w.id === id);
     if (!wh) throw new Error('انبار مورد نظر یافت نشد.');
-    if (data.titleFa) wh.titleFa = data.titleFa.trim();
-    if (data.managerNameFa) wh.managerNameFa = data.managerNameFa.trim();
-    if (data.phone !== undefined) wh.phone = data.phone;
-    if (data.locationAddressFa !== undefined) wh.locationAddressFa = data.locationAddressFa;
+
+    if (data.titleFa !== undefined) {
+      const cleanTitle = data.titleFa.trim();
+      if (!cleanTitle) throw new Error('عنوان انبار نمی‌تواند خالی باشد.');
+      wh.titleFa = cleanTitle;
+    }
+
+    const newCode = data.warehouseCode !== undefined ? data.warehouseCode : data.code;
+    if (newCode !== undefined) {
+      const cleanCode = newCode.toUpperCase().trim();
+      if (!cleanCode) throw new Error('کد انبار نمی‌تواند خالی باشد.');
+      if (warehouses.some((w) => w.id !== id && (w.warehouseCode || w.code || '').toUpperCase() === cleanCode)) {
+        throw new Error(`کد انبار «${cleanCode}» تکراری است.`);
+      }
+      wh.warehouseCode = cleanCode;
+      wh.code = cleanCode;
+    }
+
+    const keeper = data.keeperNameFa !== undefined ? data.keeperNameFa : data.managerNameFa;
+    if (keeper !== undefined) {
+      const cleanKeeper = (keeper || '').trim() || 'انباردار';
+      wh.keeperNameFa = cleanKeeper;
+      wh.managerNameFa = cleanKeeper;
+    }
+
+    if (data.phone !== undefined) wh.phone = data.phone ? data.phone.trim() : null;
+
+    const addr = data.addressFa !== undefined ? data.addressFa : data.locationAddressFa;
+    if (addr !== undefined) {
+      const cleanAddr = addr ? addr.trim() : null;
+      wh.addressFa = cleanAddr;
+      wh.locationAddressFa = cleanAddr;
+    }
+
     if (data.status) wh.status = data.status;
+
+    if (data.isDefault !== undefined) {
+      const makeDefault = Boolean(data.isDefault);
+      if (makeDefault) {
+        for (const other of warehouses) {
+          other.isDefault = other.id === id;
+        }
+      } else {
+        wh.isDefault = false;
+      }
+    }
+
+    wh.updatedAt = new Date().toISOString();
     this.saveDbState();
+    this.recordAuditLog({
+      actorUserId: actorUser.id,
+      actorUsername: actorUser.username,
+      action: 'WAREHOUSE_UPDATED',
+      category: 'SETTINGS',
+      targetEntity: 'warehouses',
+      targetId: wh.warehouseCode,
+      status: 'SUCCESS',
+      detailsFa: `اطلاعات انبار «${wh.titleFa}» [${wh.warehouseCode}] به‌روزرسانی شد.`,
+      metadata: { warehouseId: wh.id },
+    });
     return wh;
   }
 
-  public deleteWarehouse(id: number): boolean {
+  public deleteWarehouse(id: number, actorUserId: number = 1): boolean {
+    const actorUser = this.getUserById(actorUserId) || this.getActiveUser();
+    const warehouses = this.dbState.warehouses || [];
+    const target = warehouses.find((w) => w.id === id);
+    if (!target) throw new Error('انبار مورد نظر یافت نشد.');
+    if (warehouses.length <= 1) {
+      throw new Error('حداقل یک انبار فعال باید در سیستم وجود داشته باشد.');
+    }
+
     const hasDocs = (this.dbState.inventoryDocuments || []).some(
       (d) => d.sourceWarehouseId === id || d.targetWarehouseId === id
     );
     if (hasDocs) {
       throw new Error('به علت وجود اسناد ورودی/خروجی انبار متصل، حذف این انبار امکان‌پذیر نمی‌باشد.');
     }
-    this.dbState.warehouses = (this.dbState.warehouses || []).filter((w) => w.id !== id);
+    const hasTransfers = (this.dbState.inventoryTransfers || []).some(
+      (t) => t.sourceWarehouseId === id || t.targetWarehouseId === id
+    );
+    if (hasTransfers) {
+      throw new Error('به علت وجود حواله ترانزیت متصل به این انبار، امکان حذف وجود ندارد.');
+    }
+    const hasSerials = (this.dbState.itemSerials || []).some((s) => s.currentWarehouseId === id);
+    if (hasSerials) {
+      throw new Error('به علت وجود سریال‌های ثبت‌شده در این انبار، حذف آن امکان‌پذیر نیست.');
+    }
+
+    for (const item of this.dbState.items || []) {
+      if (item.defaultWarehouseId === id) {
+        item.defaultWarehouseId = null;
+      }
+    }
+
+    this.dbState.warehouses = warehouses.filter((w) => w.id !== id);
+    if (target.isDefault && this.dbState.warehouses.length > 0) {
+      this.dbState.warehouses[0].isDefault = true;
+    }
     this.saveDbState();
+    this.recordAuditLog({
+      actorUserId: actorUser.id,
+      actorUsername: actorUser.username,
+      action: 'WAREHOUSE_DELETED',
+      category: 'SETTINGS',
+      targetEntity: 'warehouses',
+      targetId: target.warehouseCode,
+      status: 'SUCCESS',
+      detailsFa: `انبار «${target.titleFa}» [${target.warehouseCode}] حذف گردید.`,
+      metadata: { warehouseId: id },
+    });
     return true;
   }
 
-  public updateItemCategory(id: number, data: Partial<ItemCategoryRecord>): ItemCategoryRecord {
-    const cat = (this.dbState.itemCategories || []).find((c) => c.id === id);
-    if (!cat) throw new Error('گروه کالای مورد نظر یافت نشد.');
-    if (data.titleFa) cat.titleFa = data.titleFa.trim();
+  public updateItemCategory(id: number, data: Partial<ItemCategoryRecord> & { categoryCode?: string; titleFa?: string; prefix?: string }, actorUserId: number = 1): ItemCategoryRecord {
+    const actorUser = this.getUserById(actorUserId) || this.getActiveUser();
+    const categories = this.dbState.itemCategories || [];
+    const cat = categories.find((c) => c.id === id);
+    if (!cat) throw new Error('دسته‌بندی کالای مورد نظر یافت نشد.');
+
+    const incomingName = data.nameFa !== undefined ? data.nameFa : data.titleFa;
+    if (incomingName !== undefined) {
+      const cleanName = incomingName.trim();
+      if (!cleanName) throw new Error('عنوان دسته‌بندی کالا نمی‌تواند خالی باشد.');
+      cat.nameFa = cleanName;
+      cat.titleFa = cleanName;
+    }
+
+    const incomingCode = data.categoryCode !== undefined ? data.categoryCode : data.code;
+    if (incomingCode !== undefined) {
+      const cleanCode = incomingCode.toUpperCase().trim();
+      if (!cleanCode) throw new Error('کد دسته‌بندی نمی‌تواند خالی باشد.');
+      if (categories.some((c) => c.id !== id && c.code.toUpperCase() === cleanCode)) {
+        throw new Error(`کد دسته‌بندی «${cleanCode}» تکراری است.`);
+      }
+      cat.code = cleanCode;
+      cat.categoryCode = cleanCode;
+    }
+
+    if (data.prefix !== undefined) cat.prefix = data.prefix?.trim() || undefined;
+    if (data.descriptionFa !== undefined) cat.descriptionFa = data.descriptionFa ? data.descriptionFa.trim() : null;
+    if (data.isActive !== undefined) cat.isActive = Boolean(data.isActive);
+
     this.saveDbState();
+    this.recordAuditLog({
+      actorUserId: actorUser.id,
+      actorUsername: actorUser.username,
+      action: 'ITEM_CATEGORY_UPDATED',
+      category: 'SETTINGS',
+      targetEntity: 'item_categories',
+      targetId: cat.code,
+      status: 'SUCCESS',
+      detailsFa: `دسته‌بندی کالا «${cat.nameFa}» [${cat.code}] به‌روزرسانی شد.`,
+      metadata: { categoryId: cat.id },
+    });
     return cat;
   }
 
-  public deleteItemCategory(id: number): boolean {
+  public deleteItemCategory(id: number, actorUserId: number = 1): boolean {
+    const actorUser = this.getUserById(actorUserId) || this.getActiveUser();
+    const categories = this.dbState.itemCategories || [];
+    const target = categories.find((c) => c.id === id);
+    if (!target) throw new Error('دسته‌بندی مورد نظر یافت نشد.');
+    if (categories.length <= 1) {
+      throw new Error('حداقل یک دسته‌بندی کالا باید در سیستم باقی بماند.');
+    }
     const hasItems = (this.dbState.items || []).some((i) => i.categoryId === id);
     if (hasItems) {
       throw new Error('به علت وجود کالا در این دسته‌بندی، ابتدا کالاهای آن را منتقل یا حذف کنید.');
     }
-    this.dbState.itemCategories = (this.dbState.itemCategories || []).filter((c) => c.id !== id);
+    this.dbState.itemCategories = categories.filter((c) => c.id !== id);
     this.saveDbState();
+    this.recordAuditLog({
+      actorUserId: actorUser.id,
+      actorUsername: actorUser.username,
+      action: 'ITEM_CATEGORY_DELETED',
+      category: 'SETTINGS',
+      targetEntity: 'item_categories',
+      targetId: target.code,
+      status: 'SUCCESS',
+      detailsFa: `دسته‌بندی «${target.nameFa}» [${target.code}] حذف گردید.`,
+      metadata: { categoryId: id },
+    });
     return true;
   }
 
@@ -13671,6 +14024,155 @@ export class FoundationStore {
     }
 
     throw new Error('نوع عملیات پاکسازی مشخص نشده است.');
+  }
+
+  public exportDatabaseBackup(actorUserId: number = 1) {
+    const stateClone: FoundationDatabaseState = JSON.parse(JSON.stringify(this.dbState));
+    const exportedAt = new Date().toISOString();
+    const summary = {
+      companyName: stateClone.settings?.companyName || 'حسابداری مهرگان',
+      exportedAt,
+      partiesCount: (stateClone.parties || []).length,
+      itemsCount: (stateClone.items || []).length,
+      salesInvoicesCount: (stateClone.salesInvoices || []).length,
+      purchaseInvoicesCount: (stateClone.purchaseInvoices || []).length,
+      accountingDocumentsCount: (stateClone.accountingDocuments || []).length,
+      treasuryTransactionsCount: (stateClone.treasuryTransactions || []).length,
+      bankAccountsCount: (stateClone.bankAccounts || []).length,
+      cashBoxesCount: (stateClone.cashBoxes || []).length,
+      warehousesCount: (stateClone.warehouses || []).length,
+      usersCount: (stateClone.users || []).length,
+    };
+
+    this.recordAuditLog({
+      action: 'DATABASE_BACKUP_EXPORTED',
+      category: 'SETTINGS',
+      targetEntity: 'database',
+      targetId: 'BACKUP',
+      status: 'SUCCESS',
+      detailsFa: `تهیه فایل پشتیبان کامل از دیتابیس (${summary.salesInvoicesCount} فاکتور فروش، ${summary.purchaseInvoicesCount} فاکتور خرید، ${summary.itemsCount} کالا)`,
+      actorUserId,
+    });
+
+    return {
+      format: 'MEHREGAN_ERP_BACKUP',
+      schemaVersion: 1,
+      exportedAt,
+      companyName: summary.companyName,
+      summary,
+      data: stateClone,
+    };
+  }
+
+  public previewOrRestoreDatabaseBackup(
+    payload: unknown,
+    options: { previewOnly?: boolean } = {},
+    actorUserId: number = 1
+  ): {
+    ok: boolean;
+    preview: boolean;
+    messageFa: string;
+    safetyBackupFile?: string;
+    summary: {
+      companyName: string;
+      exportedAt: string;
+      partiesCount: number;
+      itemsCount: number;
+      salesInvoicesCount: number;
+      purchaseInvoicesCount: number;
+      accountingDocumentsCount: number;
+      treasuryTransactionsCount: number;
+      bankAccountsCount: number;
+      cashBoxesCount: number;
+      warehousesCount: number;
+      usersCount: number;
+    };
+  } {
+    if (!payload || typeof payload !== 'object') {
+      throw new Error('فایل پشتیبان انتخاب‌شده معتبر نیست یا ساختار JSON آن خالی است.');
+    }
+
+    const rawObj = payload as Record<string, unknown>;
+    const candidateData =
+      rawObj.format === 'MEHREGAN_ERP_BACKUP' && rawObj.data && typeof rawObj.data === 'object'
+        ? (rawObj.data as Record<string, unknown>)
+        : rawObj;
+
+    if (
+      !candidateData ||
+      typeof candidateData.settings !== 'object' ||
+      !Array.isArray(candidateData.users) ||
+      candidateData.users.length === 0 ||
+      (!Array.isArray(candidateData.parties) && !Array.isArray(candidateData.items))
+    ) {
+      throw new Error(
+        'ساختار فایل انتخاب‌شده با فرمت بکاپ سامانه مهرگان مطابقت ندارد (اطلاعات کاربران، تنظیمات یا جداول پایه یافت نشد).'
+      );
+    }
+
+    const exportedAt =
+      typeof rawObj.exportedAt === 'string' ? rawObj.exportedAt : new Date().toISOString();
+    const settingsObj = candidateData.settings as Record<string, unknown>;
+    const summary = {
+      companyName: String(settingsObj.companyName || rawObj.companyName || 'حسابداری مهرگان'),
+      exportedAt,
+      partiesCount: Array.isArray(candidateData.parties) ? candidateData.parties.length : 0,
+      itemsCount: Array.isArray(candidateData.items) ? candidateData.items.length : 0,
+      salesInvoicesCount: Array.isArray(candidateData.salesInvoices) ? candidateData.salesInvoices.length : 0,
+      purchaseInvoicesCount: Array.isArray(candidateData.purchaseInvoices) ? candidateData.purchaseInvoices.length : 0,
+      accountingDocumentsCount: Array.isArray(candidateData.accountingDocuments)
+        ? candidateData.accountingDocuments.length
+        : 0,
+      treasuryTransactionsCount: Array.isArray(candidateData.treasuryTransactions)
+        ? candidateData.treasuryTransactions.length
+        : 0,
+      bankAccountsCount: Array.isArray(candidateData.bankAccounts) ? candidateData.bankAccounts.length : 0,
+      cashBoxesCount: Array.isArray(candidateData.cashBoxes) ? candidateData.cashBoxes.length : 0,
+      warehousesCount: Array.isArray(candidateData.warehouses) ? candidateData.warehouses.length : 0,
+      usersCount: Array.isArray(candidateData.users) ? candidateData.users.length : 0,
+    };
+
+    if (options.previewOnly) {
+      return {
+        ok: true,
+        preview: true,
+        summary,
+        messageFa: `فایل بکاپ معتبر است: ${summary.companyName} — ${summary.partiesCount} شخص، ${summary.itemsCount} کالا، ${summary.salesInvoicesCount} فاکتور فروش و ${summary.purchaseInvoicesCount} فاکتور خرید.`,
+      };
+    }
+
+    ensureRuntimeDirectories();
+    const safetyStamp = new Date().toISOString().replace(/[:.]/g, '-');
+    const safetyFilename = `pre-restore-safety-${safetyStamp}.json`;
+    const safetyPath = path.join(DATA_VAULT_DIR, safetyFilename);
+    fs.writeFileSync(safetyPath, JSON.stringify(this.dbState, null, 2), 'utf8');
+
+    const defaultTemplate = buildDefaultState();
+    const restoredState: FoundationDatabaseState = {
+      ...defaultTemplate,
+      ...(candidateData as Partial<FoundationDatabaseState>),
+    };
+
+    this.dbState = restoredState;
+    this.saveDbState(restoredState);
+
+    this.recordAuditLog({
+      action: 'DATABASE_BACKUP_RESTORED',
+      category: 'SETTINGS',
+      targetEntity: 'database',
+      targetId: 'RESTORE',
+      status: 'SUCCESS',
+      detailsFa: `بازگردانی کامل دیتابیس از فایل پشتیبان (${summary.companyName} — ${summary.salesInvoicesCount} فروش، ${summary.purchaseInvoicesCount} خرید). نسخه ایمنی قبلی در ${safetyFilename} ذخیره شد.`,
+      actorUserId,
+    });
+
+    return {
+      ok: true,
+      preview: false,
+      summary,
+      safetyBackupFile: safetyFilename,
+      messageFa: `اطلاعات دیتابیس با موفقیت از فایل پشتیبان بازگردانی شد (${summary.partiesCount} شخص، ${summary.itemsCount} کالا، ${summary.salesInvoicesCount} فاکتور فروش، ${summary.purchaseInvoicesCount} فاکتور خرید).`,
+    };
   }
 
   // ==========================================================================
@@ -14440,6 +14942,11 @@ export class FoundationStore {
         status: 'PERMANENT',
       },
       actorUserId
+    );
+
+    // Replace previous OPENING-101 partyTransactions to avoid duplicate entries on re-import
+    this.dbState.partyTransactions = (this.dbState.partyTransactions || []).filter(
+      (t) => t.referenceNumber !== 'OPENING-101'
     );
 
     // Process module updates for Party, Inventory stock, Treasury

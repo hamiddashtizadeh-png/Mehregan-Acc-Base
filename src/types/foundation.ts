@@ -585,6 +585,8 @@ export interface ItemRecord {
   brandName?: string;
   unitId: number;
   unitNameFa?: string;
+  defaultWarehouseId?: number | null;
+  defaultWarehouseTitleFa?: string;
   isSerialized: boolean;
   hasMacAddress: boolean;
   technicalSpecs: Record<string, string | number | boolean>;
