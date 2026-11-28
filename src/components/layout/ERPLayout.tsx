@@ -246,7 +246,20 @@ export const ERPLayout: React.FC<ERPLayoutProps> = ({
       <AiDocumentScanModal
         isOpen={isDocScanModalOpen}
         onClose={() => setIsDocScanModalOpen(false)}
-        onSuccess={() => onRefresh()}
+        onSuccess={async (committedAction) => {
+          await Promise.resolve(onRefresh());
+          if (committedAction === 'REGISTER_PURCHASE') {
+            onNavigateTab('PURCHASES');
+          } else if (committedAction === 'REGISTER_SALE') {
+            onNavigateTab('SALES');
+          } else if (
+            committedAction === 'REGISTER_EXPENSE' ||
+            committedAction === 'REGISTER_PAYMENT' ||
+            committedAction === 'REGISTER_RECEIPT'
+          ) {
+            onNavigateTab('TREASURY');
+          }
+        }}
         currentProfileName={foundationData?.industryProfile?.titleFa}
       />
 

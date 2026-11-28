@@ -1,0 +1,45 @@
+{
+  "industryCode": "CCTV_SECURITY",
+  "industryTitleFa": "دوربین مداربسته و سیستم‌های حفاظتی و نظارتی (مهرگان)",
+  "inventory": {
+    "cameraStock": 2,
+    "nvrStock": 0,
+    "inStockSerials": 2,
+    "dispatchedSerials": 11
+  },
+  "treasury": {
+    "bankMellat": 202000000,
+    "bankMelli": 130000000,
+    "cashMain": 46000000,
+    "cashPetty": 50000000,
+    "totalLiquid": 428000000
+  },
+  "parties": {
+    "supplierBalance": 170000000,
+    "customerBalance": -85000000
+  },
+  "installments": {
+    "total": 4,
+    "paid": 1,
+    "pending": 3,
+    "pendingAmount": 60000000
+  },
+  "cheques": {
+    "total": 1,
+    "cleared": 1,
+    "clearedAmount": 44000000
+  },
+  "profitability": {
+    "revenue": 378000000,
+    "cogs": 245000000,
+    "grossProfit": 133000000,
+    "marginPercent": 35.19
+  },
+  "accounting": {
+    "totalDebit": 1551000000,
+    "totalCredit": 1551000000,
+    "isBalanced": true,
+    "totalDocuments": 14
+  },
+  "discrepancies": []
+}

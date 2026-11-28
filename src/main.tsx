@@ -2,6 +2,7 @@ import { createRoot } from 'react-dom/client';
 import App from './App';
 import './index.css';
 import { setupFetchInterceptor } from './utils/apiClient';
+import { ErrorBoundary } from './components/ErrorBoundary';
 
 // Initialize global fetch interceptor safely (handles read-only / getter-only window.fetch)
 setupFetchInterceptor();
@@ -17,5 +18,9 @@ if (import.meta.env.DEV && 'serviceWorker' in navigator) {
 
 const container = document.getElementById('root');
 if (container) {
-  createRoot(container).render(<App />);
+  createRoot(container).render(
+    <ErrorBoundary>
+      <App />
+    </ErrorBoundary>
+  );
 }

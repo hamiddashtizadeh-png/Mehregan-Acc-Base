@@ -70,7 +70,7 @@ export interface DocumentAnalysisResult {
 interface AiDocumentScanModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSuccess?: (committedAction: string) => void;
+  onSuccess?: (committedAction: string) => void | Promise<void>;
   currentProfileName?: string;
 }
 
@@ -980,8 +980,11 @@ export const AiDocumentScanModal: React.FC<AiDocumentScanModalProps> = ({
     setIsSubmitting(true);
     setError(null);
 
+    const idempotencyKey = `doc_commit_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+
     try {
       const payload = {
+        idempotencyKey,
         action: actionType,
         payload: {
           partyName: partyName.trim(),
@@ -994,27 +997,68 @@ export const AiDocumentScanModal: React.FC<AiDocumentScanModalProps> = ({
         }
       };
 
-      const res = await fetch('/api/ai/commit-document-action', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      });
+      const requestBody = JSON.stringify(payload);
+      const executeCommitFetch = () =>
+        fetch('/api/ai/commit-document-action', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: requestBody
+        });
+
+      let res: Response;
+      try {
+        res = await executeCommitFetch();
+      } catch (firstErr: any) {
+        const isNetworkDrop =
+          firstErr?.name === 'TypeError' ||
+          /failed to fetch|networkerror|load failed/i.test(String(firstErr?.message || ''));
+        if (!isNetworkDrop) throw firstErr;
+
+        // Wake backend / recover dropped keep-alive socket and retry once with same idempotencyKey
+        await fetch('/api/health').catch(() => null);
+        await new Promise((r) => setTimeout(r, 550));
+        res = await executeCommitFetch();
+      }
 
       const data = await res.json().catch(() => ({}));
       if (!res.ok || (!data.success && !data.ok)) {
         throw new Error(data.messageFa || data.message || data.error || 'ثبت عملیات در سیستم با خطا مواجه شد.');
       }
 
-      setSuccessMessage(data.messageFa || data.message || 'عملیات با موفقیت در سیستم حسابداری ثبت گردید.');
+      const successMsg =
+        data.messageFa || data.message || 'عملیات با موفقیت در سیستم حسابداری ثبت گردید.';
+      setSuccessMessage(successMsg);
+
+      const commitDetail = {
+        actionType,
+        createdDoc: data.createdDoc || null,
+        messageFa: successMsg,
+        timestamp: Date.now(),
+      };
+      (window as any).__mehreganPendingDocCommit = commitDetail;
+      window.dispatchEvent(new CustomEvent('mehregan:document-committed', { detail: commitDetail }));
+      setTimeout(() => {
+        if ((window as any).__mehreganPendingDocCommit?.timestamp === commitDetail.timestamp) {
+          delete (window as any).__mehreganPendingDocCommit;
+        }
+      }, 3000);
+
       if (onSuccess) {
-        onSuccess(actionType);
+        await Promise.resolve(onSuccess(actionType));
       }
       setTimeout(() => {
         onClose();
-      }, 1800);
+      }, 900);
     } catch (err: any) {
-      console.error('Commit failed:', err);
-      setError(err.message || 'خطا در ثبت نهایی سند.');
+      const msg = String(err?.message || '');
+      const isNetworkErr =
+        err?.name === 'TypeError' || /failed to fetch|networkerror|load failed/i.test(msg);
+      console.warn('Document commit issue:', err);
+      setError(
+        isNetworkErr
+          ? 'ارتباط با سرور هنگام ثبت نهایی سند برقرار نشد. لطفاً لحظه‌ای صبر کرده و دوباره دکمه «تأیید و ثبت نهایی» را بزنید.'
+          : msg || 'خطا در ثبت نهایی سند.'
+      );
     } finally {
       setIsSubmitting(false);
     }

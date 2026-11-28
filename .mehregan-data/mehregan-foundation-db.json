@@ -45,7 +45,7 @@
       "status": "ACTIVE",
       "isInitialAdmin": true,
       "isDemo": false,
-      "lastLoginAt": "2026-11-26T06:51:53.590Z",
+      "lastLoginAt": "2026-11-28T16:25:05.729Z",
       "createdAt": "2026-11-26T06:45:58.578Z",
       "updatedAt": "2026-11-26T06:45:58.578Z"
     }
@@ -1208,6 +1208,21 @@
     }
   ],
   "auditLogs": [
+    {
+      "id": 15,
+      "traceId": "TRC-105731-96C6",
+      "timestamp": "2026-11-28T16:25:05.731Z",
+      "actorUserId": 1,
+      "actorUsername": "admin",
+      "actorRoleSummary": "OWNER",
+      "action": "AUTH_LOGIN_SUCCESS",
+      "category": "AUTH",
+      "targetEntity": "users",
+      "targetId": "1",
+      "status": "SUCCESS",
+      "detailsFa": "ورود موفق کاربر «مدیر کل و راهبر سیستم مهرگان» (admin) به سیستم",
+      "sanitizedMetadata": {}
+    },
     {
       "id": 14,
       "traceId": "TRC-913694-91CC",

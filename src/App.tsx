@@ -142,7 +142,10 @@ export default function App() {
         headers['X-Session-Token'] = token;
       }
 
-      const res = await fetch('/api/foundation/overview', { headers });
+      const res = await fetch(`/api/foundation/overview?_t=${Date.now()}`, {
+        headers,
+        cache: 'no-store',
+      });
       const contentType = res.headers.get('content-type') || '';
 
       if (!res.ok || !contentType.includes('application/json')) {
@@ -223,6 +226,12 @@ export default function App() {
       });
       const data = await res.json();
       if (data.ok) {
+        if (data.token) {
+          localStorage.setItem('mehregan_session_token', data.token);
+        }
+        if (data.csrfToken) {
+          localStorage.setItem('mehregan_csrf_token', data.csrfToken);
+        }
         await fetchFoundationData();
       }
     } catch {

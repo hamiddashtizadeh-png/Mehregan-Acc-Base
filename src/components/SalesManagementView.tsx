@@ -691,12 +691,35 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
       void applySalesVoiceDirective((e as CustomEvent).detail);
     };
     const subTabListener = (e: Event) => applySubTab((e as CustomEvent).detail);
+    const docCommitListener = (e: Event) => {
+      const detail = (e as CustomEvent).detail;
+      if (detail?.actionType === 'REGISTER_SALE') {
+        setActiveSubTab('INVOICES');
+        if (detail.messageFa) {
+          setFeedback({ type: 'success', message: detail.messageFa });
+        }
+        onRefresh();
+      }
+    };
+
+    const pendingDocCommit = (window as any).__mehreganPendingDocCommit;
+    if (
+      pendingDocCommit?.actionType === 'REGISTER_SALE' &&
+      Date.now() - (pendingDocCommit.timestamp || 0) < 5000
+    ) {
+      setActiveSubTab('INVOICES');
+      if (pendingDocCommit.messageFa) {
+        setFeedback({ type: 'success', message: pendingDocCommit.messageFa });
+      }
+    }
 
     window.addEventListener('mehregan:voice-sales-invoice', salesListener);
     window.addEventListener('mehregan:voice-subtab', subTabListener);
+    window.addEventListener('mehregan:document-committed', docCommitListener);
     return () => {
       window.removeEventListener('mehregan:voice-sales-invoice', salesListener);
       window.removeEventListener('mehregan:voice-subtab', subTabListener);
+      window.removeEventListener('mehregan:document-committed', docCommitListener);
     };
   }, []);
 
@@ -730,13 +753,32 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
     }
   };
 
-  // Cancel Invoice
-  const handleCancelInvoice = async (invoiceId: number) => {
-    const reason = window.prompt('لطفاً علت لغو فاکتور فروش را وارد کنید:');
-    if (!reason) return;
+  // Cancel Invoice Modal State
+  const [cancelInvoiceId, setCancelInvoiceId] = useState<number | null>(null);
+  const [cancelReasonFa, setCancelReasonFa] = useState('');
+  const [isCancellingInvoice, setIsCancellingInvoice] = useState(false);
+  const [cancelInvoiceError, setCancelInvoiceError] = useState<string | null>(null);
 
+  // Cancel Invoice
+  const handleCancelInvoice = (invoiceId: number) => {
+    setCancelInvoiceError(null);
+    setCancelReasonFa('');
+    setCancelInvoiceId(invoiceId);
+  };
+
+  const handleConfirmCancelInvoice = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (cancelInvoiceId === null) return;
+    const reason = cancelReasonFa.trim();
+    if (!reason) {
+      setCancelInvoiceError('لطفاً علت لغو فاکتور فروش را وارد کنید.');
+      return;
+    }
+
+    setIsCancellingInvoice(true);
+    setCancelInvoiceError(null);
     try {
-      const res = await fetch(`/api/sales/invoices/${invoiceId}/cancel`, {
+      const res = await fetch(`/api/sales/invoices/${cancelInvoiceId}/cancel`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ reasonFa: reason }),
@@ -748,12 +790,18 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
         type: 'success',
         message: `فاکتور فروش «${data.invoice.invoiceNumber}» لغو گردید و کالا به انبار بازگشت.`,
       });
+      setCancelInvoiceId(null);
+      setCancelReasonFa('');
       onRefresh();
     } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'خطا در لغو فاکتور.';
+      setCancelInvoiceError(msg);
       setFeedback({
         type: 'error',
-        message: err instanceof Error ? err.message : 'خطا در لغو فاکتور.',
+        message: msg,
       });
+    } finally {
+      setIsCancellingInvoice(false);
     }
   };
 
@@ -805,7 +853,8 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
         showReturnModal ||
         showProformaModal ||
         selectedInvoiceForView ||
-        deleteConfirmState.isOpen
+        deleteConfirmState.isOpen ||
+        cancelInvoiceId !== null
       );
 
       // In invalid conditions, do NOT move focus AND do NOT call preventDefault()
@@ -3025,6 +3074,62 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
         onConfirm={deleteConfirmState.onConfirm}
         onClose={() => setDeleteConfirmState((prev) => ({ ...prev, isOpen: false, errorMessage: null }))}
       />
+
+      {/* CANCEL SALES INVOICE MODAL */}
+      <Modal
+        isOpen={cancelInvoiceId !== null}
+        onClose={() => {
+          if (!isCancellingInvoice) {
+            setCancelInvoiceId(null);
+            setCancelInvoiceError(null);
+          }
+        }}
+        title="لغو فاکتور فروش و بازگشت کالا به انبار"
+        size="sm"
+      >
+        <form onSubmit={handleConfirmCancelInvoice} className="space-y-4">
+          <div className="space-y-1.5">
+            <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
+              علت لغو فاکتور فروش:
+            </label>
+            <input
+              type="text"
+              value={cancelReasonFa}
+              onChange={(e) => setCancelReasonFa(e.target.value)}
+              placeholder="مثلاً: انصراف مشتری یا اصلاح ردیف‌های فاکتور"
+              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-rose-500"
+              autoFocus
+            />
+          </div>
+          {cancelInvoiceError && (
+            <div className="rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
+              {cancelInvoiceError}
+            </div>
+          )}
+          <div className="flex items-center justify-end gap-2 pt-2">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={isCancellingInvoice}
+              onClick={() => {
+                setCancelInvoiceId(null);
+                setCancelInvoiceError(null);
+              }}
+            >
+              انصراف
+            </Button>
+            <Button
+              type="submit"
+              variant="danger"
+              size="sm"
+              disabled={isCancellingInvoice}
+            >
+              {isCancellingInvoice ? 'در حال لغو...' : 'تایید لغو فاکتور'}
+            </Button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 };

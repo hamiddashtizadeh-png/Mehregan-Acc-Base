@@ -45,6 +45,7 @@ import {
   IndustryProfileConfig,
 } from '../types/foundation';
 import { PriceInput } from './PriceInput';
+import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 import { Badge } from './ui';
 
 interface SettingsAndHealthViewProps {
@@ -441,19 +442,37 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
   const [editingCategory, setEditingCategory] = useState<ItemCategoryRecord | null>(null);
   const [editingCashBox, setEditingCashBox] = useState<CashBoxRecord | null>(null);
 
-  const handleDeleteMaster = async (endpoint: string, title: string) => {
-    if (!window.confirm(`آیا از حذف امن ${title} اطمینان دارید؟`)) return;
+  const [pendingDeleteMaster, setPendingDeleteMaster] = useState<{ endpoint: string; title: string } | null>(null);
+  const [isDeletingMaster, setIsDeletingMaster] = useState(false);
+  const [deleteMasterError, setDeleteMasterError] = useState<string | null>(null);
+
+  const handleDeleteMaster = (endpoint: string, title: string) => {
+    setDeleteMasterError(null);
+    setPendingDeleteMaster({ endpoint, title });
+  };
+
+  const handleConfirmDeleteMaster = async () => {
+    if (!pendingDeleteMaster) return;
+    setIsDeletingMaster(true);
+    setDeleteMasterError(null);
     try {
-      const res = await fetch(endpoint, { method: 'DELETE' });
+      const res = await fetch(pendingDeleteMaster.endpoint, { method: 'DELETE' });
       const data = await res.json();
       if (data.ok) {
         setFeedbackMsg({ type: 'SUCCESS', textFa: data.messageFa });
+        setPendingDeleteMaster(null);
         await onRefresh();
       } else {
-        setFeedbackMsg({ type: 'ERROR', textFa: data.messageFa || 'خطا در حذف.' });
+        const msg = data.messageFa || 'خطا در حذف.';
+        setDeleteMasterError(msg);
+        setFeedbackMsg({ type: 'ERROR', textFa: msg });
       }
     } catch {
-      setFeedbackMsg({ type: 'ERROR', textFa: 'خطا در ارتباط با سرور.' });
+      const msg = 'خطا در ارتباط با سرور.';
+      setDeleteMasterError(msg);
+      setFeedbackMsg({ type: 'ERROR', textFa: msg });
+    } finally {
+      setIsDeletingMaster(false);
     }
   };
 
@@ -2397,6 +2416,21 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
           </div>
         </div>
       )}
+      <ConfirmDeleteModal
+        isOpen={pendingDeleteMaster !== null}
+        title="تایید حذف امن"
+        message={`آیا از حذف امن «${pendingDeleteMaster?.title || ''}» اطمینان دارید؟`}
+        errorMessage={deleteMasterError}
+        confirmText="تایید و حذف"
+        cancelText="انصراف"
+        isLoading={isDeletingMaster}
+        isDestructive={true}
+        onConfirm={handleConfirmDeleteMaster}
+        onClose={() => {
+          setPendingDeleteMaster(null);
+          setDeleteMasterError(null);
+        }}
+      />
     </div>
   );
 };

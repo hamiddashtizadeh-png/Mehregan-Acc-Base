@@ -721,11 +721,39 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
     };
     const subTabListener = (e: Event) => applySubTab((e as CustomEvent).detail);
 
+    const docCommitListener = (e: Event) => {
+      const detail = (e as CustomEvent).detail;
+      if (detail?.actionType === 'REGISTER_PURCHASE') {
+        setActiveTab('INVOICES');
+        setSearchQuery('');
+        setStatusFilter('ALL');
+        if (detail.messageFa) {
+          setActionSuccess(detail.messageFa);
+        }
+        onRefresh();
+      }
+    };
+
+    const pendingDocCommit = (window as any).__mehreganPendingDocCommit;
+    if (
+      pendingDocCommit?.actionType === 'REGISTER_PURCHASE' &&
+      Date.now() - (pendingDocCommit.timestamp || 0) < 5000
+    ) {
+      setActiveTab('INVOICES');
+      setSearchQuery('');
+      setStatusFilter('ALL');
+      if (pendingDocCommit.messageFa) {
+        setActionSuccess(pendingDocCommit.messageFa);
+      }
+    }
+
     window.addEventListener('mehregan:voice-purchase-invoice', purchaseListener);
     window.addEventListener('mehregan:voice-subtab', subTabListener);
+    window.addEventListener('mehregan:document-committed', docCommitListener);
     return () => {
       window.removeEventListener('mehregan:voice-purchase-invoice', purchaseListener);
       window.removeEventListener('mehregan:voice-subtab', subTabListener);
+      window.removeEventListener('mehregan:document-committed', docCommitListener);
     };
   }, []);
 

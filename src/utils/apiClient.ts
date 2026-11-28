@@ -74,25 +74,45 @@ export function setupFetchInterceptor(): void {
         init = init || {};
         const headers = new Headers(init.headers || {});
 
-        const token = localStorage.getItem('mehregan_session_token');
-        if (token) {
-          if (!headers.has('Authorization')) {
-            headers.set('Authorization', `Bearer ${token}`);
+        try {
+          const token = localStorage.getItem('mehregan_session_token');
+          if (token && /^[\x20-\x7E]+$/.test(token)) {
+            if (!headers.has('Authorization')) {
+              headers.set('Authorization', `Bearer ${token}`);
+            }
+            if (!headers.has('X-Session-Token')) {
+              headers.set('X-Session-Token', token);
+            }
           }
-          if (!headers.has('X-Session-Token')) {
-            headers.set('X-Session-Token', token);
-          }
-        }
 
-        const csrfToken = localStorage.getItem('mehregan_csrf_token');
-        if (csrfToken && !headers.has('X-CSRF-Token')) {
-          headers.set('X-CSRF-Token', csrfToken);
+          const csrfToken = localStorage.getItem('mehregan_csrf_token');
+          if (csrfToken && /^[\x20-\x7E]+$/.test(csrfToken) && !headers.has('X-CSRF-Token')) {
+            headers.set('X-CSRF-Token', csrfToken);
+          }
+        } catch {
+          // ignore malformed localStorage header values
         }
 
         init.headers = headers;
       }
 
-      const response = await originalFetch.call(window, input, init);
+      const method = (init?.method || 'GET').toUpperCase();
+      let response: Response;
+      try {
+        response = await originalFetch.call(window, input, init);
+      } catch (fetchErr: any) {
+        const isTransientNetworkErr =
+          fetchErr?.name === 'TypeError' &&
+          typeof url === 'string' &&
+          url.startsWith('/api/') &&
+          method === 'GET';
+        if (isTransientNetworkErr) {
+          await new Promise((r) => setTimeout(r, 400));
+          response = await originalFetch.call(window, input, init);
+        } else {
+          throw fetchErr;
+        }
+      }
 
       if (
         response.status === 401 &&

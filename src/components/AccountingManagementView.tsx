@@ -197,6 +197,9 @@ export const AccountingManagementView: React.FC<AccountingManagementViewProps> =
   const [docToDelete, setDocToDelete] = useState<AccountingDocumentRecord | null>(null);
   const [isDeletingDoc, setIsDeletingDoc] = useState(false);
   const [deleteDocError, setDeleteDocError] = useState<string | null>(null);
+  const [docIdToPermanent, setDocIdToPermanent] = useState<number | null>(null);
+  const [isMakingPermanent, setIsMakingPermanent] = useState(false);
+  const [permanentDocError, setPermanentDocError] = useState<string | null>(null);
 
   // Cost Center modal state
   const [isNewCostCenterModalOpen, setIsNewCostCenterModalOpen] = useState(false);
@@ -682,23 +685,34 @@ export const AccountingManagementView: React.FC<AccountingManagementViewProps> =
   };
 
   // Handle Permanent Lock Document
-  const handlePermanentDoc = async (id: number) => {
-    if (!window.confirm('آیا از قطعی کردن این سند اطمینان دارید؟ اسناد قطعی شده طبق قوانین مالیاتی قفل شده و هرگز قابل ویرایش یا حذف نیستند.')) {
-      return;
-    }
+  const handlePermanentDoc = (id: number) => {
+    setPermanentDocError(null);
+    setDocIdToPermanent(id);
+  };
 
+  const handleConfirmPermanentDoc = async () => {
+    if (docIdToPermanent === null) return;
+    setIsMakingPermanent(true);
+    setPermanentDocError(null);
     try {
-      const res = await fetch(`/api/accounting/documents/${id}/permanent`, { method: 'POST' });
+      const res = await fetch(`/api/accounting/documents/${docIdToPermanent}/permanent`, { method: 'POST' });
       const data = await res.json();
       if (data.ok) {
         setFeedback({ type: 'success', message: data.messageFa });
+        setDocIdToPermanent(null);
         onRefresh();
         refreshAccountingData();
       } else {
-        setFeedback({ type: 'error', message: data.messageFa });
+        const msg = data.messageFa || 'خطا در قطعی کردن سند.';
+        setPermanentDocError(msg);
+        setFeedback({ type: 'error', message: msg });
       }
     } catch {
-      setFeedback({ type: 'error', message: 'خطا در قطعی کردن سند.' });
+      const msg = 'خطا در قطعی کردن سند.';
+      setPermanentDocError(msg);
+      setFeedback({ type: 'error', message: msg });
+    } finally {
+      setIsMakingPermanent(false);
     }
   };
 
@@ -4858,6 +4872,24 @@ export const AccountingManagementView: React.FC<AccountingManagementViewProps> =
         onClose={() => {
           setDocToDelete(null);
           setDeleteDocError(null);
+        }}
+      />
+
+      {/* CONFIRM PERMANENT DOCUMENT MODAL */}
+      <ConfirmDeleteModal
+        isOpen={docIdToPermanent !== null}
+        title="تایید قطعی کردن سند حسابداری"
+        message="آیا از قطعی کردن این سند اطمینان دارید؟"
+        details="اسناد قطعی شده طبق قوانین مالیاتی قفل شده و هرگز قابل ویرایش یا حذف نیستند."
+        errorMessage={permanentDocError}
+        confirmText="قطعی و قفل سند"
+        cancelText="انصراف"
+        isLoading={isMakingPermanent}
+        isDestructive={false}
+        onConfirm={handleConfirmPermanentDoc}
+        onClose={() => {
+          setDocIdToPermanent(null);
+          setPermanentDocError(null);
         }}
       />
     </div>

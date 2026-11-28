@@ -155,6 +155,55 @@ async function startServer() {
     next();
   });
 
+  // Global Authentication Gate for /api/* (protects all business/system/AI routes by default)
+  const PUBLIC_API_PATHS = new Set([
+    '/api/health',
+    '/api/app-identity',
+    '/api/auth/login',
+    '/api/auth/logout',
+    '/api/auth/me',
+    '/api/foundation/overview',
+    '/api/sync/google-sheets/webhook',
+  ]);
+  app.use('/api', (req: Request, res: Response, next: NextFunction) => {
+    const normalizedPath = `${req.baseUrl}${req.path}`.replace(/\/+$/, '') || '/api';
+    if (PUBLIC_API_PATHS.has(normalizedPath)) {
+      return next();
+    }
+    if (!getRequestUser(req)) {
+      return res.status(401).json({
+        ok: false,
+        errorCode: 'UNAUTHENTICATED',
+        messageFa: 'لطفاً وارد حساب کاربری خود شوید.',
+      });
+    }
+    next();
+  });
+
+  const validateSafeOutboundUrl = (rawUrl: string): string => {
+    const candidate = String(rawUrl || '').trim();
+    const parsed = new URL(candidate);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      throw new Error('پروتکل آدرس اینترنتی باید http یا https باشد.');
+    }
+    const hostname = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+    if (
+      hostname === 'localhost' ||
+      hostname === '127.0.0.1' ||
+      hostname === '::1' ||
+      hostname === '0.0.0.0' ||
+      hostname.endsWith('.local') ||
+      hostname.startsWith('169.254.') ||
+      hostname.startsWith('10.') ||
+      hostname.startsWith('192.168.') ||
+      /^172\.(1[6-9]|2\d|3[0-1])\./.test(hostname) ||
+      /^fc00:|^fd00:|^fe80:/i.test(hostname)
+    ) {
+      throw new Error('دسترسی به آدرس‌های شبکه داخلی یا لوکال‌هاست مجاز نیست.');
+    }
+    return parsed.toString();
+  };
+
   // Immediate health check & app-identity endpoints for container/proxy/launcher probes
   app.get('/health', (_req: Request, res: Response) => {
     res.status(200).send('OK');
@@ -228,7 +277,7 @@ async function startServer() {
         stageId: 'INTERNAL_AUTH',
         titleFa: '۶. احراز هویت داخلی دیتابیسی (بدون وابستگی به گوگل یا ایمیل)',
         ok: foundationData.users.length > 0,
-        detailFa: `کاربر پیش‌فرض ادمین (admin / admin) و ${foundationData.users.length} حساب کاربری در دیتابیس موجود و فعال است.`,
+        detailFa: `${foundationData.users.length} حساب کاربری فعال با رمزنگاری امن کلمه عبور در دیتابیس موجود است.`,
         remediationFa: 'جدول users را بررسی کنید.',
       },
     ];
@@ -441,7 +490,7 @@ async function startServer() {
     const isHttps = req.secure || req.headers['x-forwarded-proto'] === 'https';
     res.clearCookie('mehregan_session', {
       httpOnly: true,
-      sameSite: 'lax',
+      sameSite: isHttps ? 'none' : 'lax',
       secure: isHttps,
       path: '/',
     });
@@ -506,7 +555,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/auth/switch-user', (req: Request, res: Response) => {
+  app.post('/api/auth/switch-user', requirePermission('foundation.users.manage'), (req: Request, res: Response) => {
     try {
       const targetUserId = Number(req.body?.userId);
       const user = foundationStore.switchActiveUser(targetUserId);
@@ -527,7 +576,7 @@ async function startServer() {
       const isHttps = req.secure || req.headers['x-forwarded-proto'] === 'https';
       res.cookie('mehregan_session', session.sessionId, {
         httpOnly: true,
-        sameSite: 'lax',
+        sameSite: isHttps ? 'none' : 'lax',
         secure: isHttps,
         path: '/',
         maxAge: 24 * 60 * 60 * 1000,
@@ -558,6 +607,9 @@ async function startServer() {
   // 3. FOUNDATION OVERVIEW & SETTINGS
   // ============================================================================
   app.get('/api/foundation/overview', (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
     const user = getRequestUser(req);
     if (!user) {
       return res.json({
@@ -2741,12 +2793,39 @@ async function startServer() {
     }
   });
 
-  // Execute confirmed action from analyzed document
+  // Execute confirmed action from analyzed document (idempotent across transient retry)
+  const commitActionIdempotencyCache = new Map<string, { expiresAt: number; body: any }>();
+
   app.post('/api/ai/commit-document-action', (req: Request, res: Response) => {
     try {
+      const idempotencyKey =
+        typeof req.body?.idempotencyKey === 'string' ? req.body.idempotencyKey.trim() : '';
+      if (idempotencyKey) {
+        const now = Date.now();
+        for (const [k, entry] of commitActionIdempotencyCache.entries()) {
+          if (entry.expiresAt < now) commitActionIdempotencyCache.delete(k);
+        }
+        const cached = commitActionIdempotencyCache.get(idempotencyKey);
+        if (cached && cached.expiresAt >= now) {
+          return res.json(cached.body);
+        }
+      }
+
+      const toAsciiDigits = (v: unknown): string => {
+        let s = String(v ?? '').trim();
+        const fa = '۰۱۲۳۴۵۶۷۸۹';
+        const ar = '٠١٢٣٤٥٦٧٨٩';
+        for (let i = 0; i < 10; i++) {
+          s = s.replace(new RegExp(fa[i], 'g'), String(i)).replace(new RegExp(ar[i], 'g'), String(i));
+        }
+        return s;
+      };
+
       const actionType = req.body?.action || req.body?.actionType;
       const payload = req.body?.payload || {};
       const activeUser = foundationStore.getActiveUser();
+      const normalizedDate = toAsciiDigits(payload.date || payload.dateJalali) || '1405/02/01';
+      const normalizedDocNum = toAsciiDigits(payload.documentNumber || payload.refNumber);
 
       const activeParties = foundationStore.getParties().filter((p) => p.status === 'ACTIVE');
       const activeWarehouses = foundationStore.getWarehouses().filter((w) => w.status === 'ACTIVE');
@@ -2766,7 +2845,7 @@ async function startServer() {
 
       if (!matchedParty && (actionType === 'REGISTER_PURCHASE' || actionType === 'REGISTER_SALE')) {
         if (requestedPartyName) {
-          const cleanMobile = String(payload.partyPhone || '').replace(/[^\d]/g, '');
+          const cleanMobile = toAsciiDigits(payload.partyPhone).replace(/[^\d]/g, '');
           const safeMobile = cleanMobile.length >= 8 ? cleanMobile : `0900${String(Date.now()).slice(-7)}`;
           matchedParty = foundationStore.createParty(
             {
@@ -2803,7 +2882,8 @@ async function startServer() {
 
           if (categories.length > 0 && brands.length > 0 && units.length > 0) {
             try {
-              const priceIrr = Math.max(0, (Number(it.unitPrice) || Number(it.unitPriceToman) || 0) * 10);
+              const rawPrice = Number(it.unitPrice) || Number(it.unitPriceToman) || 0;
+              const priceIrr = Math.max(0, Math.round((Number.isFinite(rawPrice) ? rawPrice : 0) * 10));
               const created = foundationStore.createItem(
                 {
                   titleFa: title.slice(0, 80),
@@ -2828,6 +2908,16 @@ async function startServer() {
         return defaultItemId;
       };
 
+      const sendCachedJson = (body: any) => {
+        if (idempotencyKey) {
+          commitActionIdempotencyCache.set(idempotencyKey, {
+            expiresAt: Date.now() + 2 * 60 * 1000,
+            body,
+          });
+        }
+        return res.json(body);
+      };
+
       if (actionType === 'REGISTER_PURCHASE') {
         if (!matchedParty) {
           return res.status(400).json({
@@ -2839,25 +2929,29 @@ async function startServer() {
         }
         const purchase = foundationStore.createPurchaseInvoice(
           {
-            supplierInvoiceNumber: payload.documentNumber || payload.refNumber || `PI-${Date.now()}`,
+            supplierInvoiceNumber: normalizedDocNum || `PI-${Date.now()}`,
             supplierId: matchedParty.id,
             targetWarehouseId: resolvedWarehouseId,
-            dateJalali: payload.date || payload.dateJalali || '1405/02/01',
+            dateJalali: normalizedDate,
             currency: 'IRR',
-            lines: itemsList.map((it: any, idx: number) => ({
-              itemId: resolveItemId(it),
-              quantity: Number(it.quantity) || 1,
-              unitPriceForeign: (Number(it.unitPrice) || Number(it.unitPriceToman) || 0) * 10,
-              discountIrr: 0,
-              vatAmountIrr: 0,
-              notesFa: it.title || `ردیف ${idx + 1}`,
-            })),
+            lines: itemsList.map((it: any, idx: number) => {
+              const q = Number(it.quantity);
+              const p = Number(it.unitPrice) || Number(it.unitPriceToman) || 0;
+              return {
+                itemId: resolveItemId(it),
+                quantity: Number.isFinite(q) && q > 0 ? q : 1,
+                unitPriceForeign: Math.max(0, Math.round((Number.isFinite(p) ? p : 0) * 10)),
+                discountIrr: 0,
+                vatAmountIrr: 0,
+                notesFa: it.title || `ردیف ${idx + 1}`,
+              };
+            }),
             notesFa: `ثبت هوشمند از روی تصویر فاکتور (طرف‌حساب: ${requestedPartyName || matchedParty.fullName}) ${payload.notes || ''}`.trim(),
           },
           activeUser.id
         );
 
-        return res.json({
+        return sendCachedJson({
           success: true,
           ok: true,
           message: `فاکتور خرید «${purchase.invoiceNumber}» با موفقیت از روی تصویر ثبت و در انبار منظور شد.`,
@@ -2877,22 +2971,26 @@ async function startServer() {
           {
             customerId: matchedParty.id,
             sourceWarehouseId: resolvedWarehouseId,
-            dateJalali: payload.date || payload.dateJalali || '1405/02/01',
+            dateJalali: normalizedDate,
             saleType: 'STANDARD_SALE',
-            lines: itemsList.map((it: any, idx: number) => ({
-              itemId: resolveItemId(it),
-              quantity: Number(it.quantity) || 1,
-              unitPriceIrr: (Number(it.unitPrice) || Number(it.unitPriceToman) || 0) * 10,
-              discountIrr: 0,
-              vatAmountIrr: 0,
-              notesFa: it.title || `ردیف ${idx + 1}`,
-            })),
+            lines: itemsList.map((it: any, idx: number) => {
+              const q = Number(it.quantity);
+              const p = Number(it.unitPrice) || Number(it.unitPriceToman) || 0;
+              return {
+                itemId: resolveItemId(it),
+                quantity: Number.isFinite(q) && q > 0 ? q : 1,
+                unitPriceIrr: Math.max(0, Math.round((Number.isFinite(p) ? p : 0) * 10)),
+                discountIrr: 0,
+                vatAmountIrr: 0,
+                notesFa: it.title || `ردیف ${idx + 1}`,
+              };
+            }),
             notesFa: `ثبت هوشمند از روی تصویر فاکتور فروش (مشتری: ${requestedPartyName || matchedParty.fullName}) ${payload.notes || ''}`.trim(),
           },
           activeUser.id
         );
 
-        return res.json({
+        return sendCachedJson({
           success: true,
           ok: true,
           message: `فاکتور فروش «${sale.invoiceNumber}» با موفقیت از روی تصویر صادر گردید.`,
@@ -2900,19 +2998,20 @@ async function startServer() {
           createdDoc: sale,
         });
       } else if (actionType === 'REGISTER_EXPENSE') {
-        const totalIrr = (Number(payload.totalAmount) || Number(payload.totalAmountToman) || 0) * 10;
+        const rawTot = Number(payload.totalAmount) || Number(payload.totalAmountToman) || 0;
+        const totalIrr = Math.max(0, Math.round((Number.isFinite(rawTot) ? rawTot : 0) * 10));
         const tx = foundationStore.createTreasuryTransaction(
           {
             txType: 'EXPENSE',
             paymentMethod: 'CASH',
             amountIrr: totalIrr > 0 ? totalIrr : 100000,
-            dateJalali: payload.date || payload.dateJalali || '1405/02/01',
-            notesFa: `سند هزینه هوشمند از روی تصویر مدرک (طرف‌حساب/مرجع: ${requestedPartyName || payload.documentNumber || '—'}) ${payload.notes || ''}`.trim(),
+            dateJalali: normalizedDate,
+            notesFa: `سند هزینه هوشمند از روی تصویر مدرک (طرف‌حساب/مرجع: ${requestedPartyName || normalizedDocNum || '—'}) ${payload.notes || ''}`.trim(),
           },
           activeUser.id
         );
 
-        return res.json({
+        return sendCachedJson({
           success: true,
           ok: true,
           message: `سند هزینه «${tx.txNumber}» به مبلغ ${(totalIrr / 10).toLocaleString('fa-IR')} تومان در سیستم ثبت شد.`,
@@ -2920,20 +3019,21 @@ async function startServer() {
           createdDoc: tx,
         });
       } else if (actionType === 'REGISTER_PAYMENT' || actionType === 'REGISTER_RECEIPT') {
-        const totalIrr = (Number(payload.totalAmount) || Number(payload.totalAmountToman) || 0) * 10;
+        const rawTot = Number(payload.totalAmount) || Number(payload.totalAmountToman) || 0;
+        const totalIrr = Math.max(0, Math.round((Number.isFinite(rawTot) ? rawTot : 0) * 10));
         const tx = foundationStore.createTreasuryTransaction(
           {
             txType: actionType === 'REGISTER_PAYMENT' ? 'PAYMENT' : 'RECEIPT',
             paymentMethod: 'BANK_TRANSFER',
             partyId: matchedParty?.id,
             amountIrr: totalIrr > 0 ? totalIrr : 100000,
-            dateJalali: payload.date || payload.dateJalali || '1405/02/01',
-            notesFa: `رسید بانکی هوشمند از روی تصویر مدرک (کد پیگیری: ${payload.documentNumber || '—'}) ${payload.notes || ''}`.trim(),
+            dateJalali: normalizedDate,
+            notesFa: `رسید بانکی هوشمند از روی تصویر مدرک (کد پیگیری: ${normalizedDocNum || '—'}) ${payload.notes || ''}`.trim(),
           },
           activeUser.id
         );
 
-        return res.json({
+        return sendCachedJson({
           success: true,
           ok: true,
           message: `تراکنش خزانه‌داری «${tx.txNumber}» با موفقیت ثبت شد.`,
@@ -4233,10 +4333,13 @@ async function startServer() {
   );
 
   // 93. Reset Database / Factory Clear / Clean Zero Slate
-  app.post('/api/settings/reset-database', (req: Request, res: Response) => {
-    try {
-      const activeUser = foundationStore.getActiveUser();
-      const { wipeOperationalOnly, factoryReset, cleanZeroSlate, confirmationCode, force } = req.body || {};
+  app.post(
+    '/api/settings/reset-database',
+    requirePermission('foundation.settings.manage'),
+    (req: Request, res: Response) => {
+      try {
+        const activeUser = getRequestUser(req) || foundationStore.getActiveUser();
+        const { wipeOperationalOnly, factoryReset, cleanZeroSlate, confirmationCode, force } = req.body || {};
       const validCodes = ['DELETE', 'حذف', 'RESET', '0', '۰', 'صفر', 'CLEAN', 'ZERO', 'CONFIRM', 'تایید', 'YES', 'بله'];
       const rawCode = String(confirmationCode || '').trim();
       const normalizedCode = rawCode.toUpperCase();
@@ -5283,8 +5386,9 @@ ${JSON.stringify(foundationDataSummary || {}, null, 2)}"
         return res.status(400).json({ ok: false, messageFa: 'آدرس اینترنتی وارد نشده است.' });
       }
 
-      const cleanUrl = targetUrl.startsWith('http') ? targetUrl : `https://${targetUrl}`;
-      const pingUrl = `${cleanUrl}/health`;
+      const rawCleanUrl = targetUrl.startsWith('http') ? targetUrl : `https://${targetUrl}`;
+      const safeBaseUrl = validateSafeOutboundUrl(rawCleanUrl).replace(/\/+$/, '');
+      const pingUrl = `${safeBaseUrl}/health`;
 
       const startTime = Date.now();
       let isReachable = false;
@@ -5382,9 +5486,10 @@ ${JSON.stringify(foundationDataSummary || {}, null, 2)}"
 
       if (config.appsScriptWebhookUrl && config.appsScriptWebhookUrl.startsWith('http')) {
         try {
+          const safeWebhookUrl = validateSafeOutboundUrl(config.appsScriptWebhookUrl);
           const controller = new AbortController();
           const timeout = setTimeout(() => controller.abort(), 12000);
-          const pushRes = await fetch(config.appsScriptWebhookUrl, {
+          const pushRes = await fetch(safeWebhookUrl, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -5453,9 +5558,10 @@ ${JSON.stringify(foundationDataSummary || {}, null, 2)}"
         });
       }
 
+      const safePullBase = validateSafeOutboundUrl(config.appsScriptWebhookUrl);
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), 12000);
-      const pullRes = await fetch(`${config.appsScriptWebhookUrl}?action=pullForErp`, {
+      const pullRes = await fetch(`${safePullBase}?action=pullForErp`, {
         signal: controller.signal,
       });
       clearTimeout(timeout);
@@ -5507,7 +5613,17 @@ ${JSON.stringify(foundationDataSummary || {}, null, 2)}"
   app.post('/api/sync/google-sheets/webhook', (req: Request, res: Response) => {
     try {
       const payload = req.body || {};
-      const activeUser = foundationStore.getActiveUser();
+      const requestUser = getRequestUser(req);
+      const expectedSyncToken = process.env.MEHREGAN_SYNC_TOKEN || 'MEHREGAN_SYNC_TOKEN';
+      const providedToken = String(payload.secretToken || req.headers['x-sync-token'] || '');
+      if (!requestUser && providedToken !== expectedSyncToken) {
+        return res.status(401).json({
+          ok: false,
+          errorCode: 'UNAUTHENTICATED',
+          messageFa: 'توکن همگام‌سازی نامعتبر است.',
+        });
+      }
+      const activeUser = requestUser || foundationStore.getActiveUser();
       const result = foundationStore.importInstallerDataFromSync(payload, activeUser.id);
 
       foundationStore.addGoogleSheetsSyncLog({
@@ -5989,8 +6105,7 @@ function translateStatusToEn(faStatus) {
           console.log(`  ➜  دسترسی شبکه محلی:            http://0.0.0.0:${activeBoundPort}/`);
         }
       }
-      console.log('  ➜  کاربر مدیر سیستم:             نام کاربری: admin  |  رمز: admin');
-      console.log('  ➜  کاربر نصاب نمونه:             نام کاربری: installer_ali  |  رمز: ali@123');
+      console.log('  ➜  احراز هویت امنیتی:            فعال (نشست سروری + کنترل مجوز RBAC)');
       console.log('================================================================');
     });
   };
