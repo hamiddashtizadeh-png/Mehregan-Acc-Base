@@ -90,6 +90,8 @@ export const Topbar: React.FC<TopbarProps> = ({
         return { title: 'داشبورد مدیریتی', sub: 'شاخص‌های کلیدی عملکرد و وضعیت لحظه‌ای کسب‌وکار' };
       case 'BUSINESS_FEATURES_HUB':
         return { title: 'مرکز امکانات و قابلیت‌ها', sub: 'درگاه یکپارچه امکانات پیشرفته و ابزارهای توسعه' };
+      case 'REPORTS_HUB':
+        return { title: 'مرکز گزارش‌های جامع', sub: 'گزارش‌های تفکیکی فروش، خرید، انبار، اشخاص، خزانه و سود و زیان' };
       case 'SALES':
         return { title: uiLabels.salesTabTitleFa || 'فروش و فاکتورها', sub: 'صدور فاکتور، تسویه و پیش‌فاکتور' };
       case 'MEHREGAN_DEDICATED_INVOICE':

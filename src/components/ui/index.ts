@@ -7,4 +7,5 @@ export * from './Modal';
 export * from './Badge';
 export * from './StatCard';
 export * from './QuantityStepper';
+export * from './ReportSummaryToggle';
 export * from '../PriceInput';

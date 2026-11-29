@@ -40,9 +40,25 @@ import {
   ArrowRight,
   Check,
   Percent,
+  Upload,
 } from 'lucide-react';
 import { printHtmlContent, downloadInvoiceHtml } from '../utils/printUtils';
 import { exportToExcel } from '../utils/exportUtils';
+import {
+  getDisplayCurrencyMode,
+  getCurrencyLabel,
+  getCurrencyShortLabel,
+  irrToDisplayAmount,
+  displayAmountToIrr,
+  formatIrrDisplay,
+  formatCounterUnitEquivalent,
+} from '../utils/currencyUtils';
+import {
+  exportPurchaseInvoicesForTransfer,
+  downloadPurchaseExcelTemplate,
+  parsePurchaseInvoicesExcelFile,
+  ImportedPurchaseInvoicePayload,
+} from '../utils/invoiceExcelUtils';
 import { QuickMasterModal, QuickAddButton, QuickMasterType } from './QuickMasterModal';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 import { PriceInput } from './PriceInput';
@@ -55,6 +71,7 @@ import {
   Select,
   Badge,
   QuantityStepper,
+  CollapsibleReportSummary,
 } from './ui';
 
 interface PurchasesManagementViewProps {
@@ -69,10 +86,26 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
   const profileCode = industryProfile?.code || 'CCTV_SECURITY';
   const enableInstallersRole = industryProfile?.features?.enableInstallersRole ?? true;
   const uiLabels = resolveIndustryUiLabels(industryProfile);
+  const displayCurrency = getDisplayCurrencyMode(foundationData.settings);
+  const currLabel = getCurrencyLabel(displayCurrency);
+  const currShort = getCurrencyShortLabel(displayCurrency);
 
   const [activeTab, setActiveTab] = useState<TabType>('INVOICES');
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
+
+  // Excel Transfer Import State
+  const purchaseExcelInputRef = useRef<HTMLInputElement>(null);
+  const [excelImportModalOpen, setExcelImportModalOpen] = useState(false);
+  const [excelImportInvoices, setExcelImportInvoices] = useState<ImportedPurchaseInvoicePayload[]>([]);
+  const [excelImportErrors, setExcelImportErrors] = useState<string[]>([]);
+  const [excelDetectedUnit, setExcelDetectedUnit] = useState<string>('تومان');
+  const [excelSkipDuplicates, setExcelSkipDuplicates] = useState(true);
+  const [excelRecordTreasury, setExcelRecordTreasury] = useState(false);
+  const [excelSourceBankId, setExcelSourceBankId] = useState<number>(
+    foundationData.bankAccounts?.[0]?.id || 1
+  );
+  const [isImportingExcel, setIsImportingExcel] = useState(false);
 
   // Resizable columns
   const { columnWidths: purchaseInvColWidths, startResizing: startPurchaseInvResize } = useColumnResizable({
@@ -101,6 +134,7 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
   const [selectedInvoice, setSelectedInvoice] = useState<PurchaseInvoiceRecord | null>(null);
   const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
   const [paymentInvoice, setPaymentInvoice] = useState<PurchaseInvoiceRecord | null>(null);
+  const [paymentSupplierId, setPaymentSupplierId] = useState<number | null>(null);
   const [quickMasterType, setQuickMasterType] = useState<QuickMasterType | null>(null);
   const [quickMasterRole, setQuickMasterRole] = useState<'CUSTOMER' | 'SUPPLIER' | 'INSTALLER' | 'OTHER'>('SUPPLIER');
 
@@ -205,10 +239,12 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
 
   // Filtered Invoices
   const filteredInvoices = invoices.filter((inv) => {
+    const q = searchQuery.toLowerCase();
     const matchesSearch =
-      inv.invoiceNumber.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      inv.supplierTitleFa.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      (inv.supplierInvoiceNumber && inv.supplierInvoiceNumber.toLowerCase().includes(searchQuery.toLowerCase()));
+      !q ||
+      (inv.invoiceNumber || '').toLowerCase().includes(q) ||
+      (inv.supplierTitleFa || '').toLowerCase().includes(q) ||
+      (inv.supplierInvoiceNumber && inv.supplierInvoiceNumber.toLowerCase().includes(q));
     const matchesStatus = statusFilter === 'ALL' || inv.status === statusFilter;
     return matchesSearch && matchesStatus;
   });
@@ -264,8 +300,9 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
     setInvoiceLines(invoiceLines.filter((_, i) => i !== index));
   };
 
-  const openPaymentModal = (inv: PurchaseInvoiceRecord | null, amountIrr: number) => {
+  const openPaymentModal = (inv: PurchaseInvoiceRecord | null, amountIrr: number, fallbackSupplierId?: number) => {
     setPaymentInvoice(inv);
+    setPaymentSupplierId(inv?.supplierId || fallbackSupplierId || null);
     setPayAmountIrr(amountIrr);
     setActionError(null);
     const banks = foundationData.bankAccounts || [];
@@ -280,6 +317,59 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
       setPaySourceSelection('CUSTOM');
     }
     setIsPaymentModalOpen(true);
+  };
+
+  const handlePurchaseExcelSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setActionError(null);
+    try {
+      const parsed = await parsePurchaseInvoicesExcelFile(file);
+      if (!parsed.ok && parsed.invoices.length === 0) {
+        setActionError(parsed.errors[0] || 'هیچ فاکتور خرید معتبری در فایل اکسل یافت نشد.');
+        return;
+      }
+      setExcelImportInvoices(parsed.invoices);
+      setExcelImportErrors(parsed.errors);
+      setExcelDetectedUnit(parsed.detectedUnitLabel);
+      setExcelImportModalOpen(true);
+    } catch (err: unknown) {
+      setActionError(err instanceof Error ? err.message : 'خطا در خواندن فایل اکسل.');
+    }
+  };
+
+  const handleConfirmPurchaseExcelImport = async () => {
+    if (excelImportInvoices.length === 0) return;
+    setIsImportingExcel(true);
+    setActionError(null);
+    try {
+      const res = await fetch('/api/purchases/invoices/import-excel', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          invoices: excelImportInvoices.map(({ previewTotalIrr: _pt, ...rest }) => rest),
+          skipDuplicates: excelSkipDuplicates,
+          recordTreasuryPayments: excelRecordTreasury,
+          sourceBankAccountId: excelSourceBankId,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        throw new Error(data.messageFa || 'خطا در ورود فاکتورهای خرید از اکسل.');
+      }
+      const errNote = Array.isArray(data.errors) && data.errors.length > 0
+        ? ` (${data.errors.length} ردیف با خطا مواجه شد: ${data.errors[0]})`
+        : '';
+      setActionSuccess((data.messageFa || 'ورود اکسل فاکتورهای خرید با موفقیت انجام شد.') + errNote);
+      setExcelImportModalOpen(false);
+      setExcelImportInvoices([]);
+      onRefresh();
+    } catch (err: unknown) {
+      setActionError(err instanceof Error ? err.message : 'خطا در ورود فاکتورهای خرید از اکسل.');
+    } finally {
+      setIsImportingExcel(false);
+    }
   };
 
   // Populate Invoice for Edit / Re-use
@@ -791,7 +881,8 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
   // Submit Payment
   const handleSubmitPayment = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!paymentInvoice) return;
+    const targetSupplierId = paymentInvoice?.supplierId || paymentSupplierId;
+    if (!targetSupplierId) return;
     setActionError(null);
     setActionSuccess(null);
     setSubmitting(true);
@@ -825,8 +916,8 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          supplierId: paymentInvoice.supplierId,
-          purchaseInvoiceId: paymentInvoice.id,
+          supplierId: targetSupplierId,
+          purchaseInvoiceId: paymentInvoice?.id || undefined,
           paymentDateJalali: '1405/01/28',
           amountIrr: payAmountIrr,
           paymentMethod: payMethod,
@@ -1031,64 +1122,72 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
           </div>
         </div>
 
-        {/* Global KPI Metrics Cards */}
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-3.5 pt-5">
-          <div className="rounded-2xl border border-slate-700/80 bg-slate-800/70 p-4 space-y-1.5 shadow-2xs">
-            <div className="text-[11px] font-bold text-slate-300 flex items-center gap-1.5">
-              <DollarSign className="h-3.5 w-3.5 text-indigo-400 shrink-0" />
-              <span>کل خریدهای دوره (ارزش پایه)</span>
+        {/* Global KPI Metrics Cards (Hidden by default until user checks خلاصه گزارش) */}
+        <CollapsibleReportSummary
+          variant="dark-banner"
+          label="خلاصه گزارش"
+          subtitleFa="آمار خرید دوره، بدهی تأمین‌کنندگان، سربار و پرداختی‌ها"
+          className="pt-4"
+          contentClassName="mt-4"
+        >
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3.5">
+            <div className="rounded-2xl border border-slate-700/80 bg-slate-800/70 p-4 space-y-1.5 shadow-2xs">
+              <div className="text-[11px] font-bold text-slate-300 flex items-center gap-1.5">
+                <DollarSign className="h-3.5 w-3.5 text-indigo-400 shrink-0" />
+                <span>کل خریدهای دوره (ارزش پایه)</span>
+              </div>
+              <div className="text-base sm:text-lg font-black text-white font-mono tabular-nums">
+                {formatIrrDisplay(totalPurchasesIrr, displayCurrency, { withUnit: false })}
+                <span className="text-xs font-medium text-slate-400 mr-1 font-sans">{currLabel}</span>
+              </div>
+              <div className="text-[10px] text-slate-400 font-mono">
+                {formatCounterUnitEquivalent(totalPurchasesIrr, displayCurrency) || `${totalPurchasesIrr.toLocaleString('fa-IR')} ریال`}
+              </div>
             </div>
-            <div className="text-base sm:text-lg font-black text-white font-mono tabular-nums">
-              {(totalPurchasesIrr / 10).toLocaleString('fa-IR')}
-              <span className="text-xs font-medium text-slate-400 mr-1 font-sans">تومان</span>
-            </div>
-            <div className="text-[10px] text-slate-400 font-mono">
-              {totalPurchasesIrr.toLocaleString('fa-IR')} ریال
-            </div>
-          </div>
 
-          <div className="rounded-2xl border border-amber-500/30 bg-amber-950/40 p-4 space-y-1.5 shadow-2xs">
-            <div className="text-[11px] font-bold text-amber-300 flex items-center gap-1.5">
-              <Clock className="h-3.5 w-3.5 text-amber-400 shrink-0" />
-              <span>مانده بدهی به تأمین‌کنندگان</span>
+            <div className="rounded-2xl border border-amber-500/30 bg-amber-950/40 p-4 space-y-1.5 shadow-2xs">
+              <div className="text-[11px] font-bold text-amber-300 flex items-center gap-1.5">
+                <Clock className="h-3.5 w-3.5 text-amber-400 shrink-0" />
+                <span>مانده بدهی به تأمین‌کنندگان</span>
+              </div>
+              <div className="text-base sm:text-lg font-black text-amber-200 font-mono tabular-nums">
+                {formatIrrDisplay(totalRemainingDebtIrr, displayCurrency, { withUnit: false })}
+                <span className="text-xs font-medium text-amber-400 mr-1 font-sans">{currLabel}</span>
+              </div>
+              <div className="text-[10px] text-amber-300 font-mono font-semibold">
+                بستانکاری فروشندگان در سیستم
+              </div>
             </div>
-            <div className="text-base sm:text-lg font-black text-amber-200 font-mono tabular-nums">
-              {(totalRemainingDebtIrr / 10).toLocaleString('fa-IR')}
-              <span className="text-xs font-medium text-amber-400 mr-1 font-sans">تومان</span>
-            </div>
-            <div className="text-[10px] text-amber-300 font-mono font-semibold">
-              بستانکاری فروشندگان در سیستم
-            </div>
-          </div>
 
-          <div className="rounded-2xl border border-indigo-500/30 bg-indigo-950/40 p-4 space-y-1.5 shadow-2xs">
-            <div className="text-[11px] font-bold text-indigo-300 flex items-center gap-1.5">
-              <Calculator className="h-3.5 w-3.5 text-indigo-400 shrink-0" />
-              <span>هزینه‌های سربار تخصیص‌یافته</span>
+            <div className="rounded-2xl border border-indigo-500/30 bg-indigo-950/40 p-4 space-y-1.5 shadow-2xs">
+              <div className="text-[11px] font-bold text-indigo-300 flex items-center gap-1.5">
+                <Calculator className="h-3.5 w-3.5 text-indigo-400 shrink-0" />
+                <span>هزینه‌های سربار تخصیص‌یافته</span>
+              </div>
+              <div className="text-base sm:text-lg font-black text-indigo-200 font-mono tabular-nums">
+                {formatIrrDisplay(totalLandedCostsAllocatedIrr, displayCurrency, { withUnit: false })}
+                <span className="text-xs font-medium text-indigo-400 mr-1 font-sans">{currLabel}</span>
+              </div>
+              <div className="text-[10px] text-indigo-300 font-mono font-semibold">
+                حمل، گمرک، بیمه و بسته‌بندی
+              </div>
             </div>
-            <div className="text-base sm:text-lg font-black text-indigo-200 font-mono tabular-nums">
-              {(totalLandedCostsAllocatedIrr / 10).toLocaleString('fa-IR')}
-              <span className="text-xs font-medium text-indigo-400 mr-1 font-sans">تومان</span>
-            </div>
-            <div className="text-[10px] text-indigo-300 font-mono font-semibold">
-              حمل، گمرک، بیمه و بسته‌بندی
-            </div>
-          </div>
 
-          <div className="rounded-2xl border border-emerald-500/30 bg-emerald-950/40 p-4 space-y-1.5 shadow-2xs">
-            <div className="text-[11px] font-bold text-emerald-300 flex items-center gap-1.5">
-              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
-              <span>پرداختی‌های ثبت‌شده</span>
-            </div>
-            <div className="text-base sm:text-lg font-black text-emerald-200 font-mono tabular-nums">
-              {(totalPaidIrr / 10).toLocaleString('fa-IR')}
-              <span className="text-xs font-medium text-emerald-400 mr-1 font-sans">تومان</span>
-            </div>
-            <div className="text-[10px] text-emerald-300 font-mono font-semibold">
-              تسویه شده دفتری
+            <div className="rounded-2xl border border-emerald-500/30 bg-emerald-950/40 p-4 space-y-1.5 shadow-2xs">
+              <div className="text-[11px] font-bold text-emerald-300 flex items-center gap-1.5">
+                <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
+                <span>پرداختی‌های ثبت‌شده</span>
+              </div>
+              <div className="text-base sm:text-lg font-black text-emerald-200 font-mono tabular-nums">
+                {formatIrrDisplay(totalPaidIrr, displayCurrency, { withUnit: false })}
+                <span className="text-xs font-medium text-emerald-400 mr-1 font-sans">{currLabel}</span>
+              </div>
+              <div className="text-[10px] text-emerald-300 font-mono font-semibold">
+                تسویه شده دفتری
+              </div>
             </div>
           </div>
-        </div>
+        </CollapsibleReportSummary>
       </Card>
 
       {/* Global Alerts */}
@@ -1170,8 +1269,8 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
       {/* TAB 1: PURCHASE INVOICES LIST */}
       {activeTab === 'INVOICES' && (
         <div className="space-y-4">
-          <Card variant="default" padding="md" className="flex flex-wrap items-center justify-between gap-4">
-            <div className="flex-1 min-w-[280px]">
+          <Card variant="default" padding="md" className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex-1 min-w-[260px]">
               <Input
                 type="text"
                 value={searchQuery}
@@ -1181,18 +1280,62 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
               />
             </div>
 
-            <div className="flex items-center gap-2 min-w-[200px]">
-              <Select
-                label=""
-                value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value)}
-                leftIcon={<Filter className="h-4 w-4 text-slate-400" />}
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="min-w-[180px]">
+                <Select
+                  label=""
+                  value={statusFilter}
+                  onChange={(e) => setStatusFilter(e.target.value)}
+                  leftIcon={<Filter className="h-4 w-4 text-slate-400" />}
+                >
+                  <option value="ALL">همه وضعیت‌ها</option>
+                  <option value="CONFIRMED">تاییدشده (پرداخت‌نشده)</option>
+                  <option value="PARTIALLY_PAID">پرداخت جزئی</option>
+                  <option value="PAID">تسویه‌شده کامل</option>
+                </Select>
+              </div>
+
+              <input
+                ref={purchaseExcelInputRef}
+                type="file"
+                accept=".xlsx,.xls,.csv"
+                className="hidden"
+                onChange={handlePurchaseExcelSelected}
+              />
+
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => exportPurchaseInvoicesForTransfer(filteredInvoices, displayCurrency)}
+                disabled={filteredInvoices.length === 0}
+                leftIcon={<FileSpreadsheet className="h-4 w-4 text-emerald-600" />}
+                title="خروجی اکسل کامل دو‌شیتی فاکتورها و اقلام جهت انتقال بین دو نرم‌افزار مهرگان"
               >
-                <option value="ALL">همه وضعیت‌ها</option>
-                <option value="CONFIRMED">تاییدشده (پرداخت‌نشده)</option>
-                <option value="PARTIALLY_PAID">پرداخت جزئی</option>
-                <option value="PAID">تسویه‌شده کامل</option>
-              </Select>
+                خروجی اکسل انتقال ({filteredInvoices.length})
+              </Button>
+
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => purchaseExcelInputRef.current?.click()}
+                leftIcon={<Upload className="h-4 w-4 text-blue-600" />}
+                title="ورود گروهی فاکتورهای خرید از فایل اکسل"
+              >
+                ورود اکسل فاکتورها
+              </Button>
+
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => downloadPurchaseExcelTemplate(displayCurrency)}
+                leftIcon={<Download className="h-4 w-4 text-slate-500" />}
+                title="دانلود فایل نمونه استاندارد برای ورود فاکتورهای خرید"
+              >
+                قالب اکسل
+              </Button>
             </div>
           </Card>
 
@@ -1259,13 +1402,13 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
                           )}
                         </td>
                         <td className="px-4 py-3 font-mono font-bold text-slate-900 dark:text-slate-100">
-                          {(inv.subtotalNetItemsIrr / 10).toLocaleString('fa-IR')} تومان
+                          {formatIrrDisplay(inv.subtotalNetItemsIrr, displayCurrency)}
                         </td>
                         <td className="px-4 py-3 font-mono font-bold text-indigo-700 dark:text-indigo-400">
-                          +{(inv.landedCosts.totalLandedCostsIrr / 10).toLocaleString('fa-IR')} تومان
+                          +{formatIrrDisplay(inv.landedCosts.totalLandedCostsIrr, displayCurrency)}
                         </td>
                         <td className="px-4 py-3 font-mono font-extrabold text-amber-700 dark:text-amber-400">
-                          {(inv.remainingDebtIrr / 10).toLocaleString('fa-IR')} تومان
+                          {formatIrrDisplay(inv.remainingDebtIrr, displayCurrency)}
                         </td>
                         <td className="px-4 py-3 text-center">
                           {inv.status === 'PAID' && (
@@ -1397,7 +1540,7 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
                     </div>
                     <div>
                       <span className="text-slate-400 text-[10px] block">ارزش پایه اقلام:</span>
-                      <span className="font-mono font-bold">{(inv.subtotalNetItemsIrr / 10).toLocaleString('fa-IR')} تومان</span>
+                      <span className="font-mono font-bold">{formatIrrDisplay(inv.subtotalNetItemsIrr, displayCurrency)}</span>
                     </div>
                   </div>
 
@@ -1405,7 +1548,7 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
                     <div>
                       <span className="text-slate-400 text-[10px] block font-sans">مانده بدهی:</span>
                       <span className="font-black text-amber-700 dark:text-amber-400 text-sm">
-                        {(inv.remainingDebtIrr / 10).toLocaleString('fa-IR')} تومان
+                        {formatIrrDisplay(inv.remainingDebtIrr, displayCurrency)}
                       </span>
                     </div>
                     <div className="flex items-center gap-1">
@@ -1477,7 +1620,7 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
                   <ResizableTh colKey="supplier" width={purchasePoColWidths.supplier} onStartResize={startPurchasePoResize}>تأمین‌کننده</ResizableTh>
                   <ResizableTh colKey="date" width={purchasePoColWidths.date} onStartResize={startPurchasePoResize}>تاریخ / اعتبار</ResizableTh>
                   <ResizableTh colKey="currency" width={purchasePoColWidths.currency} onStartResize={startPurchasePoResize}>ارز / نرخ تبدیل</ResizableTh>
-                  <ResizableTh colKey="total" width={purchasePoColWidths.total} onStartResize={startPurchasePoResize}>مبلغ کل (تومان)</ResizableTh>
+                  <ResizableTh colKey="total" width={purchasePoColWidths.total} onStartResize={startPurchasePoResize}>مبلغ کل ({currLabel})</ResizableTh>
                   <ResizableTh colKey="status" width={purchasePoColWidths.status} onStartResize={startPurchasePoResize} className="text-center">وضعیت</ResizableTh>
                 </tr>
               </thead>
@@ -1496,7 +1639,7 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
                       @ {p.exchangeRateToIrr.toLocaleString('fa-IR')}
                     </td>
                     <td className="px-4 py-3 font-bold text-slate-900 dark:text-slate-100">
-                      {(p.subtotalIrr / 10).toLocaleString('fa-IR')} تومان
+                      {formatIrrDisplay(p.subtotalIrr, displayCurrency)}
                     </td>
                     <td className="px-4 py-3 text-center font-sans">
                       {p.status === 'CONVERTED' ? (
@@ -1522,7 +1665,7 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
               <span>موتور محاسباتی بهای تمام‌شده و تخصیص هزینه‌های سربار (Landed Cost Engine)</span>
             </div>
             <p className="text-xs text-indigo-950 dark:text-indigo-300 leading-relaxed font-medium">
-              هزینه‌های سربار خرید شامل **حمل و نقل، بیمه، بسته‌بندی، حقوق گمرکی و مالیات غیرقابل استرداد** طبق دو روش رسمی **«بر اساس ارزش ریالی اقلام (BY_VALUE)»** یا **«بر اساس تعداد/تراژ کالا (BY_QUANTITY)»** به بهای پایه خرید اضافه می‌شوند. برای کالاهای سریال‌دار، این عدد مستقیماً روی شناسه واحد سریال (`unitCostIrr`) درج می‌گردد.
+              هزینه‌های سربار خرید شامل **حمل و نقل، بیمه، بسته‌بندی، حقوق گمرکی و مالیات غیرقابل استرداد** طبق دو روش رسمی **«بر اساس ارزش اقلام (BY_VALUE)»** یا **«بر اساس تعداد/تراژ کالا (BY_QUANTITY)»** به بهای پایه خرید اضافه می‌شوند. تمام مبالغ بر حسب **{currLabel}** وارد و نمایش داده می‌شوند.
             </p>
           </Card>
 
@@ -1539,55 +1682,55 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
                   value={calcMethod}
                   onChange={(e) => setCalcMethod(e.target.value as CostAllocationMethod)}
                 >
-                  <option value="BY_VALUE">بر اساس ارزش ریالی اقلام (BY_VALUE)</option>
+                  <option value="BY_VALUE">بر اساس ارزش اقلام (BY_VALUE)</option>
                   <option value="BY_QUANTITY">بر اساس تعداد کالاها (BY_QUANTITY)</option>
                 </Select>
 
                 <div>
                   <label className="block text-xs font-extrabold text-slate-800 dark:text-slate-200 mb-1">
-                    هزینه حمل بار (ریال):
+                    هزینه حمل بار ({currLabel}):
                   </label>
                   <PriceInput
-                    value={calcFreight}
-                    onChange={(val) => setCalcFreight(val)}
+                    value={irrToDisplayAmount(calcFreight, displayCurrency)}
+                    onChange={(val) => setCalcFreight(displayAmountToIrr(val, displayCurrency))}
                     className="w-full"
-                    unit="ریال"
+                    unit={currLabel}
                   />
                 </div>
 
                 <div>
                   <label className="block text-xs font-extrabold text-slate-800 dark:text-slate-200 mb-1">
-                    بیمه محموله (ریال):
+                    بیمه محموله ({currLabel}):
                   </label>
                   <PriceInput
-                    value={calcInsurance}
-                    onChange={(val) => setCalcInsurance(val)}
+                    value={irrToDisplayAmount(calcInsurance, displayCurrency)}
+                    onChange={(val) => setCalcInsurance(displayAmountToIrr(val, displayCurrency))}
                     className="w-full"
-                    unit="ریال"
+                    unit={currLabel}
                   />
                 </div>
 
                 <div>
                   <label className="block text-xs font-extrabold text-slate-800 dark:text-slate-200 mb-1">
-                    حقوق و عوارض گمرک (ریال):
+                    حقوق و عوارض گمرک ({currLabel}):
                   </label>
                   <PriceInput
-                    value={calcCustoms}
-                    onChange={(val) => setCalcCustoms(val)}
+                    value={irrToDisplayAmount(calcCustoms, displayCurrency)}
+                    onChange={(val) => setCalcCustoms(displayAmountToIrr(val, displayCurrency))}
                     className="w-full"
-                    unit="ریال"
+                    unit={currLabel}
                   />
                 </div>
 
                 <div>
                   <label className="block text-xs font-extrabold text-slate-800 dark:text-slate-200 mb-1">
-                    مالیات غیرقابل استرداد (ریال):
+                    مالیات غیرقابل استرداد ({currLabel}):
                   </label>
                   <PriceInput
-                    value={calcTax}
-                    onChange={(val) => setCalcTax(val)}
+                    value={irrToDisplayAmount(calcTax, displayCurrency)}
+                    onChange={(val) => setCalcTax(displayAmountToIrr(val, displayCurrency))}
                     className="w-full"
-                    unit="ریال"
+                    unit={currLabel}
                   />
                 </div>
               </div>
@@ -1600,7 +1743,7 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
                   ۲. خروجی تفکیکی بهای تمام‌شده نهایی هر واحد
                 </h4>
                 <Badge variant="primary" size="sm" className="font-mono">
-                  مجموع سربار: {((calcFreight + calcInsurance + calcCustoms + calcTax) / 10).toLocaleString('fa-IR')} تومان
+                  مجموع سربار: {formatIrrDisplay(calcFreight + calcInsurance + calcCustoms + calcTax, displayCurrency)}
                 </Badge>
               </div>
 
@@ -1616,7 +1759,7 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
                         <tr>
                           <th className="px-3 py-2.5">کالا</th>
                           <th className="px-3 py-2.5 text-center">تعداد</th>
-                          <th className="px-3 py-2.5">قیمت پایه (تومان)</th>
+                          <th className="px-3 py-2.5">قیمت پایه ({currLabel})</th>
                           <th className="px-3 py-2.5">سهم سربار هر واحد</th>
                           <th className="px-3 py-2.5">بهای تمام‌شده نهایی واحد</th>
                           <th className="px-3 py-2.5">جمع کل ردیف (انبار)</th>
@@ -1643,16 +1786,16 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
                               </td>
                               <td className="px-3 py-2.5 text-center font-bold">{line.quantity}</td>
                               <td className="px-3 py-2.5 text-slate-700 dark:text-slate-300">
-                                {(line.unitPriceIrr / 10).toLocaleString('fa-IR')}
+                                {formatIrrDisplay(line.unitPriceIrr, displayCurrency, { withUnit: false })}
                               </td>
                               <td className="px-3 py-2.5 font-bold text-indigo-600 dark:text-indigo-400">
-                                +{(extraPerUnit / 10).toLocaleString('fa-IR')}
+                                +{formatIrrDisplay(extraPerUnit, displayCurrency, { withUnit: false })}
                               </td>
                               <td className="px-3 py-2.5 font-extrabold text-blue-700 dark:text-blue-300 bg-blue-50/60 dark:bg-blue-950/40">
-                                {(finalUnitCost / 10).toLocaleString('fa-IR')}
+                                {formatIrrDisplay(finalUnitCost, displayCurrency, { withUnit: false })}
                               </td>
                               <td className="px-3 py-2.5 font-bold text-slate-900 dark:text-slate-100">
-                                {(totalLineValuation / 10).toLocaleString('fa-IR')}
+                                {formatIrrDisplay(totalLineValuation, displayCurrency, { withUnit: false })}
                               </td>
                             </tr>
                           );
@@ -1846,6 +1989,11 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
                   className="w-full font-bold"
                   unit="ریال"
                 />
+                {formCurrency !== 'IRR' && formExchangeRate > 1 && (
+                  <p className="text-[10px] text-slate-500 mt-1 font-mono">
+                    {formatCounterUnitEquivalent(formExchangeRate, 'IRT')}
+                  </p>
+                )}
               </div>
 
               <Select
@@ -1853,7 +2001,7 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
                 value={formAllocationMethod}
                 onChange={(e) => setFormAllocationMethod(e.target.value as CostAllocationMethod)}
               >
-                <option value="BY_VALUE">بر اساس ارزش ریالی اقلام (BY_VALUE)</option>
+                <option value="BY_VALUE">بر اساس ارزش اقلام (BY_VALUE)</option>
                 <option value="BY_QUANTITY">بر اساس تعداد کالاها (BY_QUANTITY)</option>
               </Select>
 
@@ -1873,64 +2021,70 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
               <div className="flex items-center justify-between border-b border-indigo-100 dark:border-indigo-800/60 pb-2">
                 <h4 className="text-xs font-black text-indigo-900 dark:text-indigo-200 flex items-center gap-2">
                   <Truck className="h-4 w-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
-                  <span>هزینه‌های سربار و بهای تمام‌شده خرید (Landed Costs)</span>
+                  <span>هزینه‌های سربار و بهای تمام‌شده خرید ({currLabel})</span>
                 </h4>
                 <Badge variant="primary" size="sm" className="font-mono">
-                  جمع کل سربار: {(totalLandedCostsFormIrr / 10).toLocaleString('fa-IR')} تومان
+                  جمع کل سربار: {formatIrrDisplay(totalLandedCostsFormIrr, displayCurrency)}
                 </Badge>
               </div>
 
               <div className="grid grid-cols-2 md:grid-cols-6 gap-3 text-xs">
                 <div>
-                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">حمل و نقل (ریال):</label>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">حمل و نقل ({currLabel}):</label>
                   <PriceInput
-                    value={landedFreight}
-                    onChange={(val) => setLandedFreight(val)}
+                    value={irrToDisplayAmount(landedFreight, displayCurrency)}
+                    onChange={(val) => setLandedFreight(displayAmountToIrr(val, displayCurrency))}
+                    unit={currLabel}
                     className="w-full"
                   />
                 </div>
 
                 <div>
-                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">بیمه محموله (ریال):</label>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">بیمه محموله ({currLabel}):</label>
                   <PriceInput
-                    value={landedInsurance}
-                    onChange={(val) => setLandedInsurance(val)}
+                    value={irrToDisplayAmount(landedInsurance, displayCurrency)}
+                    onChange={(val) => setLandedInsurance(displayAmountToIrr(val, displayCurrency))}
+                    unit={currLabel}
                     className="w-full"
                   />
                 </div>
 
                 <div>
-                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">بسته‌بندی (ریال):</label>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">بسته‌بندی ({currLabel}):</label>
                   <PriceInput
-                    value={landedPackaging}
-                    onChange={(val) => setLandedPackaging(val)}
+                    value={irrToDisplayAmount(landedPackaging, displayCurrency)}
+                    onChange={(val) => setLandedPackaging(displayAmountToIrr(val, displayCurrency))}
+                    unit={currLabel}
                     className="w-full"
                   />
                 </div>
 
                 <div>
-                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">گمرک و ترخیص (ریال):</label>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">گمرک و ترخیص ({currLabel}):</label>
                   <PriceInput
-                    value={landedCustoms}
-                    onChange={(val) => setLandedCustoms(val)}
+                    value={irrToDisplayAmount(landedCustoms, displayCurrency)}
+                    onChange={(val) => setLandedCustoms(displayAmountToIrr(val, displayCurrency))}
+                    unit={currLabel}
                     className="w-full"
                   />
                 </div>
 
                 <div>
-                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">مالیات غیرقابل‌استرداد:</label>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">مالیات غیرقابل‌استرداد ({currLabel}):</label>
                   <PriceInput
-                    value={landedNonRefundableTax}
-                    onChange={(val) => setLandedNonRefundableTax(val)}
+                    value={irrToDisplayAmount(landedNonRefundableTax, displayCurrency)}
+                    onChange={(val) => setLandedNonRefundableTax(displayAmountToIrr(val, displayCurrency))}
+                    unit={currLabel}
                     className="w-full"
                   />
                 </div>
 
                 <div>
-                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">سایر هزینه‌ها (ریال):</label>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">سایر هزینه‌ها ({currLabel}):</label>
                   <PriceInput
-                    value={landedOther}
-                    onChange={(val) => setLandedOther(val)}
+                    value={irrToDisplayAmount(landedOther, displayCurrency)}
+                    onChange={(val) => setLandedOther(displayAmountToIrr(val, displayCurrency))}
+                    unit={currLabel}
                     className="w-full"
                   />
                 </div>
@@ -1965,9 +2119,9 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
                   <div className="col-span-1 text-center">#</div>
                   <div className="col-span-3">شرح کالا</div>
                   <div className="col-span-1 text-center">تعداد</div>
-                  <div className="col-span-2">قیمت واحد ({formCurrency === 'IRR' ? 'ریال' : formCurrency})</div>
-                  <div className="col-span-2">تخفیف (ریال)</div>
-                  <div className="col-span-2">مالیات ارزش‌افزوده</div>
+                  <div className="col-span-2">قیمت واحد ({formCurrency === 'IRR' ? currLabel : formCurrency})</div>
+                  <div className="col-span-2">تخفیف ({currLabel})</div>
+                  <div className="col-span-2">مالیات ارزش‌افزوده ({currLabel})</div>
                   <div className="col-span-1 text-left">جمع / حذف</div>
                 </div>
 
@@ -2042,50 +2196,51 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
                           {/* Unit Price */}
                           <div className="lg:col-span-2">
                             <label className="lg:hidden block text-[11px] font-bold text-slate-500 mb-1">
-                              قیمت واحد ({formCurrency}):
+                              قیمت واحد ({formCurrency === 'IRR' ? currLabel : formCurrency}):
                             </label>
                             <PriceInput
-                              value={line.unitPriceForeign}
+                              value={formCurrency === 'IRR' ? irrToDisplayAmount(line.unitPriceForeign, displayCurrency) : line.unitPriceForeign}
                               onChange={(val) => {
                                 const newLines = [...invoiceLines];
-                                newLines[idx].unitPriceForeign = val;
+                                newLines[idx].unitPriceForeign =
+                                  formCurrency === 'IRR' ? displayAmountToIrr(val, displayCurrency) : val;
                                 setInvoiceLines(newLines);
                               }}
                               className="w-full"
-                              unit={formCurrency === 'IRR' ? 'ریال' : formCurrency}
+                              unit={formCurrency === 'IRR' ? currLabel : formCurrency}
                             />
                           </div>
 
                           {/* Discount */}
                           <div className="lg:col-span-2">
-                            <label className="lg:hidden block text-[11px] font-bold text-slate-500 mb-1">تخفیف (ریال):</label>
+                            <label className="lg:hidden block text-[11px] font-bold text-slate-500 mb-1">تخفیف ({currLabel}):</label>
                             <PriceInput
-                              value={line.discountIrr}
+                              value={irrToDisplayAmount(line.discountIrr, displayCurrency)}
                               onChange={(val) => {
                                 const newLines = [...invoiceLines];
-                                newLines[idx].discountIrr = val;
+                                newLines[idx].discountIrr = displayAmountToIrr(val, displayCurrency);
                                 setInvoiceLines(newLines);
                               }}
                               className="w-full"
-                              unit="ریال"
+                              unit={currLabel}
                             />
                           </div>
 
                           {/* VAT */}
                           <div className="lg:col-span-2">
                             <div className="flex items-center justify-between mb-1 lg:hidden">
-                              <label className="text-[11px] font-bold text-slate-500">مالیات (ریال):</label>
+                              <label className="text-[11px] font-bold text-slate-500">مالیات ({currLabel}):</label>
                             </div>
                             <div className="flex items-center gap-1">
                               <PriceInput
-                                value={line.vatAmountIrr}
+                                value={irrToDisplayAmount(line.vatAmountIrr, displayCurrency)}
                                 onChange={(val) => {
                                   const newLines = [...invoiceLines];
-                                  newLines[idx].vatAmountIrr = val;
+                                  newLines[idx].vatAmountIrr = displayAmountToIrr(val, displayCurrency);
                                   setInvoiceLines(newLines);
                                 }}
                                 className="w-full"
-                                unit="ریال"
+                                unit={currLabel}
                               />
                               <button
                                 type="button"
@@ -2108,9 +2263,9 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
                           <div className="lg:col-span-1 flex items-center justify-between lg:justify-end gap-1.5">
                             <span
                               className="font-mono font-extrabold text-[11px] text-slate-800 dark:text-slate-200 truncate"
-                              title={`جمع خالص ردیف: ${(lineNetIrr / 10).toLocaleString('fa-IR')} تومان`}
+                              title={`جمع خالص ردیف: ${formatIrrDisplay(lineNetIrr, displayCurrency)}`}
                             >
-                              {(lineNetIrr / 10).toLocaleString('fa-IR')} <span className="text-[9px] text-slate-400 font-sans">ت</span>
+                              {formatIrrDisplay(lineNetIrr, displayCurrency, { withUnit: false })} <span className="text-[9px] text-slate-400 font-sans">{currShort}</span>
                             </span>
                             {invoiceLines.length > 1 && (
                               <button
@@ -2164,7 +2319,7 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
                   <span className="text-[11px] font-bold text-slate-500">
                     جمع اقلام ({invoiceLines.length.toLocaleString('fa-IR')} ردیف):{' '}
                     <strong className="font-mono text-slate-900 dark:text-slate-100">
-                      {(formNetItemsPayableIrr / 10).toLocaleString('fa-IR')} تومان
+                      {formatIrrDisplay(formNetItemsPayableIrr, displayCurrency)}
                     </strong>
                   </span>
                 </div>
@@ -2187,32 +2342,32 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
                 <div className="space-y-1">
                   <span className="text-slate-400 font-sans block text-[11px]">جمع ناخالص اقلام:</span>
                   <span className="font-bold text-slate-900 dark:text-slate-100 text-sm block">
-                    {(formGrossSubtotalIrr / 10).toLocaleString('fa-IR')}
-                    <span className="text-[10px] text-slate-400 font-sans mr-1">تومان</span>
+                    {formatIrrDisplay(formGrossSubtotalIrr, displayCurrency, { withUnit: false })}
+                    <span className="text-[10px] text-slate-400 font-sans mr-1">{currLabel}</span>
                   </span>
                 </div>
 
                 <div className="space-y-1">
                   <span className="text-slate-400 font-sans block text-[11px]">مجموع تخفیفات:</span>
                   <span className="font-bold text-rose-600 dark:text-rose-400 text-sm block">
-                    -{(formTotalDiscountsIrr / 10).toLocaleString('fa-IR')}
-                    <span className="text-[10px] text-slate-400 font-sans mr-1">تومان</span>
+                    -{formatIrrDisplay(formTotalDiscountsIrr, displayCurrency, { withUnit: false })}
+                    <span className="text-[10px] text-slate-400 font-sans mr-1">{currLabel}</span>
                   </span>
                 </div>
 
                 <div className="space-y-1">
                   <span className="text-slate-400 font-sans block text-[11px]">مالیات بر ارزش افزوده:</span>
                   <span className="font-bold text-blue-600 dark:text-blue-400 text-sm block">
-                    +{(formTotalVatIrr / 10).toLocaleString('fa-IR')}
-                    <span className="text-[10px] text-slate-400 font-sans mr-1">تومان</span>
+                    +{formatIrrDisplay(formTotalVatIrr, displayCurrency, { withUnit: false })}
+                    <span className="text-[10px] text-slate-400 font-sans mr-1">{currLabel}</span>
                   </span>
                 </div>
 
                 <div className="space-y-1">
                   <span className="text-slate-400 font-sans block text-[11px]">مجموع هزینه‌های سربار:</span>
                   <span className="font-bold text-indigo-600 dark:text-indigo-400 text-sm block">
-                    +{(totalLandedCostsFormIrr / 10).toLocaleString('fa-IR')}
-                    <span className="text-[10px] text-slate-400 font-sans mr-1">تومان</span>
+                    +{formatIrrDisplay(totalLandedCostsFormIrr, displayCurrency, { withUnit: false })}
+                    <span className="text-[10px] text-slate-400 font-sans mr-1">{currLabel}</span>
                   </span>
                 </div>
               </div>
@@ -2223,8 +2378,11 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
                     مبلغ قابل پرداخت به فروشنده (بدهی ما):
                   </span>
                   <span className="text-base sm:text-lg font-black text-amber-700 dark:text-amber-400 font-mono">
-                    {(formFinalPayableToSupplierIrr / 10).toLocaleString('fa-IR')} تومان
+                    {formatIrrDisplay(formFinalPayableToSupplierIrr, displayCurrency)}
                   </span>
+                  <div className="text-[10px] text-slate-400 font-mono">
+                    {formatCounterUnitEquivalent(formFinalPayableToSupplierIrr, displayCurrency)}
+                  </div>
                 </div>
 
                 <div className="space-y-1 text-left">
@@ -2232,7 +2390,7 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
                     بهای تمام‌شده کل محموله در انبار:
                   </span>
                   <span className="text-base sm:text-lg font-black text-emerald-700 dark:text-emerald-400 font-mono">
-                    {(formTotalInventoryValuationIrr / 10).toLocaleString('fa-IR')} تومان
+                    {formatIrrDisplay(formTotalInventoryValuationIrr, displayCurrency)}
                   </span>
                 </div>
               </div>
@@ -2254,7 +2412,7 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
                 <span className="hidden sm:inline text-xs text-slate-500 font-mono">
                   قابل پرداخت:{' '}
                   <strong className="text-slate-900 dark:text-slate-100 font-black">
-                    {(formFinalPayableToSupplierIrr / 10).toLocaleString('fa-IR')} تومان
+                    {formatIrrDisplay(formFinalPayableToSupplierIrr, displayCurrency)}
                   </strong>
                 </span>
               </div>
@@ -2324,13 +2482,13 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
                           {s.city} · {s.mobile}
                         </td>
                         <td className="px-4 py-3 text-slate-900 dark:text-slate-100 font-bold">
-                          {((s.transactionsSummary?.totalPurchasesIrr || 0) / 10).toLocaleString('fa-IR')} تومان
+                          {formatIrrDisplay(s.transactionsSummary?.totalPurchasesIrr || 0, displayCurrency)}
                         </td>
                         <td className="px-4 py-3 text-emerald-700 dark:text-emerald-400 font-bold">
-                          {((s.transactionsSummary?.totalPaymentsIrr || 0) / 10).toLocaleString('fa-IR')} تومان
+                          {formatIrrDisplay(s.transactionsSummary?.totalPaymentsIrr || 0, displayCurrency)}
                         </td>
                         <td className="px-4 py-3 font-extrabold text-amber-700 dark:text-amber-400">
-                          {(netBalance / 10).toLocaleString('fa-IR')} تومان
+                          {formatIrrDisplay(netBalance, displayCurrency)}
                         </td>
                         <td className="px-4 py-3 text-center font-sans">
                           <Button
@@ -2342,9 +2500,9 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
                                 (i) => i.supplierId === s.id && i.remainingDebtIrr > 0
                               );
                               if (inv) {
-                                openPaymentModal(inv, inv.remainingDebtIrr);
+                                openPaymentModal(inv, inv.remainingDebtIrr, s.id);
                               } else {
-                                openPaymentModal(null, netBalance > 0 ? netBalance : 10000000);
+                                openPaymentModal(null, netBalance > 0 ? netBalance : 10000000, s.id);
                               }
                             }}
                           >
@@ -2376,7 +2534,7 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
                     <th className="px-4 py-3">تاریخ</th>
                     <th className="px-4 py-3">روش و حساب مبدا</th>
                     <th className="px-4 py-3">شماره پیگیری</th>
-                    <th className="px-4 py-3">مبلغ (تومان)</th>
+                    <th className="px-4 py-3">مبلغ ({currLabel})</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-mono">
@@ -2395,7 +2553,7 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
                       </td>
                       <td className="px-4 py-3 font-bold text-slate-800 dark:text-slate-200">{p.trackingReference}</td>
                       <td className="px-4 py-3 font-extrabold text-emerald-800 dark:text-emerald-300">
-                        {(p.amountIrr / 10).toLocaleString('fa-IR')} تومان
+                        {formatIrrDisplay(p.amountIrr, displayCurrency)}
                       </td>
                     </tr>
                   ))}
@@ -2423,7 +2581,7 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
                   <th className="px-4 py-3">تأمین‌کننده</th>
                   <th className="px-4 py-3">انبار خروج</th>
                   <th className="px-4 py-3">تاریخ</th>
-                  <th className="px-4 py-3">مبلغ بستانکاری (تومان)</th>
+                  <th className="px-4 py-3">مبلغ بستانکاری ({currLabel})</th>
                   <th className="px-4 py-3">رسید انبار خروج</th>
                 </tr>
               </thead>
@@ -2447,7 +2605,7 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
                       </td>
                       <td className="px-4 py-3 text-slate-600 dark:text-slate-300">{r.dateJalali}</td>
                       <td className="px-4 py-3 font-extrabold text-rose-800 dark:text-rose-300">
-                        {(r.totalReturnCreditIrr / 10).toLocaleString('fa-IR')} تومان
+                        {formatIrrDisplay(r.totalReturnCreditIrr, displayCurrency)}
                       </td>
                       <td className="px-4 py-3 text-emerald-600 font-bold">{r.inventoryDocNumber}</td>
                     </tr>
@@ -2543,13 +2701,13 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
                 تفکیک هزینه‌های سربار بهای تمام‌شده (Landed Costs):
               </span>
               <div className="grid grid-cols-3 md:grid-cols-6 gap-2 font-mono text-[11px] text-indigo-950 dark:text-indigo-300">
-                <div>حمل: {(selectedInvoice.landedCosts.freightCostIrr / 10).toLocaleString('fa-IR')}</div>
-                <div>بیمه: {(selectedInvoice.landedCosts.insuranceCostIrr / 10).toLocaleString('fa-IR')}</div>
-                <div>گمرک: {(selectedInvoice.landedCosts.customsCostIrr / 10).toLocaleString('fa-IR')}</div>
-                <div>مالیات: {(selectedInvoice.landedCosts.nonRefundableTaxIrr / 10).toLocaleString('fa-IR')}</div>
-                <div>بسته‌بندی: {(selectedInvoice.landedCosts.packagingCostIrr / 10).toLocaleString('fa-IR')}</div>
+                <div>حمل: {formatIrrDisplay(selectedInvoice.landedCosts.freightCostIrr, displayCurrency, { withUnit: false })}</div>
+                <div>بیمه: {formatIrrDisplay(selectedInvoice.landedCosts.insuranceCostIrr, displayCurrency, { withUnit: false })}</div>
+                <div>گمرک: {formatIrrDisplay(selectedInvoice.landedCosts.customsCostIrr, displayCurrency, { withUnit: false })}</div>
+                <div>مالیات: {formatIrrDisplay(selectedInvoice.landedCosts.nonRefundableTaxIrr, displayCurrency, { withUnit: false })}</div>
+                <div>بسته‌بندی: {formatIrrDisplay(selectedInvoice.landedCosts.packagingCostIrr, displayCurrency, { withUnit: false })}</div>
                 <div className="font-black text-indigo-900 dark:text-indigo-200">
-                  جمع: {(selectedInvoice.landedCosts.totalLandedCostsIrr / 10).toLocaleString('fa-IR')} تومان
+                  جمع: {formatIrrDisplay(selectedInvoice.landedCosts.totalLandedCostsIrr, displayCurrency)}
                 </div>
               </div>
             </div>
@@ -2561,7 +2719,7 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
                   <tr>
                     <th className="px-3 py-2.5">کالا</th>
                     <th className="px-3 py-2.5 text-center">تعداد</th>
-                    <th className="px-3 py-2.5">قیمت پایه (تومان)</th>
+                    <th className="px-3 py-2.5">قیمت پایه ({currLabel})</th>
                     <th className="px-3 py-2.5">سهم سربار واحد</th>
                     <th className="px-3 py-2.5">بهای تمام‌شده واحد</th>
                     <th className="px-3 py-2.5">شماره‌های سریال</th>
@@ -2575,13 +2733,13 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
                       </td>
                       <td className="px-3 py-2.5 text-center font-bold">{line.quantity}</td>
                       <td className="px-3 py-2.5 text-slate-700 dark:text-slate-300">
-                        {(line.unitPriceIrr / 10).toLocaleString('fa-IR')}
+                        {formatIrrDisplay(line.unitPriceIrr, displayCurrency, { withUnit: false })}
                       </td>
                       <td className="px-3 py-2.5 text-indigo-600 dark:text-indigo-400 font-bold">
-                        +{(line.allocatedLandedCostPerUnitIrr / 10).toLocaleString('fa-IR')}
+                        +{formatIrrDisplay(line.allocatedLandedCostPerUnitIrr, displayCurrency, { withUnit: false })}
                       </td>
                       <td className="px-3 py-2.5 font-extrabold text-blue-700 dark:text-blue-300 bg-blue-50/60 dark:bg-blue-950/40">
-                        {(line.finalLandedCostPerUnitIrr / 10).toLocaleString('fa-IR')}
+                        {formatIrrDisplay(line.finalLandedCostPerUnitIrr, displayCurrency, { withUnit: false })}
                       </td>
                       <td className="px-3 py-2.5 text-[11px] text-slate-500">
                         {line.serialNumbers?.join(', ') || 'بدون سریال'}
@@ -2650,7 +2808,7 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
                     تأمین‌کننده: {paymentInvoice.supplierTitleFa}
                   </span>
                   <span className="block text-amber-700 dark:text-amber-400 font-extrabold mt-1">
-                    مانده بدهی این فاکتور: {(paymentInvoice.remainingDebtIrr / 10).toLocaleString('fa-IR')} تومان
+                    مانده بدهی این فاکتور: {formatIrrDisplay(paymentInvoice.remainingDebtIrr, displayCurrency)}
                   </span>
                 </div>
               )}
@@ -2659,7 +2817,7 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
                 <div>
                   <div className="flex items-center justify-between mb-1">
                     <label className="text-xs font-extrabold text-slate-800 dark:text-slate-200">
-                      مبلغ پرداختی (ریال):
+                      مبلغ پرداختی ({currLabel}):
                     </label>
                     {paymentInvoice && paymentInvoice.remainingDebtIrr > 0 && (
                       <button
@@ -2672,12 +2830,17 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
                     )}
                   </div>
                   <PriceInput
-                    value={payAmountIrr}
-                    onChange={(val) => setPayAmountIrr(val)}
+                    value={irrToDisplayAmount(payAmountIrr, displayCurrency)}
+                    onChange={(val) => setPayAmountIrr(displayAmountToIrr(val, displayCurrency))}
                     className="w-full"
-                    unit="ریال"
+                    unit={currLabel}
                     required
                   />
+                  {payAmountIrr > 0 && (
+                    <p className="text-[10px] text-slate-500 mt-1 font-mono">
+                      {formatCounterUnitEquivalent(payAmountIrr, displayCurrency)}
+                    </p>
+                  )}
                 </div>
 
                 <Select
@@ -2740,7 +2903,7 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
                           <optgroup label="حساب‌های بانکی">
                             {(foundationData.bankAccounts || []).map((b) => (
                               <option key={`bank-${b.id}`} value={`BANK:${b.id}`}>
-                                🏦 {b.bankNameFa} — {b.accountNumber} (موجودی: {((b.balanceIrr || 0) / 10).toLocaleString('fa-IR')} ت)
+                                🏦 {b.bankNameFa} — {b.accountNumber} (موجودی: {formatIrrDisplay(b.balanceIrr || 0, displayCurrency, { shortUnit: true })})
                               </option>
                             ))}
                           </optgroup>
@@ -2749,7 +2912,7 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
                           <optgroup label="صندوق‌های نقد">
                             {(foundationData.cashBoxes || []).map((c) => (
                               <option key={`cash-${c.id}`} value={`CASH:${c.id}`}>
-                                💵 صندوق {c.titleFa} ({c.boxCode}) (موجودی: {((c.balanceIrr || 0) / 10).toLocaleString('fa-IR')} ت)
+                                💵 صندوق {c.titleFa} ({c.boxCode}) (موجودی: {formatIrrDisplay(c.balanceIrr || 0, displayCurrency, { shortUnit: true })})
                               </option>
                             ))}
                           </optgroup>
@@ -2815,6 +2978,124 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
         </div>
       )}
 
+      {/* EXCEL IMPORT PREVIEW MODAL */}
+      {excelImportModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-3 sm:p-4 overflow-y-auto">
+          <Card variant="default" padding="lg" className="w-full max-w-3xl max-h-[90vh] overflow-y-auto space-y-4 text-xs shadow-2xl">
+            <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
+              <div className="flex items-center gap-2">
+                <FileSpreadsheet className="h-5 w-5 text-blue-600" />
+                <h3 className="font-black text-sm text-slate-900 dark:text-slate-100">
+                  پیش‌نمایش ورود فاکتورهای خرید از اکسل ({excelImportInvoices.length.toLocaleString('fa-IR')} فاکتور)
+                </h3>
+              </div>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => setExcelImportModalOpen(false)}
+                className="h-8 w-8 p-0"
+              >
+                <X className="h-5 w-5" />
+              </Button>
+            </div>
+
+            <div className="rounded-xl bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 p-3 flex flex-wrap items-center justify-between gap-2 text-blue-900 dark:text-blue-200">
+              <span>واحد مبالغ تشخیص‌داده‌شده در فایل اکسل: <strong>{excelDetectedUnit}</strong> (تبدیل خودکار به سیستم انجام شد)</span>
+              <span className="font-mono font-bold">
+                جمع کل: {formatIrrDisplay(excelImportInvoices.reduce((s, i) => s + i.previewTotalIrr, 0), displayCurrency)}
+              </span>
+            </div>
+
+            {excelImportErrors.length > 0 && (
+              <div className="rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 p-3 text-amber-900 dark:text-amber-200 space-y-1">
+                <div className="font-bold">هشدارهای خواندن فایل اکسل:</div>
+                {excelImportErrors.slice(0, 5).map((err, i) => (
+                  <div key={i}>• {err}</div>
+                ))}
+              </div>
+            )}
+
+            <div className="overflow-x-auto border border-slate-200 dark:border-slate-800 rounded-xl">
+              <table className="w-full text-right text-xs">
+                <thead className="bg-slate-50 dark:bg-slate-800/80 font-extrabold text-slate-700 dark:text-slate-200">
+                  <tr>
+                    <th className="px-3 py-2">شماره فاکتور مبدأ</th>
+                    <th className="px-3 py-2">تأمین‌کننده</th>
+                    <th className="px-3 py-2">تاریخ</th>
+                    <th className="px-3 py-2 text-center">تعداد ردیف</th>
+                    <th className="px-3 py-2">مبلغ ({currLabel})</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-mono">
+                  {excelImportInvoices.slice(0, 12).map((inv, idx) => (
+                    <tr key={idx}>
+                      <td className="px-3 py-2 font-bold text-blue-700 dark:text-blue-400">{inv.invoiceNumber || `ردیف ${idx + 1}`}</td>
+                      <td className="px-3 py-2 font-sans font-bold">{inv.supplierName}</td>
+                      <td className="px-3 py-2">{inv.dateJalali}</td>
+                      <td className="px-3 py-2 text-center">{inv.lines.length}</td>
+                      <td className="px-3 py-2 font-bold">{formatIrrDisplay(inv.previewTotalIrr, displayCurrency)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="space-y-2 rounded-xl bg-slate-50 dark:bg-slate-800/50 p-3 border border-slate-200 dark:border-slate-700">
+              <label className="flex items-center gap-2 cursor-pointer font-bold">
+                <input
+                  type="checkbox"
+                  checked={excelSkipDuplicates}
+                  onChange={(e) => setExcelSkipDuplicates(e.target.checked)}
+                />
+                <span>رد کردن فاکتورهای تکراری (در صورت وجود شماره فاکتور مشابه در سیستم)</span>
+              </label>
+
+              <label className="flex items-center gap-2 cursor-pointer font-bold">
+                <input
+                  type="checkbox"
+                  checked={excelRecordTreasury}
+                  onChange={(e) => setExcelRecordTreasury(e.target.checked)}
+                />
+                <span>کسر همزمان مبالغ پرداخت‌شده از موجودی حساب بانکی در خزانه</span>
+              </label>
+
+              {excelRecordTreasury && (foundationData.bankAccounts || []).length > 0 && (
+                <div className="pt-1">
+                  <Select
+                    label="حساب بانکی مبدا پرداخت:"
+                    value={excelSourceBankId}
+                    onChange={(e) => setExcelSourceBankId(Number(e.target.value))}
+                  >
+                    {(foundationData.bankAccounts || []).map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.bankNameFa} — {b.accountNumber} ({formatIrrDisplay(b.balanceIrr || 0, displayCurrency)})
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+              )}
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
+              <Button type="button" variant="outline" size="md" onClick={() => setExcelImportModalOpen(false)}>
+                انصراف
+              </Button>
+              <Button
+                type="button"
+                variant="primary"
+                size="md"
+                isLoading={isImportingExcel}
+                onClick={handleConfirmPurchaseExcelImport}
+                leftIcon={<CheckCircle2 className="h-4 w-4" />}
+              >
+                ثبت نهایی {excelImportInvoices.length.toLocaleString('fa-IR')} فاکتور خرید در سیستم
+              </Button>
+            </div>
+          </Card>
+        </div>
+      )}
+
       {/* QUICK MASTER CREATION MODAL */}
       <QuickMasterModal
         isOpen={quickMasterType !== null}
@@ -2822,6 +3103,7 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
         type={quickMasterType || 'PARTY'}
         defaultPartyRole={quickMasterRole}
         enableInstallersRole={enableInstallersRole}
+        displayCurrency={displayCurrency}
         onSuccess={(result) => {
           if (result.type === 'PARTY') {
             setFormSupplierId(result.id);
@@ -2842,7 +3124,7 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
         isOpen={invoiceToDelete !== null}
         title="تایید حذف فاکتور خرید"
         message={`آیا از حذف دائمی فاکتور خرید «${invoiceToDelete?.invoiceNumber}» اطمینان دارید؟`}
-        details={`این عملیات کالاها را از انبار خارج و مانده حساب تأمین‌کننده را تعدیل خواهد کرد.\nمبلغ فاکتور: ${((invoiceToDelete?.totalInvoicePayableToSupplierIrr || 0) / 10).toLocaleString('fa-IR')} تومان`}
+        details={`این عملیات کالاها را از انبار خارج و مانده حساب تأمین‌کننده را تعدیل خواهد کرد.\nمبلغ فاکتور: ${formatIrrDisplay(invoiceToDelete?.totalInvoicePayableToSupplierIrr || 0, displayCurrency)}`}
         errorMessage={deleteError}
         confirmText="حذف فاکتور خرید"
         cancelText="انصراف"

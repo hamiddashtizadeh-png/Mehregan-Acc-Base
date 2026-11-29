@@ -50,7 +50,15 @@ import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 import { GoldColleagueTradeModal } from './GoldColleagueTradeModal';
 import { useColumnResizable } from '../hooks/useColumnResizable';
 import { ResizableTh } from './ui/ResizableTh';
-import { Button, Input, Badge, Card, StatCard } from './ui';
+import { Button, Input, Badge, Card, StatCard, CollapsibleReportSummary } from './ui';
+import {
+  getDisplayCurrencyMode,
+  getCurrencyLabel,
+  irrToDisplayAmount,
+  displayAmountToIrr,
+  formatIrrDisplay,
+  formatCounterUnitEquivalent,
+} from '../utils/currencyUtils';
 
 interface PartiesManagementViewProps {
   foundationData: FoundationDataResponse;
@@ -87,6 +95,8 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
   foundationData,
   onRefresh,
 }) => {
+  const displayCurrency = getDisplayCurrencyMode(foundationData.settings);
+  const currLabel = getCurrencyLabel(displayCurrency);
   const [parties, setParties] = useState<PartyRecord[]>(foundationData.parties || []);
   const [loading, setLoading] = useState(false);
   const [partyToDelete, setPartyToDelete] = useState<PartyRecord | null>(null);
@@ -354,8 +364,9 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
       if (selectedTypeTab !== 'ALL') q.set('type', selectedTypeTab);
       if (selectedStatus !== 'ALL') q.set('status', selectedStatus);
       if (searchQuery.trim()) q.set('search', searchQuery.trim());
+      q.set('_t', String(Date.now()));
 
-      const res = await fetch(`/api/parties?${q.toString()}`);
+      const res = await fetch(`/api/parties?${q.toString()}`, { cache: 'no-store' });
       const data = await res.json();
       if (data.ok && Array.isArray(data.parties)) {
         setParties(data.parties);
@@ -366,6 +377,12 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
       setLoading(false);
     }
   };
+
+  useEffect(() => {
+    if (selectedTypeTab === 'ALL' && selectedStatus === 'ALL' && !searchQuery.trim()) {
+      setParties(foundationData.parties || []);
+    }
+  }, [foundationData.parties, selectedTypeTab, selectedStatus, searchQuery]);
 
   const enableInstallersRole = foundationData.industryProfile
     ? foundationData.industryProfile.features.enableInstallersRole
@@ -868,58 +885,63 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
         </Button>
       </div>
 
-      {/* KPI / Metric Cards using StatCard */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <StatCard
-          title="کل طرف‌های تجاری"
-          value={stats.total}
-          unit="پرونده"
-          icon={<Users className="w-5 h-5" />}
-          color="blue"
-          subtitle="پرونده‌های فعال در پایگاه داده"
-        />
-
-        <StatCard
-          title="مشتریان فروشگاه و پروژه"
-          value={stats.customers}
-          unit="شخص/شرکت"
-          icon={<User className="w-5 h-5" />}
-          color="emerald"
-          subtitle="طرف حساب فروش و خدمات"
-        />
-
-        <StatCard
-          title="تأمین‌کنندگان تجهیزات"
-          value={stats.suppliers}
-          unit="مرکز پخش"
-          icon={<Building2 className="w-5 h-5" />}
-          color="purple"
-          subtitle="واردکنندگان و شرکت‌های بازرگانی"
-        />
-
-        {enableInstallersRole ? (
+      {/* KPI / Metric Cards (Hidden by default until user checks خلاصه گزارش) */}
+      <CollapsibleReportSummary
+        label="خلاصه گزارش"
+        subtitleFa="آمار پرونده اشخاص، مشتریان، تأمین‌کنندگان و تکنسین‌ها"
+      >
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <StatCard
-            title={
-              foundationData.industryProfile?.uiLabels?.partiesInstallerRoleTitleFa ||
-              'نصابان و تکنسین‌ها'
-            }
-            value={stats.installers}
-            unit="تکنسین"
-            icon={<Wrench className="w-5 h-5" />}
-            color="amber"
-            subtitle="مجریان کابل‌کشی و راه‌اندازی"
+            title="کل طرف‌های تجاری"
+            value={stats.total}
+            unit="پرونده"
+            icon={<Users className="w-5 h-5" />}
+            color="blue"
+            subtitle="پرونده‌های فعال در پایگاه داده"
           />
-        ) : (
+
           <StatCard
-            title="گردش مالی طرفین"
-            value={(stats.totalCreditIrr / 10).toLocaleString('fa-IR')}
-            unit="تومان"
-            icon={<CreditCard className="w-5 h-5" />}
-            color="cyan"
-            subtitle="مجموع گردش اعتباری"
+            title="مشتریان فروشگاه و پروژه"
+            value={stats.customers}
+            unit="شخص/شرکت"
+            icon={<User className="w-5 h-5" />}
+            color="emerald"
+            subtitle="طرف حساب فروش و خدمات"
           />
-        )}
-      </div>
+
+          <StatCard
+            title="تأمین‌کنندگان تجهیزات"
+            value={stats.suppliers}
+            unit="مرکز پخش"
+            icon={<Building2 className="w-5 h-5" />}
+            color="purple"
+            subtitle="واردکنندگان و شرکت‌های بازرگانی"
+          />
+
+          {enableInstallersRole ? (
+            <StatCard
+              title={
+                foundationData.industryProfile?.uiLabels?.partiesInstallerRoleTitleFa ||
+                'نصابان و تکنسین‌ها'
+              }
+              value={stats.installers}
+              unit="تکنسین"
+              icon={<Wrench className="w-5 h-5" />}
+              color="amber"
+              subtitle="مجریان کابل‌کشی و راه‌اندازی"
+            />
+          ) : (
+            <StatCard
+              title="گردش مالی طرفین"
+              value={irrToDisplayAmount(stats.totalCreditIrr, displayCurrency).toLocaleString('fa-IR')}
+              unit={currLabel}
+              icon={<CreditCard className="w-5 h-5" />}
+              color="cyan"
+              subtitle="مجموع گردش اعتباری"
+            />
+          )}
+        </div>
+      </CollapsibleReportSummary>
 
       {/* Filter and Search Bar */}
       <div className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3.5 shadow-2xs">
@@ -1010,7 +1032,7 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
                   سوابق متصل
                 </ResizableTh>
                 <ResizableTh colKey="balance" width={columnWidths.balance} onStartResize={startResizing}>
-                  مانده تراز (ریال)
+                  مانده تراز ({currLabel})
                 </ResizableTh>
                 <ResizableTh colKey="status" width={columnWidths.status} onStartResize={startResizing} className="text-center">
                   وضعیت
@@ -1134,7 +1156,7 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
                               : 'text-slate-500 dark:text-slate-400'
                           }
                         >
-                          {Math.abs(netBal).toLocaleString('fa-IR')}
+                          {irrToDisplayAmount(Math.abs(netBal), displayCurrency).toLocaleString('fa-IR')}
                         </span>
                         <span className="text-[10px] text-slate-400 mr-1 font-sans">
                           {netBal > 0 ? '(بستانکار)' : netBal < 0 ? '(بدهکار)' : '(بی‌حساب)'}
@@ -1564,14 +1586,24 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
 
                   <div className="space-y-1.5">
                     <label className="block text-xs font-extrabold text-slate-800 dark:text-slate-200">
-                      سقف اعتبار مالی و نسیه (ریال)
+                      سقف اعتبار مالی و نسیه ({currLabel})
                     </label>
                     <PriceInput
-                      value={formData.creditLimitIrr}
-                      onChange={(val) => setFormData({ ...formData, creditLimitIrr: String(val) })}
+                      value={irrToDisplayAmount(Number(formData.creditLimitIrr || 0), displayCurrency)}
+                      onChange={(val) =>
+                        setFormData({
+                          ...formData,
+                          creditLimitIrr: String(displayAmountToIrr(val, displayCurrency)),
+                        })
+                      }
                       className="w-full text-xs py-2 px-3 bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 rounded-xl"
-                      unit="ریال"
+                      unit={currLabel}
                     />
+                    {Number(formData.creditLimitIrr || 0) > 0 && (
+                      <p className="text-[10px] text-slate-500 font-mono">
+                        معادل {formatCounterUnitEquivalent(Number(formData.creditLimitIrr || 0), displayCurrency)}
+                      </p>
+                    )}
                   </div>
 
                   <div className="md:col-span-2 space-y-1.5">
@@ -1702,12 +1734,9 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
                 </span>
               </div>
               <div>
-                <span className="text-slate-500 block">مانده ریالی حساب:</span>
+                <span className="text-slate-500 block">مانده حساب ({currLabel}):</span>
                 <span className="font-mono font-bold text-slate-900" dir="ltr">
-                  {(viewingPartyDetail.transactionsSummary?.netBalanceIrr || 0).toLocaleString(
-                    'fa-IR'
-                  )}{' '}
-                  ریال
+                  {formatIrrDisplay(viewingPartyDetail.transactionsSummary?.netBalanceIrr || 0, displayCurrency)}
                 </span>
               </div>
               <div className="bg-amber-50/80 p-2 rounded-lg border border-amber-200">
@@ -1845,21 +1874,23 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
                       <div className="p-3 bg-blue-50 border border-blue-200 rounded-xl">
                         <span className="text-blue-700 font-semibold block">مجموع گردش بدهکار:</span>
                         <span className="text-base font-mono font-extrabold text-blue-950" dir="ltr">
-                          {totalDebit.toLocaleString('fa-IR')} <small className="text-[10px]">ریال</small>
+                          {irrToDisplayAmount(totalDebit, displayCurrency).toLocaleString('fa-IR')}{' '}
+                          <small className="text-[10px]">{currLabel}</small>
                         </span>
                       </div>
                       <div className="p-3 bg-purple-50 border border-purple-200 rounded-xl">
                         <span className="text-purple-700 font-semibold block">مجموع گردش بستانکار:</span>
                         <span className="text-base font-mono font-extrabold text-purple-950" dir="ltr">
-                          {totalCredit.toLocaleString('fa-IR')} <small className="text-[10px]">ریال</small>
+                          {irrToDisplayAmount(totalCredit, displayCurrency).toLocaleString('fa-IR')}{' '}
+                          <small className="text-[10px]">{currLabel}</small>
                         </span>
                       </div>
                       <div className={`p-3 border rounded-xl ${netBalance >= 0 ? 'bg-amber-50 border-amber-200 text-amber-950' : 'bg-emerald-50 border-emerald-200 text-emerald-950'}`}>
                         <span className="font-semibold block">مانده نهایی حساب:</span>
                         <span className="text-base font-mono font-extrabold" dir="ltr">
-                          {Math.abs(netBalance).toLocaleString('fa-IR')}{' '}
+                          {irrToDisplayAmount(Math.abs(netBalance), displayCurrency).toLocaleString('fa-IR')}{' '}
                           <small className="text-[10px]">
-                            ریال ({netBalance >= 0 ? 'بدهکار' : 'بستانکار'})
+                            {currLabel} ({netBalance >= 0 ? 'بدهکار' : 'بستانکار'})
                           </small>
                         </span>
                       </div>
@@ -1873,8 +1904,8 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
                             <th className="py-2.5 px-3">نوع سند</th>
                             <th className="py-2.5 px-3">شماره مرجع</th>
                             <th className="py-2.5 px-3">عنوان و شرح تراکنش</th>
-                            <th className="py-2.5 px-3 text-left">بدهکار (ریال)</th>
-                            <th className="py-2.5 px-3 text-left">بستانکار (ریال)</th>
+                            <th className="py-2.5 px-3 text-left">بدهکار ({currLabel})</th>
+                            <th className="py-2.5 px-3 text-left">بستانکار ({currLabel})</th>
                             <th className="py-2.5 px-3 text-center">تاریخ</th>
                           </tr>
                         </thead>
@@ -1910,10 +1941,10 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
                                     {tx.notesFa && <div className="text-[11px] text-slate-500">{tx.notesFa}</div>}
                                   </td>
                                   <td className="py-2.5 px-3 font-mono font-bold text-blue-900 text-left" dir="ltr">
-                                    {debitVal > 0 ? debitVal.toLocaleString('fa-IR') : '—'}
+                                    {debitVal > 0 ? irrToDisplayAmount(debitVal, displayCurrency).toLocaleString('fa-IR') : '—'}
                                   </td>
                                   <td className="py-2.5 px-3 font-mono font-bold text-purple-900 text-left" dir="ltr">
-                                    {creditVal > 0 ? creditVal.toLocaleString('fa-IR') : '—'}
+                                    {creditVal > 0 ? irrToDisplayAmount(creditVal, displayCurrency).toLocaleString('fa-IR') : '—'}
                                   </td>
                                   <td className="py-2.5 px-3 font-mono text-slate-600 text-center" dir="ltr">
                                     {tx.dateJalali}
@@ -2029,15 +2060,25 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">مبلغ سند (ریال)</label>
+                  <label className="block font-semibold text-slate-700 mb-1">مبلغ سند ({currLabel})</label>
                   <PriceInput
                     required
-                    value={newTxForm.amountIrr}
-                    onChange={(val) => setNewTxForm({ ...newTxForm, amountIrr: String(val) })}
-                    placeholder="250000000"
+                    value={irrToDisplayAmount(Number(newTxForm.amountIrr || 0), displayCurrency)}
+                    onChange={(val) =>
+                      setNewTxForm({
+                        ...newTxForm,
+                        amountIrr: String(displayAmountToIrr(val, displayCurrency)),
+                      })
+                    }
+                    placeholder="0"
                     className="w-full"
-                    unit="ریال"
+                    unit={currLabel}
                   />
+                  {Number(newTxForm.amountIrr || 0) > 0 && (
+                    <p className="text-[10px] text-slate-500 mt-1 font-mono">
+                      معادل {formatCounterUnitEquivalent(Number(newTxForm.amountIrr || 0), displayCurrency)}
+                    </p>
+                  )}
                 </div>
 
                 <div>
@@ -2161,7 +2202,7 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
                         : 'text-slate-600'
                     }
                   >
-                    {Math.abs(settlingParty.transactionsSummary?.netBalanceIrr || 0).toLocaleString('fa-IR')} ریال
+                    {formatIrrDisplay(Math.abs(settlingParty.transactionsSummary?.netBalanceIrr || 0), displayCurrency)}
                   </span>
                   <span className="text-[11px] font-sans font-bold px-2 py-0.5 rounded-full bg-white border border-slate-300">
                     {(settlingParty.transactionsSummary?.netBalanceIrr || 0) > 0
@@ -2245,19 +2286,24 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">
-                    مبلغ تسویه (ریال) <span className="text-red-500">*</span>
+                    مبلغ تسویه ({currLabel}) <span className="text-red-500">*</span>
                   </label>
                   <PriceInput
                     required
-                    value={settleForm.amountIrr}
-                    onChange={(val) => setSettleForm({ ...settleForm, amountIrr: String(val) })}
-                    placeholder="مبلغ به ریال"
+                    value={irrToDisplayAmount(Number(settleForm.amountIrr || 0), displayCurrency)}
+                    onChange={(val) =>
+                      setSettleForm({
+                        ...settleForm,
+                        amountIrr: String(displayAmountToIrr(val, displayCurrency)),
+                      })
+                    }
+                    placeholder={`مبلغ به ${currLabel}`}
                     className="w-full font-bold text-slate-900"
-                    unit="ریال"
+                    unit={currLabel}
                   />
                   {Number(settleForm.amountIrr) > 0 && (
                     <p className="text-[10px] text-slate-500 mt-1 font-sans">
-                      معادل: {(Number(settleForm.amountIrr) / 10).toLocaleString('fa-IR')} تومان
+                      معادل: {formatCounterUnitEquivalent(Number(settleForm.amountIrr), displayCurrency)}
                     </p>
                   )}
                 </div>
@@ -2408,7 +2454,10 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
                       <label className="block font-semibold text-indigo-950 mb-1">مبلغ هر قسط تقریبی</label>
                       <div className="p-2 rounded bg-white border border-indigo-300 font-mono font-bold text-slate-800">
                         {settleForm.amountIrr && Number(settleForm.amountIrr) > 0
-                          ? Math.round(Number(settleForm.amountIrr) / (settleForm.installmentCount || 1)).toLocaleString('fa-IR') + ' ریال'
+                          ? formatIrrDisplay(
+                              Math.round(Number(settleForm.amountIrr) / (settleForm.installmentCount || 1)),
+                              displayCurrency
+                            )
                           : '-'}
                       </div>
                     </div>

@@ -1,6 +1,6 @@
 /**
  * Mehregan ERP - Standalone & Isolated Electron Desktop Entry Point
- * سامانه حسابداری و مدیریت کسب‌وکار مهرگان - مدخل مستقل دسکتاپ بدون تداخل با سایر برنامه‌ها
+ * سامانه حسابداری و مدیریت کسب‌وکار مهرگان - اجرای مستقل دسکتاپ بدون وابستگی به مرورگر
  */
 
 const { app, BrowserWindow, Menu, shell, dialog } = require('electron');
@@ -12,10 +12,10 @@ const { spawn } = require('child_process');
 const APP_ROOT = __dirname;
 const DATA_DIR = path.join(APP_ROOT, '.mehregan-data');
 const RUNTIME_PORT_FILE = path.join(DATA_DIR, 'runtime-port.json');
+const SERVER_LOG_FILE = path.join(DATA_DIR, 'server.log');
 const ICON_PATH_ICO = path.join(APP_ROOT, 'public', 'mehregan.ico');
 const ICON_PATH_PNG = path.join(APP_ROOT, 'public', 'pwa-192x192.png');
 
-// Isolate Electron identity & userData so other Electron apps NEVER block or share state with Mehregan
 if (!fs.existsSync(DATA_DIR)) {
   fs.mkdirSync(DATA_DIR, { recursive: true });
 }
@@ -32,7 +32,7 @@ let startedServerHere = false;
 function checkIdentity(baseUrl) {
   return new Promise((resolve) => {
     try {
-      const req = http.get(`${baseUrl}/api/app-identity`, { timeout: 1200 }, (res) => {
+      const req = http.get(`${baseUrl}/api/app-identity`, { timeout: 1000 }, (res) => {
         let body = '';
         res.on('data', (chunk) => {
           body += chunk;
@@ -40,7 +40,7 @@ function checkIdentity(baseUrl) {
         res.on('end', () => {
           try {
             const parsed = JSON.parse(body);
-            resolve(parsed && parsed.ok && parsed.app === 'mehregan-erp-suite');
+            resolve(Boolean(parsed && parsed.ok && parsed.app === 'mehregan-erp-suite'));
           } catch {
             resolve(false);
           }
@@ -71,6 +71,20 @@ function readRuntimePortUrl() {
   return null;
 }
 
+function findNodeExecutable() {
+  const candidates = [
+    path.join(APP_ROOT, 'runtime', process.platform === 'win32' ? 'node.exe' : 'node'),
+    process.platform === 'win32' ? 'C:\\Program Files\\nodejs\\node.exe' : '/usr/local/bin/node',
+    process.platform === 'win32' && process.env.LOCALAPPDATA
+      ? path.join(process.env.LOCALAPPDATA, 'Programs', 'node', 'node.exe')
+      : '',
+  ];
+  for (const c of candidates) {
+    if (c && fs.existsSync(c)) return c;
+  }
+  return null;
+}
+
 async function ensureBackendServerRunning() {
   if (process.env.MEHREGAN_SERVER_URL) {
     const ok = await checkIdentity(process.env.MEHREGAN_SERVER_URL);
@@ -83,45 +97,79 @@ async function ensureBackendServerRunning() {
     if (ok) return existingUrl;
   }
 
-  // Spawn isolated backend server on dedicated port 47831 with auto-port fallback & static serving
-  const tsxBin = path.join(
-    APP_ROOT,
-    'node_modules',
-    '.bin',
-    process.platform === 'win32' ? 'tsx.cmd' : 'tsx'
-  );
-  const cmd = fs.existsSync(tsxBin) ? tsxBin : process.execPath;
-  const args = fs.existsSync(tsxBin) ? ['server.ts'] : ['--import', 'tsx', 'server.ts'];
+  const prefPort = process.env.MEHREGAN_PORT_PREF || '47831';
+  const prefUrl = `http://127.0.0.1:${prefPort}`;
+  if (await checkIdentity(prefUrl)) {
+    return prefUrl;
+  }
+
+  try {
+    if (fs.existsSync(RUNTIME_PORT_FILE)) {
+      fs.unlinkSync(RUNTIME_PORT_FILE);
+    }
+  } catch {
+    // ignore stale cleanup errors
+  }
+
+  const tsxCli = path.join(APP_ROOT, 'node_modules', 'tsx', 'dist', 'cli.mjs');
+  if (!fs.existsSync(tsxCli)) {
+    throw new Error('بسته‌های اجرایی برنامه یافت نشدند. لطفاً یک بار فایل SETUP_MEHREGAN.bat را اجرا کنید.');
+  }
+
+  const systemNode = findNodeExecutable();
+  const cmd = systemNode || process.execPath;
+  const args = [tsxCli, path.join(APP_ROOT, 'server.ts')];
+  const hasDist = fs.existsSync(path.join(APP_ROOT, 'dist', 'index.html'));
+  const logOut = fs.openSync(SERVER_LOG_FILE, 'a');
 
   startedServerHere = true;
   serverProcess = spawn(cmd, args, {
     cwd: APP_ROOT,
     windowsHide: true,
-    shell: process.platform === 'win32' && cmd.endsWith('.cmd'),
+    shell: false,
     env: {
       ...process.env,
-      NODE_ENV: fs.existsSync(path.join(APP_ROOT, 'dist')) ? 'production' : 'development',
+      ...(systemNode ? {} : { ELECTRON_RUN_AS_NODE: '1' }),
+      NODE_ENV: hasDist ? 'production' : 'development',
       MEHREGAN_STANDALONE: '1',
       MEHREGAN_AUTO_PORT: '1',
-      MEHREGAN_PORT_PREF: process.env.MEHREGAN_PORT_PREF || '47831',
+      MEHREGAN_PORT_PREF: prefPort,
     },
-    stdio: 'ignore',
+    stdio: ['ignore', logOut, logOut],
   });
 
-  // Poll until Mehregan backend responds cleanly
   const deadline = Date.now() + 25000;
   while (Date.now() < deadline) {
+    if (serverProcess && serverProcess.exitCode !== null) {
+      throw new Error('سرور داخلی مهرگان هنگام اجرا متوقف شد. فایل .mehregan-data/server.log را بررسی کنید.');
+    }
     const candidate = readRuntimePortUrl();
     if (candidate && (await checkIdentity(candidate))) {
       return candidate;
     }
-    await new Promise((r) => setTimeout(r, 350));
+    await new Promise((r) => setTimeout(r, 150));
   }
 
   throw new Error('سرور داخلی مهرگان در زمان مقرر آماده نشد.');
 }
 
-function createMainWindow(serverUrl) {
+function getLoadingHtml() {
+  const html = `<!doctype html>
+<html lang="fa" dir="rtl">
+<head><meta charset="utf-8"><style>
+  body { margin:0; height:100vh; display:flex; align-items:center; justify-content:center;
+    background:#0f172a; color:#f8fafc; font-family:Tahoma,sans-serif; }
+  .box { text-align:center; padding:32px; border-radius:20px; background:#1e293b; border:1px solid #334155; }
+  .spin { width:36px; height:36px; margin:0 auto 16px; border:3px solid #334155;
+    border-top-color:#06b6d4; border-radius:50%; animation:r .8s linear infinite; }
+  @keyframes r { to { transform: rotate(360deg); } }
+</style></head>
+<body><div class="box"><div class="spin"></div><div style="font-size:15px;font-weight:bold;">در حال راه‌اندازی سامانه حسابداری مهرگان...</div><div style="font-size:12px;color:#94a3b8;margin-top:8px;">لطفاً چند لحظه صبر کنید</div></div></body>
+</html>`;
+  return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`;
+}
+
+function createMainWindow() {
   const iconPath = fs.existsSync(ICON_PATH_ICO)
     ? ICON_PATH_ICO
     : fs.existsSync(ICON_PATH_PNG)
@@ -137,7 +185,7 @@ function createMainWindow(serverUrl) {
     icon: iconPath,
     backgroundColor: '#0f172a',
     autoHideMenuBar: true,
-    show: false,
+    show: true,
     webPreferences: {
       nodeIntegration: false,
       contextIsolation: true,
@@ -156,7 +204,7 @@ function createMainWindow(serverUrl) {
         {
           label: 'چاپ صفحه و اسناد (Print)',
           accelerator: 'CmdOrCtrl+P',
-          click: () => mainWindow && mainWindow.webContents.send('trigger-print'),
+          click: () => mainWindow && mainWindow.webContents.print({ printBackground: true }),
         },
         { type: 'separator' },
         {
@@ -196,14 +244,8 @@ function createMainWindow(serverUrl) {
   ];
 
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
-  mainWindow.loadURL(serverUrl);
-
-  mainWindow.once('ready-to-show', () => {
-    if (mainWindow) {
-      mainWindow.maximize();
-      mainWindow.show();
-    }
-  });
+  mainWindow.maximize();
+  mainWindow.loadURL(getLoadingHtml());
 
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     shell.openExternal(url);
@@ -213,6 +255,8 @@ function createMainWindow(serverUrl) {
   mainWindow.on('closed', () => {
     mainWindow = null;
   });
+
+  return mainWindow;
 }
 
 function stopChildServer() {
@@ -238,9 +282,12 @@ if (!gotTheLock) {
   });
 
   app.whenReady().then(async () => {
+    const win = createMainWindow();
     try {
       const serverUrl = await ensureBackendServerRunning();
-      createMainWindow(serverUrl);
+      if (win && !win.isDestroyed()) {
+        await win.loadURL(serverUrl);
+      }
     } catch (err) {
       dialog.showErrorBox(
         'خطا در راه‌اندازی مهرگان',
@@ -251,8 +298,11 @@ if (!gotTheLock) {
 
     app.on('activate', async () => {
       if (BrowserWindow.getAllWindows().length === 0) {
+        const w = createMainWindow();
         const serverUrl = await ensureBackendServerRunning();
-        createMainWindow(serverUrl);
+        if (w && !w.isDestroyed()) {
+          await w.loadURL(serverUrl);
+        }
       }
     });
   });

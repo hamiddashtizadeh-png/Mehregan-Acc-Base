@@ -152,11 +152,13 @@ ${companyLine}
    - هر ردیف کالا شامل: نام دقیق کالا/خدمت، تعداد واقعی، قیمت واحد (فی) و مبلغ کل ردیف است.
    - اگر ارقام لبه جدول به خطوط عمودی جدول چسبیده یا کمی بریده شده‌اند، با کنترل ریاضی «تعداد × قیمت واحد ≈ مبلغ کل ردیف» و مطابقت با «جمع کل / قابل پرداخت» رقم دقیق را بازیابی کن.
 
-۲. تشخیص دقیق واحد پول (ریال در برابر تومان) و مالیات:
+۲. تشخیص دقیق واحد پول (ریال در برابر تومان) و مالیات (حیاتی — هرگز اشتباه نشود):
    - تمام جدول‌ها، هدر ستون‌ها («جمع (ریال)» یا «تومان»)، جمع کل و **مبلغ به حروف** پایین فاکتور را بررسی کن.
-   - اگر سند به **ریال** است (detectedCurrency = "IRR"): **همه مبالغ (قیمت واحد، مبلغ کل ردیف‌ها، تخفیف، مالیات، جمع کل، مبلغ پرداختی) را دقیقاً بر ۱۰ تقسیم کن** تا بر حسب **تومان** برگردانده شوند.
+   - **قانون طلایی نرم‌افزارهای حسابداری ایران (هلو، پرنس، سپیدار، قیاس و...)**: بسیاری از فاکتورهای کامپیوتری ایران کلمه «ریال» را روی ستون چاپ نمی‌کنند؛ اما اگر قیمت‌های کالاها ده‌ها یا صدها میلیون باشد (مثلاً چشمی یا دزدگیر 21,500,000 یا 158,500,000 و جمع کل بالای 100,000,000 یا به حروف دارای «میلیارد» و مثلاً «... و ده» باشد)، سند قطعاً به **ریال** است!
+   - اگر سند به **ریال** است (یا با توجه به نوع کالا قطعاً ریال است): حتماً detectedCurrency = "IRR" قرار بده و **همه مبالغ (قیمت واحد، مبلغ کل ردیف‌ها، تخفیف، مالیات، جمع کل، مبلغ پرداختی) را دقیقاً بر ۱۰ تقسیم کن** تا بر حسب **تومان** برگردانده شوند (مثلاً «1,292,500,010» ریال -> «129,250,001» تومان، «158,500,000» ریال -> «15,850,000» تومان).
    - اگر جمع کل سند ۹٪ یا ۱۰٪ بیشتر از جمع کل ردیف‌هاست (مالیات ارزش افزوده حتی اگر برچسب ردیف آن خالی باشد)، اختلاف را در taxAmountToman قرار بده.
-   - اگر سند به **تومان** است (detectedCurrency = "IRT"): مبالغ را مستقیم بر حسب **تومان** قرار بده.
+   - اگر سند به **تومان** است (detectedCurrency = "IRT"): مبالغ را مستقیم بر حسب **تومان** قرار بده و هرگز یک عدد تومانی را دوباره بر ۱۰ تقسیم نکن.
+   - در summaryFa هم همیشه مبلغ نهایی را شفاف با ذکر «تومان» بنویس.
 
 ۳. تفکیک فروشنده و خریدار و نوع عملیات:
    - در فاکتورهای چاپی که دو بخش «مشخصات فروشنده» و «مشخصات خریدار» دارند (و هر دو دارای فیلد «نام شخص حقیقی/حقوقی» هستند): فروشنده را در sellerName و خریدار را در buyerName بنویس. تبلیغات پایین برگه (مثل نام نرم‌افزار حسابداری یا فروشگاه کامپیوتر چاپ‌شده در حاشیه پایین) را نادیده بگیر!
@@ -311,9 +313,11 @@ ${companyLine}
           .filter((it: any) => it.title || it.totalPriceToman > 0)
       : [];
 
-    const discountToman = parseNum(parsed.discountAmountToman);
-    const taxToman = parseNum(parsed.taxAmountToman);
+    let discountToman = parseNum(parsed.discountAmountToman);
+    let taxToman = parseNum(parsed.taxAmountToman);
     let totalToman = parseNum(parsed.totalAmountToman);
+    let subtotalToman = parseNum(parsed.subtotalToman);
+    let paidToman = parseNum(parsed.paidAmountToman);
     const itemsSum = items.reduce((s: number, it: any) => s + it.totalPriceToman, 0);
 
     // Arithmetic Rial/Toman self-consistency check:
@@ -335,10 +339,48 @@ ${companyLine}
       totalToman = Math.max(0, items.reduce((s: number, it: any) => s + it.totalPriceToman, 0) - discountToman + taxToman);
     }
 
-    const detectedCurrency =
+    let detectedCurrency: 'IRR' | 'IRT' | 'UNKNOWN' =
       parsed.detectedCurrency === 'IRR' || parsed.detectedCurrency === 'IRT'
         ? parsed.detectedCurrency
         : 'UNKNOWN';
+
+    const transcript = normalizeDigits(String(parsed.rawTranscriptFa || ''));
+    const hasExplicitRial = /ریال|rial/i.test(transcript);
+    const hasExplicitToman = /تومان|تومن|toman/i.test(transcript);
+
+    // Check if the model flagged IRR (or transcript shows Rial numbers) but forgot to divide values by 10
+    const rawNumbersInTranscript = (transcript.match(/\d[\d,٬]{4,}/g) || [])
+      .map((s) => Number(s.replace(/[,٬]/g, '')))
+      .filter((n) => Number.isFinite(n) && n >= 10000);
+    const matchesRawRialNumber =
+      totalToman > 100000 && rawNumbersInTranscript.some((rawNum) => Math.abs(rawNum - totalToman) <= 5);
+
+    const looksUnlabelledIranianRial =
+      !hasExplicitToman &&
+      totalToman >= 500_000_000 &&
+      (detectedCurrency === 'IRR' ||
+        hasExplicitRial ||
+        (/میلیارد/.test(transcript) && /(?:و\s*ده|ریال)/.test(transcript)) ||
+        matchesRawRialNumber);
+
+    if (
+      (hasExplicitRial && !hasExplicitToman && detectedCurrency === 'UNKNOWN') ||
+      (looksUnlabelledIranianRial && matchesRawRialNumber)
+    ) {
+      if (matchesRawRialNumber) {
+        items = items.map((it: any) => ({
+          ...it,
+          unitPriceToman: Math.round(it.unitPriceToman / 10),
+          totalPriceToman: Math.round(it.totalPriceToman / 10),
+        }));
+        discountToman = Math.round(discountToman / 10);
+        taxToman = Math.round(taxToman / 10);
+        totalToman = Math.round(totalToman / 10);
+        subtotalToman = Math.round(subtotalToman / 10);
+        paidToman = Math.round(paidToman / 10);
+      }
+      detectedCurrency = 'IRR';
+    }
 
     return {
       analysisEngine: 'GEMINI_VISION',
@@ -355,11 +397,11 @@ ${companyLine}
       dateJalali: normalizeJalaliDate(parsed.dateJalali),
       refNumber: parsed.refNumber ? normalizeDigits(String(parsed.refNumber)) : undefined,
       detectedCurrency,
-      subtotalToman: parseNum(parsed.subtotalToman) || items.reduce((s: number, it: any) => s + it.totalPriceToman, 0),
+      subtotalToman: subtotalToman || items.reduce((s: number, it: any) => s + it.totalPriceToman, 0),
       discountAmountToman: discountToman,
       taxAmountToman: taxToman,
       totalAmountToman: totalToman,
-      paidAmountToman: parseNum(parsed.paidAmountToman),
+      paidAmountToman: paidToman,
       items,
       bankTitle: parsed.bankTitle || undefined,
       accountOrCard: parsed.accountOrCard || undefined,

@@ -1,9 +1,11 @@
 import { LucideIcon } from 'lucide-react';
-import { FoundationDataResponse, PublicUser } from '../../types/foundation';
+import { FoundationDataResponse } from '../../types/foundation';
+import type { ReportCategoryKey } from '../ReportsHubView';
 
 export type WorkspaceTab =
   | 'DASHBOARD'
   | 'BUSINESS_FEATURES_HUB'
+  | 'REPORTS_HUB'
   | 'SALES'
   | 'PURCHASES'
   | 'PARTIES'
@@ -33,13 +35,15 @@ export interface NavItemConfig {
   descriptionFa?: string;
   visible?: boolean;
   requiredRole?: string[];
-  group: 'CORE' | 'COMMERCE' | 'FINANCE' | 'INDUSTRY' | 'SYSTEM';
+  group: 'CORE' | 'COMMERCE' | 'FINANCE' | 'REPORTS' | 'INDUSTRY' | 'SYSTEM';
   isPrimaryModule?: boolean;
 }
 
 export interface ERPLayoutProps {
   activeTab: WorkspaceTab;
   onNavigateTab: (tab: WorkspaceTab) => void;
+  activeReportCategory?: ReportCategoryKey;
+  onOpenReport?: (category: ReportCategoryKey) => void;
   foundationData: FoundationDataResponse | null;
   onRefresh: () => Promise<void>;
   onOpenGlobalSearch: () => void;

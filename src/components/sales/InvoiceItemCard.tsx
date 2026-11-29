@@ -4,6 +4,12 @@ import { QuantityStepper } from '../ui/QuantityStepper';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { PriceInput } from '../PriceInput';
+import {
+  DisplayCurrencyMode,
+  getCurrencyLabel,
+  irrToDisplayAmount,
+  displayAmountToIrr,
+} from '../../utils/currencyUtils';
 
 export interface CartLine {
   itemId: number;
@@ -21,9 +27,10 @@ export interface CartLine {
 export interface InvoiceItemCardProps {
   line: CartLine;
   index: number;
+  displayCurrency?: DisplayCurrencyMode;
   onUpdateQuantity: (index: number, quantity: number) => void;
-  onUpdatePrice: (index: number, priceToman: number) => void;
-  onUpdateDiscount: (index: number, discountToman: number) => void;
+  onUpdatePrice: (index: number, priceDisplay: number) => void;
+  onUpdateDiscount: (index: number, discountDisplay: number) => void;
   onRemove: (index: number) => void;
   onOpenSerialPicker?: (index: number) => void;
 }
@@ -31,16 +38,19 @@ export interface InvoiceItemCardProps {
 export const InvoiceItemCard: React.FC<InvoiceItemCardProps> = ({
   line,
   index,
+  displayCurrency = 'IRT',
   onUpdateQuantity,
   onUpdatePrice,
   onUpdateDiscount,
   onRemove,
   onOpenSerialPicker,
 }) => {
+  const currLabel = getCurrencyLabel(displayCurrency);
   const lineNetIrr = (line.unitPriceIrr - line.discountIrr) * line.quantity + line.vatAmountIrr;
-  const lineNetToman = Math.round(lineNetIrr / 10);
-  const unitPriceToman = Math.round(line.unitPriceIrr / 10);
-  const discountToman = Math.round(line.discountIrr / 10);
+  const lineNetDisplay = irrToDisplayAmount(lineNetIrr, displayCurrency);
+  const unitPriceDisplay = irrToDisplayAmount(line.unitPriceIrr, displayCurrency);
+  const discountDisplay = irrToDisplayAmount(line.discountIrr, displayCurrency);
+  void displayAmountToIrr;
 
   return (
     <div className="bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-2xl p-4 space-y-3.5 shadow-2xs transition-all hover:border-slate-300 dark:hover:border-slate-700">
@@ -124,24 +134,24 @@ export const InvoiceItemCard: React.FC<InvoiceItemCardProps> = ({
 
         {/* Unit Price Input */}
         <div className="flex sm:flex-col items-center sm:items-start justify-between gap-1.5 bg-slate-50/80 dark:bg-slate-850 p-2 sm:p-2.5 rounded-xl border border-slate-200/70 dark:border-slate-800">
-          <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">قیمت واحد (تومان):</span>
+          <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">قیمت واحد ({currLabel}):</span>
           <PriceInput
-            value={unitPriceToman}
+            value={unitPriceDisplay}
             onChange={(val) => onUpdatePrice(index, val)}
             className="w-32 sm:w-full text-xs font-mono font-bold py-1.5 px-2 bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
-            unit="تومان"
+            unit={currLabel}
           />
         </div>
 
         {/* Unit Discount Input */}
         <div className="flex sm:flex-col items-center sm:items-start justify-between gap-1.5 bg-slate-50/80 dark:bg-slate-850 p-2 sm:p-2.5 rounded-xl border border-slate-200/70 dark:border-slate-800">
-          <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">تخفیف واحد (تومان):</span>
+          <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">تخفیف واحد ({currLabel}):</span>
           <PriceInput
-            value={discountToman}
+            value={discountDisplay}
             onChange={(val) => onUpdateDiscount(index, val)}
             className="w-28 sm:w-full text-xs font-mono py-1.5 px-2 bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
             placeholder="۰"
-            unit="تومان"
+            unit={currLabel}
           />
         </div>
       </div>
@@ -151,9 +161,9 @@ export const InvoiceItemCard: React.FC<InvoiceItemCardProps> = ({
         <span className="text-xs font-bold text-emerald-900 dark:text-emerald-300">جمع کل ردیف:</span>
         <div className="flex items-baseline gap-1 text-emerald-700 dark:text-emerald-400">
           <span className="font-black font-mono text-base sm:text-lg tabular-nums">
-            {lineNetToman.toLocaleString('fa-IR')}
+            {lineNetDisplay.toLocaleString('fa-IR')}
           </span>
-          <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">تومان</span>
+          <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">{currLabel}</span>
         </div>
       </div>
     </div>

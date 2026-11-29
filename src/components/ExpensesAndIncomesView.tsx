@@ -29,6 +29,7 @@ import {
 import { exportToExcel, exportToPdf } from '../utils/exportUtils';
 import { QuickMasterModal, QuickAddButton, QuickMasterType } from './QuickMasterModal';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
+import { CollapsibleReportSummary } from './ui';
 
 interface ExpensesAndIncomesViewProps {
   expenses: OperationalExpenseRecord[];
@@ -363,47 +364,52 @@ export function ExpensesAndIncomesView({
       )}
 
       {/* Metrics Row */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs flex items-center justify-between">
-          <div>
-            <span className="text-xs text-slate-500 font-medium">مجموع درآمدهای متفرقه/عملیاتی</span>
-            <div className="text-lg font-black text-emerald-600 mt-1 dir-ltr text-right font-mono">
-              {totalIncomeAmt.toLocaleString('fa-IR')} <span className="text-xs text-slate-500">ریال</span>
+      <CollapsibleReportSummary
+        label="خلاصه گزارش"
+        subtitleFa="جمع درآمدها، هزینه‌های جاری و خالص تراز عملیاتی"
+      >
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs flex items-center justify-between">
+            <div>
+              <span className="text-xs text-slate-500 font-medium">مجموع درآمدهای متفرقه/عملیاتی</span>
+              <div className="text-lg font-black text-emerald-600 mt-1 dir-ltr text-right font-mono">
+                {totalIncomeAmt.toLocaleString('fa-IR')} <span className="text-xs text-slate-500">ریال</span>
+              </div>
+            </div>
+            <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+              <ArrowUpRight className="w-5 h-5" />
             </div>
           </div>
-          <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
-            <ArrowUpRight className="w-5 h-5" />
-          </div>
-        </div>
 
-        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs flex items-center justify-between">
-          <div>
-            <span className="text-xs text-slate-500 font-medium">مجموع هزینه‌های جاری و اداری</span>
-            <div className="text-lg font-black text-rose-600 mt-1 dir-ltr text-right font-mono">
-              {totalExpenseAmt.toLocaleString('fa-IR')} <span className="text-xs text-slate-500">ریال</span>
+          <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs flex items-center justify-between">
+            <div>
+              <span className="text-xs text-slate-500 font-medium">مجموع هزینه‌های جاری و اداری</span>
+              <div className="text-lg font-black text-rose-600 mt-1 dir-ltr text-right font-mono">
+                {totalExpenseAmt.toLocaleString('fa-IR')} <span className="text-xs text-slate-500">ریال</span>
+              </div>
+            </div>
+            <div className="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
+              <ArrowDownRight className="w-5 h-5" />
             </div>
           </div>
-          <div className="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
-            <ArrowDownRight className="w-5 h-5" />
-          </div>
-        </div>
 
-        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs flex items-center justify-between">
-          <div>
-            <span className="text-xs text-slate-500 font-medium">خالص تراز درآمد و هزینه</span>
-            <div
-              className={`text-lg font-black mt-1 dir-ltr text-right font-mono ${
-                netOperatingBal >= 0 ? 'text-blue-700' : 'text-rose-700'
-              }`}
-            >
-              {netOperatingBal.toLocaleString('fa-IR')} <span className="text-xs text-slate-500">ریال</span>
+          <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs flex items-center justify-between">
+            <div>
+              <span className="text-xs text-slate-500 font-medium">خالص تراز درآمد و هزینه</span>
+              <div
+                className={`text-lg font-black mt-1 dir-ltr text-right font-mono ${
+                  netOperatingBal >= 0 ? 'text-blue-700' : 'text-rose-700'
+                }`}
+              >
+                {netOperatingBal.toLocaleString('fa-IR')} <span className="text-xs text-slate-500">ریال</span>
+              </div>
+            </div>
+            <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
+              <TrendingUp className="w-5 h-5" />
             </div>
           </div>
-          <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
-            <TrendingUp className="w-5 h-5" />
-          </div>
         </div>
-      </div>
+      </CollapsibleReportSummary>
 
       {/* 2. Tabs & Filtering Controls */}
       <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs p-5 space-y-4">

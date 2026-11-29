@@ -18,6 +18,13 @@ import { SalesPaymentMethod, WarehouseRecord, BankAccountRecord, CashBoxRecord }
 import { PriceInput } from '../PriceInput';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
+import {
+  DisplayCurrencyMode,
+  getCurrencyLabel,
+  getCurrencyShortLabel,
+  irrToDisplayAmount,
+  displayAmountToIrr,
+} from '../../utils/currencyUtils';
 
 export interface InvoiceSummaryPanelProps {
   warehouses: WarehouseRecord[];
@@ -47,6 +54,7 @@ export interface InvoiceSummaryPanelProps {
   canSubmit: boolean;
   discountInputToman: number;
   onChangeDiscountInputToman: (toman: number) => void;
+  displayCurrency?: DisplayCurrencyMode;
   className?: string;
 }
 
@@ -78,13 +86,16 @@ export const InvoiceSummaryPanel: React.FC<InvoiceSummaryPanelProps> = ({
   canSubmit,
   discountInputToman,
   onChangeDiscountInputToman,
+  displayCurrency = 'IRT',
   className = '',
 }) => {
-  const payableToman = Math.round(totalPayableIrr / 10);
-  const paidToman = Math.round(paidAmountIrr / 10);
-  const grossToman = Math.round(grossSubtotalIrr / 10);
-  const discountToman = Math.round(totalDiscountIrr / 10);
-  const vatToman = Math.round(vatTotalIrr / 10);
+  const currLabel = getCurrencyLabel(displayCurrency);
+  const currShort = getCurrencyShortLabel(displayCurrency);
+  const payableToman = irrToDisplayAmount(totalPayableIrr, displayCurrency);
+  const paidToman = irrToDisplayAmount(paidAmountIrr, displayCurrency);
+  const grossToman = irrToDisplayAmount(grossSubtotalIrr, displayCurrency);
+  const discountToman = irrToDisplayAmount(totalDiscountIrr, displayCurrency);
+  const vatToman = irrToDisplayAmount(vatTotalIrr, displayCurrency);
 
   // Change or debt
   const changeToman = Math.max(0, paidToman - payableToman);
@@ -100,13 +111,15 @@ export const InvoiceSummaryPanel: React.FC<InvoiceSummaryPanelProps> = ({
     onChangePaidAmountIrr(totalPayableIrr);
   };
 
-  const handleQuickRound = (stepToman: number) => {
-    const roundedToman = Math.ceil(payableToman / stepToman) * stepToman;
-    onChangePaidAmountIrr(roundedToman * 10);
+  const handleQuickRound = (stepBaseToman: number) => {
+    const stepDisplay = displayCurrency === 'IRR' ? stepBaseToman * 10 : stepBaseToman;
+    const roundedDisplay = Math.ceil(payableToman / stepDisplay) * stepDisplay;
+    onChangePaidAmountIrr(displayAmountToIrr(roundedDisplay, displayCurrency));
   };
 
-  const handleAddTender = (amountToman: number) => {
-    onChangePaidAmountIrr(paidAmountIrr + amountToman * 10);
+  const handleAddTender = (amountBaseToman: number) => {
+    const addDisplay = displayCurrency === 'IRR' ? amountBaseToman * 10 : amountBaseToman;
+    onChangePaidAmountIrr(paidAmountIrr + displayAmountToIrr(addDisplay, displayCurrency));
   };
 
   const handleQuickZeroCredit = () => {
@@ -261,12 +274,12 @@ export const InvoiceSummaryPanel: React.FC<InvoiceSummaryPanelProps> = ({
               )}
               <span className="font-bold text-[11px] truncate">
                 {isCreditOnly
-                  ? `فروش اعتباری: تماماً نسیه (${payableToman.toLocaleString('fa-IR')} ت)`
+                  ? `فروش اعتباری: تماماً نسیه (${payableToman.toLocaleString('fa-IR')} ${currShort})`
                   : isMixedSettlement
-                  ? `تسویه ترکیبی: ${paidToman.toLocaleString('fa-IR')} ت نقد + ${debtToman.toLocaleString('fa-IR')} ت نسیه`
+                  ? `تسویه ترکیبی: ${paidToman.toLocaleString('fa-IR')} ${currShort} نقد + ${debtToman.toLocaleString('fa-IR')} ${currShort} نسیه`
                   : isOverpaidSettlement
-                  ? `دریافتی مازاد: برگشت ${changeToman.toLocaleString('fa-IR')} ت باقی پول`
-                  : `تسویه نقدی کامل: ${paidToman.toLocaleString('fa-IR')} تومان`}
+                  ? `دریافتی مازاد: برگشت ${changeToman.toLocaleString('fa-IR')} ${currShort} باقی پول`
+                  : `تسویه نقدی کامل: ${paidToman.toLocaleString('fa-IR')} ${currLabel}`}
               </span>
             </div>
             <span className="font-mono text-[10px] font-black shrink-0 tabular-nums">
@@ -306,8 +319,8 @@ export const InvoiceSummaryPanel: React.FC<InvoiceSummaryPanelProps> = ({
           </div>
           <PriceInput
             value={paidToman}
-            onChange={(val) => onChangePaidAmountIrr(val * 10)}
-            unit="تومان"
+            onChange={(val) => onChangePaidAmountIrr(displayAmountToIrr(val, displayCurrency))}
+            unit={currLabel}
             className="w-full text-base font-black font-mono text-emerald-700 dark:text-emerald-400 py-2.5 px-3 bg-slate-50 dark:bg-slate-800 border-slate-300 dark:border-slate-700"
           />
 
@@ -455,7 +468,7 @@ export const InvoiceSummaryPanel: React.FC<InvoiceSummaryPanelProps> = ({
             <PriceInput
               value={discountInputToman}
               onChange={onChangeDiscountInputToman}
-              placeholder="مبلغ تومان..."
+              placeholder={`مبلغ ${currLabel}...`}
               className="w-24 text-xs py-1 px-2"
             />
             <Button
@@ -476,7 +489,7 @@ export const InvoiceSummaryPanel: React.FC<InvoiceSummaryPanelProps> = ({
       <div className="bg-slate-900 text-white rounded-2xl p-4 sm:p-5 space-y-4 shadow-md border border-slate-800">
         <div className="flex items-center justify-between border-b border-slate-800 pb-2 text-xs">
           <span className="font-bold text-slate-400">خلاصه محاسبات مالی فاکتور</span>
-          <span className="font-mono text-[10px] text-slate-500">واحد: تومان</span>
+          <span className="font-mono text-[10px] text-slate-500">واحد: {currLabel}</span>
         </div>
 
         <div className="space-y-2.5 text-xs">
@@ -484,7 +497,7 @@ export const InvoiceSummaryPanel: React.FC<InvoiceSummaryPanelProps> = ({
           <div className="flex justify-between items-center text-slate-300">
             <span>جمع ناخالص اقلام:</span>
             <span className="font-mono font-bold tabular-nums">
-              {grossToman.toLocaleString('fa-IR')} <span className="text-[10px] text-slate-400 font-sans">تومان</span>
+              {grossToman.toLocaleString('fa-IR')} <span className="text-[10px] text-slate-400 font-sans">{currLabel}</span>
             </span>
           </div>
 
@@ -493,7 +506,7 @@ export const InvoiceSummaryPanel: React.FC<InvoiceSummaryPanelProps> = ({
             <div className="flex justify-between items-center text-emerald-400 font-bold">
               <span>تخفیف فاکتور:</span>
               <span className="font-mono tabular-nums">
-                -{discountToman.toLocaleString('fa-IR')} <span className="text-[10px] text-emerald-500 font-sans">تومان</span>
+                -{discountToman.toLocaleString('fa-IR')} <span className="text-[10px] text-emerald-500 font-sans">{currLabel}</span>
               </span>
             </div>
           )}
@@ -503,7 +516,7 @@ export const InvoiceSummaryPanel: React.FC<InvoiceSummaryPanelProps> = ({
             <div className="flex justify-between items-center text-slate-300">
               <span>مالیات بر ارزش افزوده:</span>
               <span className="font-mono tabular-nums">
-                +{vatToman.toLocaleString('fa-IR')} <span className="text-[10px] text-slate-400 font-sans">تومان</span>
+                +{vatToman.toLocaleString('fa-IR')} <span className="text-[10px] text-slate-400 font-sans">{currLabel}</span>
               </span>
             </div>
           )}
@@ -515,7 +528,7 @@ export const InvoiceSummaryPanel: React.FC<InvoiceSummaryPanelProps> = ({
               <span className="text-2xl sm:text-3xl font-black font-mono tabular-nums tracking-tight">
                 {payableToman.toLocaleString('fa-IR')}
               </span>
-              <span className="text-xs font-bold text-slate-400 font-sans">تومان</span>
+              <span className="text-xs font-bold text-slate-400 font-sans">{currLabel}</span>
             </div>
           </div>
 
@@ -524,7 +537,7 @@ export const InvoiceSummaryPanel: React.FC<InvoiceSummaryPanelProps> = ({
             <div className="flex justify-between items-center text-xs text-slate-400 pt-1 border-t border-slate-800/80">
               <span>مبلغ دریافتی صندوق / نقدی:</span>
               <span className="font-mono font-bold text-white tabular-nums">
-                {paidToman.toLocaleString('fa-IR')} <span className="text-[10px] text-slate-400 font-sans">تومان</span>
+                {paidToman.toLocaleString('fa-IR')} <span className="text-[10px] text-slate-400 font-sans">{currLabel}</span>
               </span>
             </div>
           )}
@@ -538,7 +551,7 @@ export const InvoiceSummaryPanel: React.FC<InvoiceSummaryPanelProps> = ({
               <span className="font-bold">مبلغ عودت به مشتری (باقی پول):</span>
             </div>
             <span className="font-mono font-black tabular-nums text-white text-sm">
-              {changeToman.toLocaleString('fa-IR')} <span className="text-[10px] font-sans">تومان</span>
+              {changeToman.toLocaleString('fa-IR')} <span className="text-[10px] font-sans">{currLabel}</span>
             </span>
           </div>
         )}
@@ -550,7 +563,7 @@ export const InvoiceSummaryPanel: React.FC<InvoiceSummaryPanelProps> = ({
               <span className="font-bold">مانده بدهی مشتری (ثبت نسیه دفتری):</span>
             </div>
             <span className="font-mono font-black tabular-nums text-white text-sm">
-              {debtToman.toLocaleString('fa-IR')} <span className="text-[10px] font-sans">تومان</span>
+              {debtToman.toLocaleString('fa-IR')} <span className="text-[10px] font-sans">{currLabel}</span>
             </span>
           </div>
         )}

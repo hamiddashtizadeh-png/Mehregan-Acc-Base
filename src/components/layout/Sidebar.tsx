@@ -21,14 +21,20 @@ import {
   ChevronLeft,
   LogOut,
   FileCheck2,
+  BarChart3,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 import { WorkspaceTab, NavItemConfig } from './types';
 import { FoundationDataResponse, resolveIndustryUiLabels } from '../../types/foundation';
 import { useTheme } from '../../contexts/ThemeContext';
+import { REPORT_CATEGORIES, ReportCategoryKey } from '../ReportsHubView';
 
 interface SidebarProps {
   activeTab: WorkspaceTab;
   onNavigateTab: (tab: WorkspaceTab) => void;
+  activeReportCategory?: ReportCategoryKey;
+  onOpenReport?: (category: ReportCategoryKey) => void;
   foundationData: FoundationDataResponse | null;
   urgentActionCount?: number;
   onLogout: () => void;
@@ -40,12 +46,15 @@ interface SidebarProps {
 export const Sidebar: React.FC<SidebarProps> = ({
   activeTab,
   onNavigateTab,
+  activeReportCategory,
+  onOpenReport,
   foundationData,
   onLogout,
   collapsed,
   onToggleCollapse,
 }) => {
   const { openThemeModal, isDark, accentConfig } = useTheme();
+  const [reportsMenuOpen, setReportsMenuOpen] = React.useState<boolean>(true);
 
   const activeUser = foundationData?.activeUser;
   const industryProfile = foundationData?.industryProfile;
@@ -457,112 +466,208 @@ export const Sidebar: React.FC<SidebarProps> = ({
           if (visibleItems.length === 0) return null;
 
           return (
-            <div key={group.id} className="space-y-1">
-              {!collapsed && (
-                <div className="px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-slate-400 dark:text-slate-500 flex items-center justify-between">
-                  <span>{group.titleFa}</span>
-                </div>
-              )}
-
-              {collapsed && (
-                <div className="w-6 h-px bg-slate-200 dark:bg-slate-800 mx-auto my-2" />
-              )}
-
+            <React.Fragment key={group.id}>
               <div className="space-y-1">
-                {visibleItems.map((item) => {
-                  const Icon = item.icon;
-                  const isActive = activeTab === item.id;
-                  const isPrimaryModule = item.isPrimaryModule || item.id === effectivePrimaryTabId;
+                {!collapsed && (
+                  <div className="px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-slate-400 dark:text-slate-500 flex items-center justify-between">
+                    <span>{group.titleFa}</span>
+                  </div>
+                )}
 
-                  return (
-                    <div key={item.id} className="relative group">
-                      <button
-                        type="button"
-                        onClick={() => onNavigateTab(item.id)}
-                        style={
-                          isPrimaryModule
-                            ? {
-                                backgroundColor: `${primaryThemeColor}18`,
-                                borderColor: `${primaryThemeColor}60`,
-                              }
-                            : isActive
-                            ? {
-                                borderRightColor: accentConfig.hex,
-                              }
-                            : undefined
-                        }
-                        className={`w-full flex items-center gap-3 px-2.5 py-2.5 rounded-xl text-xs transition-all cursor-pointer text-right ${
-                          isPrimaryModule
-                            ? 'border-2 shadow-sm font-black ring-2 ring-emerald-500/20'
-                            : isActive
-                            ? 'bg-slate-100 dark:bg-slate-800/90 text-slate-900 dark:text-white font-extrabold border-r-3 shadow-2xs'
-                            : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100/80 dark:hover:bg-slate-800/60 font-medium'
-                        } ${collapsed ? 'justify-center px-0' : ''}`}
-                      >
-                        <Icon
-                          style={{
-                            color: isPrimaryModule
-                              ? primaryThemeColor
-                              : isActive
-                              ? accentConfig.hex
-                              : undefined,
-                          }}
-                          className={`w-4.5 h-4.5 shrink-0 transition-colors ${
-                            isPrimaryModule || isActive
-                              ? 'stroke-[2.5]'
-                              : 'text-slate-400 dark:text-slate-500 group-hover:text-slate-700 dark:group-hover:text-slate-200'
-                          }`}
-                        />
+                {collapsed && (
+                  <div className="w-6 h-px bg-slate-200 dark:bg-slate-800 mx-auto my-2" />
+                )}
 
-                        {!collapsed && (
-                          <div className="flex-1 flex items-center justify-between min-w-0">
-                            <span
-                              className={`truncate ${
-                                isPrimaryModule
-                                  ? 'font-black text-slate-900 dark:text-white text-xs'
-                                  : ''
-                              }`}
-                            >
-                              {item.titleFa}
-                            </span>
-                            {item.badgeFa && (
-                              <span
-                                style={
-                                  isPrimaryModule
-                                    ? { backgroundColor: primaryThemeColor, color: '#ffffff' }
-                                    : undefined
+                <div className="space-y-1">
+                  {visibleItems.map((item) => {
+                    const Icon = item.icon;
+                    const isActive = activeTab === item.id;
+                    const isPrimaryModule = item.isPrimaryModule || item.id === effectivePrimaryTabId;
+
+                    return (
+                      <div key={item.id} className="relative group">
+                        <button
+                          type="button"
+                          onClick={() => onNavigateTab(item.id)}
+                          style={
+                            isPrimaryModule
+                              ? {
+                                  backgroundColor: `${primaryThemeColor}18`,
+                                  borderColor: `${primaryThemeColor}60`,
                                 }
-                                className={`text-[9px] font-extrabold px-2 py-0.5 rounded-full shrink-0 shadow-2xs ${
-                                  item.badgeColor ||
-                                  'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                              : isActive
+                              ? {
+                                  borderRightColor: accentConfig.hex,
+                                }
+                              : undefined
+                          }
+                          className={`w-full flex items-center gap-3 px-2.5 py-2.5 rounded-xl text-xs transition-all cursor-pointer text-right ${
+                            isPrimaryModule
+                              ? 'border-2 shadow-sm font-black ring-2 ring-emerald-500/20'
+                              : isActive
+                              ? 'bg-slate-100 dark:bg-slate-800/90 text-slate-900 dark:text-white font-extrabold border-r-3 shadow-2xs'
+                              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100/80 dark:hover:bg-slate-800/60 font-medium'
+                          } ${collapsed ? 'justify-center px-0' : ''}`}
+                        >
+                          <Icon
+                            style={{
+                              color: isPrimaryModule
+                                ? primaryThemeColor
+                                : isActive
+                                ? accentConfig.hex
+                                : undefined,
+                            }}
+                            className={`w-4.5 h-4.5 shrink-0 transition-colors ${
+                              isPrimaryModule || isActive
+                                ? 'stroke-[2.5]'
+                                : 'text-slate-400 dark:text-slate-500 group-hover:text-slate-700 dark:group-hover:text-slate-200'
+                            }`}
+                          />
+
+                          {!collapsed && (
+                            <div className="flex-1 flex items-center justify-between min-w-0">
+                              <span
+                                className={`truncate ${
+                                  isPrimaryModule
+                                    ? 'font-black text-slate-900 dark:text-white text-xs'
+                                    : ''
                                 }`}
                               >
-                                {item.badgeFa}
+                                {item.titleFa}
                               </span>
-                            )}
+                              {item.badgeFa && (
+                                <span
+                                  style={
+                                    isPrimaryModule
+                                      ? { backgroundColor: primaryThemeColor, color: '#ffffff' }
+                                      : undefined
+                                  }
+                                  className={`text-[9px] font-extrabold px-2 py-0.5 rounded-full shrink-0 shadow-2xs ${
+                                    item.badgeColor ||
+                                    'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                                  }`}
+                                >
+                                  {item.badgeFa}
+                                </span>
+                              )}
+                            </div>
+                          )}
+                        </button>
+
+                        {/* Tooltip on hover when collapsed */}
+                        {collapsed && (
+                          <div className="fixed right-[80px] hidden group-hover:flex items-center z-50 pointer-events-none transition-all">
+                            <div className="bg-slate-900 text-white border border-slate-700 text-xs font-bold px-3 py-1.5 rounded-xl shadow-xl whitespace-nowrap">
+                              <span>{item.titleFa}</span>
+                              <span
+                                style={{ color: primaryThemeColor }}
+                                className="text-[10px] block font-normal"
+                              >
+                                {isPrimaryModule ? 'ماژول اصلی صنف فعال' : group.titleFa}
+                              </span>
+                            </div>
                           </div>
                         )}
-                      </button>
-
-                      {/* Tooltip on hover when collapsed */}
-                      {collapsed && (
-                        <div className="fixed right-[80px] hidden group-hover:flex items-center z-50 pointer-events-none transition-all">
-                          <div className="bg-slate-900 text-white border border-slate-700 text-xs font-bold px-3 py-1.5 rounded-xl shadow-xl whitespace-nowrap">
-                            <span>{item.titleFa}</span>
-                            <span
-                              style={{ color: primaryThemeColor }}
-                              className="text-[10px] block font-normal"
-                            >
-                              {isPrimaryModule ? 'ماژول اصلی صنف فعال' : group.titleFa}
-                            </span>
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
-            </div>
+
+              {/* Dedicated Categorized Reports Menu docked on the Right Sidebar right after FINANCE */}
+              {group.id === 'FINANCE' && (
+                <div className="space-y-1">
+                  {!collapsed ? (
+                    <button
+                      type="button"
+                      onClick={() => setReportsMenuOpen((prev) => !prev)}
+                      className="w-full px-2.5 py-1.5 rounded-lg text-[11px] font-black text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800/70 flex items-center justify-between cursor-pointer transition-colors"
+                    >
+                      <span className="flex items-center gap-1.5">
+                        <BarChart3 className="w-3.5 h-3.5 text-cyan-600 dark:text-cyan-400" />
+                        <span>گزارش‌های جامع (به‌تفکیک)</span>
+                      </span>
+                      {reportsMenuOpen ? (
+                        <ChevronUp className="w-3.5 h-3.5 text-slate-400" />
+                      ) : (
+                        <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+                      )}
+                    </button>
+                  ) : (
+                    <div className="relative group">
+                      <button
+                        type="button"
+                        onClick={() => onNavigateTab('REPORTS_HUB')}
+                        style={
+                          activeTab === 'REPORTS_HUB'
+                            ? { borderRightColor: accentConfig.hex }
+                            : undefined
+                        }
+                        className={`w-full flex items-center justify-center py-2.5 rounded-xl text-xs transition-all cursor-pointer ${
+                          activeTab === 'REPORTS_HUB'
+                            ? 'bg-slate-100 dark:bg-slate-800/90 text-slate-900 dark:text-white font-extrabold border-r-3 shadow-2xs'
+                            : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100/80 dark:hover:bg-slate-800/60'
+                        }`}
+                      >
+                        <BarChart3
+                          style={{ color: activeTab === 'REPORTS_HUB' ? accentConfig.hex : undefined }}
+                          className="w-4.5 h-4.5 shrink-0"
+                        />
+                      </button>
+                      <div className="fixed right-[80px] hidden group-hover:flex items-center z-50 pointer-events-none">
+                        <div className="bg-slate-900 text-white border border-slate-700 text-xs font-bold px-3 py-1.5 rounded-xl shadow-xl whitespace-nowrap">
+                          <span>مرکز گزارش‌های جامع</span>
+                          <span style={{ color: primaryThemeColor }} className="text-[10px] block font-normal">
+                            فروش، خرید، انبار، اشخاص، خزانه، سود و زیان
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {!collapsed && reportsMenuOpen && (
+                    <div className="space-y-0.5 pr-1">
+                      {REPORT_CATEGORIES.map((cat) => {
+                        const CatIcon = cat.icon;
+                        const isReportActive =
+                          activeTab === 'REPORTS_HUB' && activeReportCategory === cat.key;
+                        return (
+                          <button
+                            key={cat.key}
+                            type="button"
+                            onClick={() => {
+                              if (onOpenReport) {
+                                onOpenReport(cat.key);
+                              } else {
+                                onNavigateTab('REPORTS_HUB');
+                              }
+                            }}
+                            style={
+                              isReportActive
+                                ? { borderRightColor: accentConfig.hex }
+                                : undefined
+                            }
+                            className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-xs transition-colors cursor-pointer text-right ${
+                              isReportActive
+                                ? 'bg-slate-100 dark:bg-slate-800/90 text-slate-900 dark:text-white font-extrabold border-r-3'
+                                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100/80 dark:hover:bg-slate-800/60 font-medium'
+                            }`}
+                          >
+                            <CatIcon
+                              style={{ color: isReportActive ? accentConfig.hex : undefined }}
+                              className={`w-4 h-4 shrink-0 ${
+                                isReportActive ? '' : 'text-slate-400 dark:text-slate-500'
+                              }`}
+                            />
+                            <span className="truncate">{cat.shortTitleFa}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
+            </React.Fragment>
           );
         })}
       </div>

@@ -47,6 +47,7 @@ import { QuickMasterModal, QuickAddButton, QuickMasterType } from './QuickMaster
 import { PriceInput } from './PriceInput';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 import { InstallerRemoteAndSheetHub } from './InstallerRemoteAndSheetHub';
+import { CollapsibleReportSummary } from './ui';
 import {
   getRequisitionPresets,
   learnRequisitionItems,
@@ -1520,47 +1521,52 @@ export const InstallationManagementView: React.FC<InstallationManagementViewProp
       {activeModuleTab === 'SERVICES' && (
         <>
           {/* KPI Cards */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
-              <div className="flex items-center justify-between text-xs text-slate-500">
-                <span>کل سفارشات نصب</span>
-                <Layers className="h-4 w-4 text-slate-400" />
+          <CollapsibleReportSummary
+            label="خلاصه گزارش"
+            subtitleFa="آمار سفارشات نصب، پروژه‌های در انتظار و تکمیل‌شده"
+          >
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
+                <div className="flex items-center justify-between text-xs text-slate-500">
+                  <span>کل سفارشات نصب</span>
+                  <Layers className="h-4 w-4 text-slate-400" />
+                </div>
+                <div className="text-xl font-extrabold text-slate-900 mt-2 font-mono">
+                  {metrics.totalCount} <span className="text-xs font-normal text-slate-500">پرونده</span>
+                </div>
               </div>
-              <div className="text-xl font-extrabold text-slate-900 mt-2 font-mono">
-                {metrics.totalCount} <span className="text-xs font-normal text-slate-500">پرونده</span>
-              </div>
-            </div>
 
-            <div className="bg-amber-50/60 border border-amber-200/80 rounded-xl p-4 shadow-sm">
-              <div className="flex items-center justify-between text-xs text-amber-800 font-medium">
-                <span>در انتظار تخصیص نصاب</span>
-                <Clock className="h-4 w-4 text-amber-600" />
+              <div className="bg-amber-50/60 border border-amber-200/80 rounded-xl p-4 shadow-sm">
+                <div className="flex items-center justify-between text-xs text-amber-800 font-medium">
+                  <span>در انتظار تخصیص نصاب</span>
+                  <Clock className="h-4 w-4 text-amber-600" />
+                </div>
+                <div className="text-xl font-extrabold text-amber-950 mt-2 font-mono">
+                  {metrics.pendingCount} <span className="text-xs font-normal text-amber-800">پروژه</span>
+                </div>
               </div>
-              <div className="text-xl font-extrabold text-amber-950 mt-2 font-mono">
-                {metrics.pendingCount} <span className="text-xs font-normal text-amber-800">پروژه</span>
-              </div>
-            </div>
 
-            <div className="bg-indigo-50/60 border border-indigo-200/80 rounded-xl p-4 shadow-sm">
-              <div className="flex items-center justify-between text-xs text-indigo-800 font-medium">
-                <span>در حال اجرا / تخصیص‌یافته</span>
-                <Wrench className="h-4 w-4 text-indigo-600" />
+              <div className="bg-indigo-50/60 border border-indigo-200/80 rounded-xl p-4 shadow-sm">
+                <div className="flex items-center justify-between text-xs text-indigo-800 font-medium">
+                  <span>در حال اجرا / تخصیص‌یافته</span>
+                  <Wrench className="h-4 w-4 text-indigo-600" />
+                </div>
+                <div className="text-xl font-extrabold text-indigo-950 mt-2 font-mono">
+                  {metrics.inProgressCount} <span className="text-xs font-normal text-indigo-800">پروژه</span>
+                </div>
               </div>
-              <div className="text-xl font-extrabold text-indigo-950 mt-2 font-mono">
-                {metrics.inProgressCount} <span className="text-xs font-normal text-indigo-800">پروژه</span>
-              </div>
-            </div>
 
-            <div className="bg-emerald-50/60 border border-emerald-200/80 rounded-xl p-4 shadow-sm">
-              <div className="flex items-center justify-between text-xs text-emerald-800 font-medium">
-                <span>تکمیل و تحویل نهایی</span>
-                <CheckCircle className="h-4 w-4 text-emerald-600" />
-              </div>
-              <div className="text-xl font-extrabold text-emerald-950 mt-2 font-mono">
-                {metrics.completedCount} <span className="text-xs font-normal text-emerald-800">پروژه</span>
+              <div className="bg-emerald-50/60 border border-emerald-200/80 rounded-xl p-4 shadow-sm">
+                <div className="flex items-center justify-between text-xs text-emerald-800 font-medium">
+                  <span>تکمیل و تحویل نهایی</span>
+                  <CheckCircle className="h-4 w-4 text-emerald-600" />
+                </div>
+                <div className="text-xl font-extrabold text-emerald-950 mt-2 font-mono">
+                  {metrics.completedCount} <span className="text-xs font-normal text-emerald-800">پروژه</span>
+                </div>
               </div>
             </div>
-          </div>
+          </CollapsibleReportSummary>
 
           {/* Filter & Search Bar */}
           <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm flex flex-wrap items-center justify-between gap-4">

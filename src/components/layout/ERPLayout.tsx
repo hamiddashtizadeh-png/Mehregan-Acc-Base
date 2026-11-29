@@ -20,6 +20,8 @@ const SIDEBAR_COLLAPSED_STORAGE_KEY = 'mehregan_erp_sidebar_collapsed';
 export const ERPLayout: React.FC<ERPLayoutProps> = ({
   activeTab,
   onNavigateTab,
+  activeReportCategory,
+  onOpenReport,
   foundationData,
   onRefresh,
   onOpenGlobalSearch,
@@ -82,6 +84,8 @@ export const ERPLayout: React.FC<ERPLayoutProps> = ({
       <Sidebar
         activeTab={activeTab}
         onNavigateTab={onNavigateTab}
+        activeReportCategory={activeReportCategory}
+        onOpenReport={onOpenReport}
         foundationData={foundationData}
         urgentActionCount={urgentActionCount}
         onLogout={onLogout}

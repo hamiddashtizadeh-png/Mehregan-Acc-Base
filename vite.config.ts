@@ -91,6 +91,16 @@ export default defineConfig(() => {
       allowedHosts: true,
       hmr: false,
       ws: false,
+      watch: {
+        ignored: [
+          /[\\/]\.mehregan-data([\\/]|$)/,
+          /[\\/]browser-profile([\\/]|$)/,
+          /[\\/]electron-profile([\\/]|$)/,
+          /[\\/]dist-installer([\\/]|$)/,
+          /[\\/]dist([\\/]|$)/,
+          /\.tmp$/i,
+        ],
+      },
     },
   };
 });

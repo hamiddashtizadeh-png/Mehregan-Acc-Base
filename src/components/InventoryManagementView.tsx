@@ -43,6 +43,12 @@ import {
   User,
 } from 'lucide-react';
 import { exportToExcel, exportToPdf } from '../utils/exportUtils';
+import {
+  getDisplayCurrencyMode,
+  getCurrencyLabel,
+  getCurrencyShortLabel,
+  irrToDisplayAmount,
+} from '../utils/currencyUtils';
 import { QuickMasterModal, QuickAddButton, QuickMasterType } from './QuickMasterModal';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 import { PriceInput } from './PriceInput';
@@ -66,6 +72,7 @@ import {
   Badge,
   Modal,
   StatCard,
+  CollapsibleReportSummary,
 } from './ui';
 import {
   FoundationDataResponse,
@@ -119,6 +126,10 @@ const SERIAL_STATUS_META: Record<SerialStatus, { labelFa: string; variant: 'succ
 };
 
 export function InventoryManagementView({ foundationData, onRefresh }: InventoryManagementViewProps) {
+  const displayCurrency = getDisplayCurrencyMode(foundationData.settings);
+  const currLabel = getCurrencyLabel(displayCurrency);
+  const currShort = getCurrencyShortLabel(displayCurrency);
+
   const [subTab, setSubTab] = useState<SubTab>('ITEMS');
   const [loading, setLoading] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
@@ -308,13 +319,14 @@ export function InventoryManagementView({ foundationData, onRefresh }: Inventory
   const loadAllInventoryData = async () => {
     try {
       setLoading(true);
+      const t = Date.now();
       const [itemsRes, catsRes, brandsRes, unitsRes, whRes, sumRes] = await Promise.all([
-        fetch('/api/inventory/items').then((r) => r.json()),
-        fetch('/api/inventory/categories').then((r) => r.json()),
-        fetch('/api/inventory/brands').then((r) => r.json()),
-        fetch('/api/inventory/units').then((r) => r.json()),
-        fetch('/api/inventory/warehouses').then((r) => r.json()),
-        fetch('/api/inventory/summary').then((r) => r.json()),
+        fetch(`/api/inventory/items?_t=${t}`, { cache: 'no-store' }).then((r) => r.json()),
+        fetch(`/api/inventory/categories?_t=${t}`, { cache: 'no-store' }).then((r) => r.json()),
+        fetch(`/api/inventory/brands?_t=${t}`, { cache: 'no-store' }).then((r) => r.json()),
+        fetch(`/api/inventory/units?_t=${t}`, { cache: 'no-store' }).then((r) => r.json()),
+        fetch(`/api/inventory/warehouses?_t=${t}`, { cache: 'no-store' }).then((r) => r.json()),
+        fetch(`/api/inventory/summary?_t=${t}`, { cache: 'no-store' }).then((r) => r.json()),
       ]);
 
       if (itemsRes.ok) setItems(itemsRes.items || []);
@@ -329,6 +341,22 @@ export function InventoryManagementView({ foundationData, onRefresh }: Inventory
       setLoading(false);
     }
   };
+
+  useEffect(() => {
+    setItems(foundationData.items || []);
+    setCategories(foundationData.itemCategories || []);
+    setBrands(foundationData.itemBrands || []);
+    setUnits(foundationData.itemUnits || []);
+    setWarehouses(foundationData.warehouses || []);
+    setTransfers(foundationData.inventoryTransfers || []);
+  }, [
+    foundationData.items,
+    foundationData.itemCategories,
+    foundationData.itemBrands,
+    foundationData.itemUnits,
+    foundationData.warehouses,
+    foundationData.inventoryTransfers,
+  ]);
 
   useEffect(() => {
     loadAllInventoryData();
@@ -778,60 +806,65 @@ export function InventoryManagementView({ foundationData, onRefresh }: Inventory
       )}
 
       {/* --------------------------------------------------------------------- */}
-      {/* 1. TOP STATISTICAL DASHBOARD (کارت‌های آماری حرفه‌ای)                  */}
+      {/* 1. TOP STATISTICAL DASHBOARD (کارت‌های آماری - مخفی پیش‌فرض)            */}
       {/* --------------------------------------------------------------------- */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
-        {/* Total Catalog Items */}
-        <StatCard
-          title="کل اقلام کاتالوگ"
-          value={items.length.toLocaleString('fa-IR')}
-          unit="قلم کالا"
-          icon={<Boxes className="w-5 h-5 text-indigo-500" />}
-          description={`${items.filter((i) => i.status === 'ACTIVE').length.toLocaleString('fa-IR')} کالا در حال گردش`}
-          variant="primary"
-        />
+      <CollapsibleReportSummary
+        label="خلاصه گزارش"
+        subtitleFa="تعداد اقلام کاتالوگ، ارزش موجودی انبار، نقطه سفارش و سریال‌ها"
+      >
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+          {/* Total Catalog Items */}
+          <StatCard
+            title="کل اقلام کاتالوگ"
+            value={items.length.toLocaleString('fa-IR')}
+            unit="قلم کالا"
+            icon={<Boxes className="w-5 h-5 text-indigo-500" />}
+            description={`${items.filter((i) => i.status === 'ACTIVE').length.toLocaleString('fa-IR')} کالا در حال گردش`}
+            variant="primary"
+          />
 
-        {/* Total Stock Valuation */}
-        <StatCard
-          title="ارزش ریالی موجودی"
-          value={(summaryStats.totalValuationIrr / 10).toLocaleString('fa-IR')}
-          unit="تومان"
-          icon={<DollarSign className="w-5 h-5 text-emerald-500" />}
-          description={`${summaryStats.totalValuationIrr.toLocaleString('fa-IR')} ریال`}
-          variant="emerald"
-          valueClassName="text-[22px] font-mono not-italic font-bold"
-        />
+          {/* Total Stock Valuation */}
+          <StatCard
+            title="ارزش موجودی انبار"
+            value={irrToDisplayAmount(summaryStats.totalValuationIrr, displayCurrency).toLocaleString('fa-IR')}
+            unit={currLabel}
+            icon={<DollarSign className="w-5 h-5 text-emerald-500" />}
+            description={displayCurrency === 'IRR' ? `${irrToDisplayAmount(summaryStats.totalValuationIrr, 'IRT').toLocaleString('fa-IR')} تومان` : `${summaryStats.totalValuationIrr.toLocaleString('fa-IR')} ریال`}
+            variant="emerald"
+            valueClassName="text-[22px] font-mono not-italic font-bold"
+          />
 
-        {/* Low Stock Warning */}
-        <StatCard
-          title="هشدار نقطه سفارش"
-          value={summaryStats.lowStockItemsCount.toLocaleString('fa-IR')}
-          unit="قلم بحرانی"
-          icon={<AlertTriangle className="w-5 h-5 text-amber-500" />}
-          description="اقلام نیازمند صدور سفارش خرید"
-          variant={summaryStats.lowStockItemsCount > 0 ? 'warning' : 'default'}
-        />
+          {/* Low Stock Warning */}
+          <StatCard
+            title="هشدار نقطه سفارش"
+            value={summaryStats.lowStockItemsCount.toLocaleString('fa-IR')}
+            unit="قلم بحرانی"
+            icon={<AlertTriangle className="w-5 h-5 text-amber-500" />}
+            description="اقلام نیازمند صدور سفارش خرید"
+            variant={summaryStats.lowStockItemsCount > 0 ? 'warning' : 'default'}
+          />
 
-        {/* Serialized Units */}
-        <StatCard
-          title="واحدهای سریال‌دار"
-          value={summaryStats.activeSerialsCount.toLocaleString('fa-IR')}
-          unit="دستگاه فعال"
-          icon={<Barcode className="w-5 h-5 text-purple-500" />}
-          description="موجود در انبارها با شناسه یکتا"
-          variant="purple"
-        />
+          {/* Serialized Units */}
+          <StatCard
+            title="واحدهای سریال‌دار"
+            value={summaryStats.activeSerialsCount.toLocaleString('fa-IR')}
+            unit="دستگاه فعال"
+            icon={<Barcode className="w-5 h-5 text-purple-500" />}
+            description="موجود در انبارها با شناسه یکتا"
+            variant="purple"
+          />
 
-        {/* Warehouses Count */}
-        <StatCard
-          title="انبارها و شعب فعال"
-          value={warehouses.length.toLocaleString('fa-IR')}
-          unit="انبار مستقل"
-          icon={<Warehouse className="w-5 h-5 text-blue-500" />}
-          description="مرکزی، خدمات، ترانزیت و پروژه‌ها"
-          variant="default"
-        />
-      </div>
+          {/* Warehouses Count */}
+          <StatCard
+            title="انبارها و شعب فعال"
+            value={warehouses.length.toLocaleString('fa-IR')}
+            unit="انبار مستقل"
+            icon={<Warehouse className="w-5 h-5 text-blue-500" />}
+            description="مرکزی، خدمات، ترانزیت و پروژه‌ها"
+            variant="default"
+          />
+        </div>
+      </CollapsibleReportSummary>
 
       {/* --------------------------------------------------------------------- */}
       {/* 2. SUBTABS NAVIGATION & PRIMARY ACTIONS                               */}
@@ -1032,7 +1065,7 @@ export function InventoryManagementView({ foundationData, onRefresh }: Inventory
                       exportData,
                       {
                         docNumber: `REP-STOCK-${Date.now().toString().slice(-6)}`,
-                        summaryFa: `تعداد اقلام فهرست‌شده: ${filteredItems.length} قلم کالا | مجموع ارزش موجودی: ${(filteredItems.reduce((acc, i) => acc + (i.totalStock || 0) * (i.purchasePriceIrr || 0), 0) / 10).toLocaleString()} تومان`,
+                        summaryFa: `تعداد اقلام فهرست‌شده: ${filteredItems.length} قلم کالا | مجموع ارزش موجودی: ${irrToDisplayAmount(filteredItems.reduce((acc, i) => acc + (i.totalStock || 0) * (i.purchasePriceIrr || 0), 0), displayCurrency).toLocaleString('fa-IR')} ${currLabel}`,
                       }
                     );
                   }}
@@ -1132,10 +1165,10 @@ export function InventoryManagementView({ foundationData, onRefresh }: Inventory
                           موجودی کل
                         </ResizableTh>
                         <ResizableTh colKey="buyPrice" width={itemColWidths.buyPrice} onStartResize={startItemResize} className="text-left">
-                          قیمت خرید (تومان)
+                          قیمت خرید ({currLabel})
                         </ResizableTh>
                         <ResizableTh colKey="sellPrice" width={itemColWidths.sellPrice} onStartResize={startItemResize} className="text-left">
-                          قیمت فروش (تومان)
+                          قیمت فروش ({currLabel})
                         </ResizableTh>
                         <ResizableTh colKey="status" width={itemColWidths.status} onStartResize={startItemResize} className="text-center">
                           وضعیت
@@ -1210,11 +1243,11 @@ export function InventoryManagementView({ foundationData, onRefresh }: Inventory
                           </TableCell>
 
                           <TableCell className="text-left font-mono">
-                            {(item.purchasePriceIrr / 10).toLocaleString('fa-IR')}
+                            {irrToDisplayAmount(item.purchasePriceIrr || 0, displayCurrency).toLocaleString('fa-IR')}
                           </TableCell>
 
                           <TableCell className="text-left font-mono font-black text-emerald-700 dark:text-emerald-400">
-                            {(item.salePriceIrr / 10).toLocaleString('fa-IR')}
+                            {irrToDisplayAmount(item.salePriceIrr || 0, displayCurrency).toLocaleString('fa-IR')}
                           </TableCell>
 
                           <TableCell className="text-center">
@@ -1300,6 +1333,7 @@ export function InventoryManagementView({ foundationData, onRefresh }: Inventory
                       onEdit={openEditItemModal}
                       onToggleStatus={handleToggleItemStatus}
                       onDelete={handleDeleteItem}
+                      displayCurrency={displayCurrency}
                     />
                   ))}
                 </div>
@@ -1342,12 +1376,12 @@ export function InventoryManagementView({ foundationData, onRefresh }: Inventory
                         docNumber: k.docNumber,
                         partyWarehouse: k.partyNameFa || k.warehouseTitleFa || '-',
                         inQty: k.qtyIn || '-',
-                        inRate: k.qtyIn && k.unitCostIrr ? (k.unitCostIrr / 10).toLocaleString() : '-',
+                        inRate: k.qtyIn && k.unitCostIrr ? irrToDisplayAmount(k.unitCostIrr, displayCurrency) : '-',
                         outQty: k.qtyOut || '-',
-                        outRate: k.qtyOut && k.unitCostIrr ? (k.unitCostIrr / 10).toLocaleString() : '-',
+                        outRate: k.qtyOut && k.unitCostIrr ? irrToDisplayAmount(k.unitCostIrr, displayCurrency) : '-',
                         balanceQty: k.runningBalance,
-                        balanceRate: (k.unitCostIrr / 10).toLocaleString(),
-                        totalValuation: (k.totalCostIrr / 10).toLocaleString(),
+                        balanceRate: irrToDisplayAmount(k.unitCostIrr, displayCurrency),
+                        totalValuation: irrToDisplayAmount(k.totalCostIrr, displayCurrency),
                       }));
 
                       exportToExcel(
@@ -1359,12 +1393,12 @@ export function InventoryManagementView({ foundationData, onRefresh }: Inventory
                           { header: 'شماره سند', key: 'docNumber', width: 16 },
                           { header: 'طرف حساب / انبار', key: 'partyWarehouse', width: 22 },
                           { header: 'وارده (تعداد)', key: 'inQty', width: 12 },
-                          { header: 'نرخ وارده (تومان)', key: 'inRate', width: 16 },
+                          { header: `نرخ وارده (${currLabel})`, key: 'inRate', width: 16 },
                           { header: 'صادره (تعداد)', key: 'outQty', width: 12 },
-                          { header: 'نرخ صادره (تومان)', key: 'outRate', width: 16 },
+                          { header: `نرخ صادره (${currLabel})`, key: 'outRate', width: 16 },
                           { header: 'مانده تعدادی', key: 'balanceQty', width: 14 },
-                          { header: 'نرخ میانگین (تومان)', key: 'balanceRate', width: 18 },
-                          { header: 'ارزش مانده (تومان)', key: 'totalValuation', width: 20 },
+                          { header: `نرخ میانگین (${currLabel})`, key: 'balanceRate', width: 18 },
+                          { header: `ارزش مانده (${currLabel})`, key: 'totalValuation', width: 20 },
                         ],
                         exportData
                       );
@@ -1451,13 +1485,13 @@ export function InventoryManagementView({ foundationData, onRefresh }: Inventory
                 <div>
                   <span className="text-slate-400 block text-[10px]">آخرین بهای واحد خرید:</span>
                   <span className="font-mono font-bold text-slate-900 dark:text-slate-100">
-                    {(selectedKardexItem.purchasePriceIrr / 10).toLocaleString('fa-IR')} تومان
+                    {irrToDisplayAmount(selectedKardexItem.purchasePriceIrr || 0, displayCurrency).toLocaleString('fa-IR')} {currLabel}
                   </span>
                 </div>
                 <div>
                   <span className="text-slate-400 block text-[10px]">ارزش برآوردی موجودی:</span>
                   <span className="font-mono font-black text-emerald-700 dark:text-emerald-400">
-                    {(((selectedKardexItem.totalStock ?? 0) * selectedKardexItem.purchasePriceIrr) / 10).toLocaleString('fa-IR')} تومان
+                    {irrToDisplayAmount((selectedKardexItem.totalStock ?? 0) * (selectedKardexItem.purchasePriceIrr || 0), displayCurrency).toLocaleString('fa-IR')} {currLabel}
                   </span>
                 </div>
               </div>
@@ -1485,12 +1519,12 @@ export function InventoryManagementView({ foundationData, onRefresh }: Inventory
                           <TableHead>شماره سند</TableHead>
                           <TableHead>طرف حساب / شرح</TableHead>
                           <TableHead className="text-center bg-emerald-50/50 dark:bg-emerald-950/20">وارده (تعداد)</TableHead>
-                          <TableHead className="text-left bg-emerald-50/50 dark:bg-emerald-950/20">نرخ وارده (تومان)</TableHead>
+                          <TableHead className="text-left bg-emerald-50/50 dark:bg-emerald-950/20">نرخ وارده ({currLabel})</TableHead>
                           <TableHead className="text-center bg-rose-50/50 dark:bg-rose-950/20">صادره (تعداد)</TableHead>
-                          <TableHead className="text-left bg-rose-50/50 dark:bg-rose-950/20">نرخ صادره (تومان)</TableHead>
+                          <TableHead className="text-left bg-rose-50/50 dark:bg-rose-950/20">نرخ صادره ({currLabel})</TableHead>
                           <TableHead className="text-center bg-blue-50/50 dark:bg-blue-950/20">مانده (تعداد)</TableHead>
-                          <TableHead className="text-left bg-blue-50/50 dark:bg-blue-950/20">نرخ میانگین (تومان)</TableHead>
-                          <TableHead className="text-left bg-blue-50/50 dark:bg-blue-950/20">ارزش کل مانده (تومان)</TableHead>
+                          <TableHead className="text-left bg-blue-50/50 dark:bg-blue-950/20">نرخ میانگین ({currLabel})</TableHead>
+                          <TableHead className="text-left bg-blue-50/50 dark:bg-blue-950/20">ارزش کل مانده ({currLabel})</TableHead>
                         </TableRow>
                       </TableHeader>
                       <TableBody>
@@ -1514,7 +1548,7 @@ export function InventoryManagementView({ foundationData, onRefresh }: Inventory
                               {k.qtyIn ? k.qtyIn.toLocaleString('fa-IR') : '-'}
                             </TableCell>
                             <TableCell className="text-left font-mono text-emerald-700 bg-emerald-50/30 dark:bg-emerald-950/10">
-                              {k.qtyIn ? (k.unitCostIrr / 10).toLocaleString('fa-IR') : '-'}
+                              {k.qtyIn ? irrToDisplayAmount(k.unitCostIrr, displayCurrency).toLocaleString('fa-IR') : '-'}
                             </TableCell>
 
                             {/* Outbound */}
@@ -1522,7 +1556,7 @@ export function InventoryManagementView({ foundationData, onRefresh }: Inventory
                               {k.qtyOut ? k.qtyOut.toLocaleString('fa-IR') : '-'}
                             </TableCell>
                             <TableCell className="text-left font-mono text-rose-700 bg-rose-50/30 dark:bg-rose-950/10">
-                              {k.qtyOut ? (k.unitCostIrr / 10).toLocaleString('fa-IR') : '-'}
+                              {k.qtyOut ? irrToDisplayAmount(k.unitCostIrr, displayCurrency).toLocaleString('fa-IR') : '-'}
                             </TableCell>
 
                             {/* Balance */}
@@ -1530,10 +1564,10 @@ export function InventoryManagementView({ foundationData, onRefresh }: Inventory
                               {k.runningBalance.toLocaleString('fa-IR')}
                             </TableCell>
                             <TableCell className="text-left font-mono font-bold text-slate-900 dark:text-slate-100 bg-blue-50/30 dark:bg-blue-950/10">
-                              {(k.unitCostIrr / 10).toLocaleString('fa-IR')}
+                              {irrToDisplayAmount(k.unitCostIrr, displayCurrency).toLocaleString('fa-IR')}
                             </TableCell>
                             <TableCell className="text-left font-mono font-black text-emerald-700 dark:text-emerald-400 bg-blue-50/30 dark:bg-blue-950/10">
-                              {(k.totalCostIrr / 10).toLocaleString('fa-IR')}
+                              {irrToDisplayAmount(k.totalCostIrr, displayCurrency).toLocaleString('fa-IR')}
                             </TableCell>
                           </TableRow>
                         ))}
@@ -1567,14 +1601,14 @@ export function InventoryManagementView({ foundationData, onRefresh }: Inventory
                             <div className="p-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800">
                               <span className="text-[10px] text-emerald-800 dark:text-emerald-300 block">وارده:</span>
                               <span className="font-mono font-bold text-emerald-700">
-                                {k.qtyIn} عدد @ {(k.unitCostIrr / 10).toLocaleString('fa-IR')} ت
+                                {k.qtyIn} عدد @ {irrToDisplayAmount(k.unitCostIrr, displayCurrency).toLocaleString('fa-IR')} {currShort}
                               </span>
                             </div>
                           ) : (
                             <div className="p-2 rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800">
                               <span className="text-[10px] text-rose-800 dark:text-rose-300 block">صادره:</span>
                               <span className="font-mono font-bold text-rose-700">
-                                {k.qtyOut} عدد @ {(k.unitCostIrr / 10).toLocaleString('fa-IR')} ت
+                                {k.qtyOut} عدد @ {irrToDisplayAmount(k.unitCostIrr, displayCurrency).toLocaleString('fa-IR')} {currShort}
                               </span>
                             </div>
                           )}
@@ -2138,6 +2172,7 @@ export function InventoryManagementView({ foundationData, onRefresh }: Inventory
           setListsManagerTab(type);
         }}
         enableHardwareMacTracking={enableHardwareMacTracking}
+        displayCurrency={displayCurrency}
       />
 
       {/* --------------------------------------------------------------------- */}
@@ -2158,6 +2193,7 @@ export function InventoryManagementView({ foundationData, onRefresh }: Inventory
           else if (type === 'PARTY') setQuickMasterType('PARTY');
         }}
         enableHardwareMacTracking={enableHardwareMacTracking}
+        displayCurrency={displayCurrency}
       />
 
       {/* --------------------------------------------------------------------- */}

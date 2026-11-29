@@ -37,11 +37,13 @@ import { MobileElectronicsManagementView } from './components/MobileElectronicsM
 import { ServicesContractingView } from './components/ServicesContractingView';
 import { InstallerPortalView } from './components/InstallerPortalView';
 import { MehreganInvoiceAddonView } from './addons/mehregan-invoice/MehreganInvoiceAddonView';
+import { ReportsHubView, ReportCategoryKey } from './components/ReportsHubView';
 import { Button, Card } from './components/ui';
 
 export default function App() {
   // Industry Profiles Supported: SUPERMARKET_GROCERY, RETAIL_GENERAL, CCTV_SECURITY
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('DASHBOARD');
+  const [activeReportCategory, setActiveReportCategory] = useState<ReportCategoryKey>('PROFIT_LOSS');
   const [foundationData, setFoundationData] = useState<FoundationDataResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [networkError, setNetworkError] = useState<string | null>(null);
@@ -194,8 +196,19 @@ export default function App() {
     const handleUnauthenticated = () => {
       setFoundationData(null);
     };
+    const handleFoundationReplace = (e: Event) => {
+      const detail = (e as CustomEvent<FoundationDataResponse>).detail;
+      if (detail && detail.activeUser) {
+        setFoundationData(detail);
+        setNetworkError(null);
+      }
+    };
     window.addEventListener('mehregan:unauthenticated', handleUnauthenticated);
-    return () => window.removeEventListener('mehregan:unauthenticated', handleUnauthenticated);
+    window.addEventListener('mehregan:foundation-data-replace', handleFoundationReplace);
+    return () => {
+      window.removeEventListener('mehregan:unauthenticated', handleUnauthenticated);
+      window.removeEventListener('mehregan:foundation-data-replace', handleFoundationReplace);
+    };
   }, [fetchFoundationData]);
 
   const enableInstallationServices =
@@ -417,6 +430,11 @@ export default function App() {
       <ERPLayout
         activeTab={activeTab}
         onNavigateTab={(tab) => setActiveTab(tab)}
+        activeReportCategory={activeReportCategory}
+        onOpenReport={(cat) => {
+          setActiveReportCategory(cat);
+          setActiveTab('REPORTS_HUB');
+        }}
         foundationData={foundationData}
         onRefresh={fetchFoundationData}
         onOpenGlobalSearch={() => setIsGlobalSearchOpen(true)}
@@ -437,6 +455,14 @@ export default function App() {
             onRefresh={fetchFoundationData}
             onNavigateTab={(tab) => setActiveTab(tab as WorkspaceTab)}
             onOpenOperations={() => {}}
+          />
+        )}
+        {activeTab === 'REPORTS_HUB' && (
+          <ReportsHubView
+            foundationData={foundationData}
+            activeCategory={activeReportCategory}
+            onSelectCategory={setActiveReportCategory}
+            onNavigateTab={(tab) => setActiveTab(tab)}
           />
         )}
         {activeTab === 'BUSINESS_FEATURES_HUB' && (

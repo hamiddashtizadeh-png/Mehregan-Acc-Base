@@ -37,6 +37,20 @@ import {
   Scale,
 } from 'lucide-react';
 import { exportToExcel, exportToPdf } from '../utils/exportUtils';
+import {
+  exportSalesInvoicesForTransfer,
+  downloadSalesExcelTemplate,
+  parseSalesInvoicesExcelFile,
+  ImportedSalesInvoicePayload,
+} from '../utils/invoiceExcelUtils';
+import {
+  getDisplayCurrencyMode,
+  getCurrencyLabel,
+  getCurrencyShortLabel,
+  irrToDisplayAmount,
+  displayAmountToIrr,
+  formatIrrDisplay,
+} from '../utils/currencyUtils';
 import { printHtmlContent, downloadInvoiceHtml } from '../utils/printUtils';
 import { QuickMasterModal, QuickAddButton, QuickMasterType } from './QuickMasterModal';
 import { PriceInput } from './PriceInput';
@@ -65,6 +79,7 @@ import {
   StatCard,
   QuantityStepper,
   Modal,
+  CollapsibleReportSummary,
 } from './ui';
 import { CustomerSelector } from './sales/CustomerSelector';
 import { InvoiceItemCard } from './sales/InvoiceItemCard';
@@ -94,9 +109,25 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
   foundationData,
   onRefresh,
 }) => {
+  const displayCurrency = getDisplayCurrencyMode(foundationData.settings);
+  const currLabel = getCurrencyLabel(displayCurrency);
+  const currShort = getCurrencyShortLabel(displayCurrency);
+
   const [activeSubTab, setActiveSubTab] = useState<SalesSubTab>('QUICK_POS');
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const [isMobileSummaryOpen, setIsMobileSummaryOpen] = useState(false);
+
+  // Excel Transfer Import States
+  const salesExcelInputRef = useRef<HTMLInputElement>(null);
+  const [salesExcelImportModalOpen, setSalesExcelImportModalOpen] = useState(false);
+  const [salesExcelImportInvoices, setSalesExcelImportInvoices] = useState<ImportedSalesInvoicePayload[]>([]);
+  const [salesExcelImportErrors, setSalesExcelImportErrors] = useState<string[]>([]);
+  const [salesExcelDetectedUnit, setSalesExcelDetectedUnit] = useState<string>('تومان');
+  const [salesExcelSkipDuplicates, setSalesExcelSkipDuplicates] = useState(true);
+  const [salesExcelSkipInventory, setSalesExcelSkipInventory] = useState(false);
+  const [salesExcelRecordTreasury, setSalesExcelRecordTreasury] = useState(false);
+  const [salesExcelBankId, setSalesExcelBankId] = useState<number>(foundationData.bankAccounts?.[0]?.id || 0);
+  const [isImportingSalesExcel, setIsImportingSalesExcel] = useState(false);
 
   // Resizable Columns Hooks
   const { columnWidths: invColWidths, startResizing: startInvResize } = useColumnResizable({
@@ -338,8 +369,8 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
     });
   };
 
-  const handleApplyGlobalDiscountAmount = (amountToman: number) => {
-    const totalDiscountIrr = amountToman * 10;
+  const handleApplyGlobalDiscountAmount = (amountDisplay: number) => {
+    const totalDiscountIrr = displayAmountToIrr(amountDisplay, displayCurrency);
     if (cartLines.length === 0 || totalDiscountIrr <= 0 || cartGrossSubtotal <= 0) return;
     setCartLines((prev) => {
       return prev.map((l) => {
@@ -372,6 +403,73 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
 
   const handleAddQuickCash = (amountToman: number) => {
     setPosPaidAmount((prev) => prev + amountToman * 10);
+  };
+
+  const handleSalesExcelSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setFeedback(null);
+    try {
+      const parsed = await parseSalesInvoicesExcelFile(file);
+      if (!parsed.ok && parsed.invoices.length === 0) {
+        setFeedback({
+          type: 'error',
+          message: parsed.errors[0] || 'هیچ فاکتور فروش معتبری در فایل اکسل یافت نشد.',
+        });
+        return;
+      }
+      setSalesExcelImportInvoices(parsed.invoices);
+      setSalesExcelImportErrors(parsed.errors);
+      setSalesExcelDetectedUnit(parsed.detectedUnitLabel);
+      setSalesExcelImportModalOpen(true);
+    } catch (err: unknown) {
+      setFeedback({
+        type: 'error',
+        message: err instanceof Error ? err.message : 'خطا در خواندن فایل اکسل فاکتورهای فروش.',
+      });
+    }
+  };
+
+  const handleConfirmSalesExcelImport = async () => {
+    if (salesExcelImportInvoices.length === 0) return;
+    setIsImportingSalesExcel(true);
+    setFeedback(null);
+    try {
+      const res = await fetch('/api/sales/invoices/import-excel', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          invoices: salesExcelImportInvoices.map(({ previewTotalIrr: _pt, ...rest }) => rest),
+          skipDuplicates: salesExcelSkipDuplicates,
+          skipInventoryMovement: salesExcelSkipInventory,
+          recordTreasuryPayments: salesExcelRecordTreasury,
+          targetBankAccountId: salesExcelBankId,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        throw new Error(data.messageFa || 'خطا در ورود فاکتورهای فروش از اکسل.');
+      }
+      const errNote =
+        Array.isArray(data.errors) && data.errors.length > 0
+          ? ` (${data.errors.length} ردیف با خطا مواجه شد: ${data.errors[0]})`
+          : '';
+      setFeedback({
+        type: 'success',
+        message: (data.messageFa || 'ورود اکسل فاکتورهای فروش با موفقیت انجام شد.') + errNote,
+      });
+      setSalesExcelImportModalOpen(false);
+      setSalesExcelImportInvoices([]);
+      onRefresh();
+    } catch (err: unknown) {
+      setFeedback({
+        type: 'error',
+        message: err instanceof Error ? err.message : 'خطا در ورود فاکتورهای فروش از اکسل.',
+      });
+    } finally {
+      setIsImportingSalesExcel(false);
+    }
   };
 
   // Catalog shortcuts
@@ -1004,7 +1102,7 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
 
       setFeedback({
         type: 'success',
-        message: `رسید دریافت «${data.receipt.receiptNumber}» به مبلغ ${receiptAmount.toLocaleString()} ریال با موفقیت ثبت شد.`,
+        message: `رسید دریافت «${data.receipt.receiptNumber}» به مبلغ ${formatIrrDisplay(receiptAmount, displayCurrency)} با موفقیت ثبت شد.`,
       });
       setShowPaymentModal(null);
       onRefresh();
@@ -1146,44 +1244,49 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
         </div>
       )}
 
-      {/* KPI Cards (Visible across tabs) using StatCard */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <StatCard
-          title="مجموع فروش دوره"
-          value={(kpiTotalSales / 10).toLocaleString('fa-IR')}
-          unit="تومان"
-          icon={<DollarSign className="w-5 h-5" />}
-          color="blue"
-          subtitle={`${salesInvoices.filter((i) => i.status !== 'CANCELLED').length.toLocaleString('fa-IR')} فاکتور رسمی ثبت‌شده`}
-        />
+      {/* KPI Cards (Hidden by default until user checks خلاصه گزارش) */}
+      <CollapsibleReportSummary
+        label="خلاصه گزارش"
+        subtitleFa="جمع فروش دوره، بهای تمام‌شده، سود ناخالص و مانده طلب"
+      >
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <StatCard
+            title="مجموع فروش دوره"
+            value={irrToDisplayAmount(kpiTotalSales, displayCurrency).toLocaleString('fa-IR')}
+            unit={currLabel}
+            icon={<DollarSign className="w-5 h-5" />}
+            color="blue"
+            subtitle={`${salesInvoices.filter((i) => i.status !== 'CANCELLED').length.toLocaleString('fa-IR')} فاکتور رسمی ثبت‌شده`}
+          />
 
-        <StatCard
-          title="بهای تمام‌شده (COGS)"
-          value={(kpiTotalCogs / 10).toLocaleString('fa-IR')}
-          unit="تومان"
-          icon={<Package className="w-5 h-5" />}
-          color="amber"
-          subtitle="بهای تاریخی خروج انبار"
-        />
+          <StatCard
+            title="بهای تمام‌شده (COGS)"
+            value={irrToDisplayAmount(kpiTotalCogs, displayCurrency).toLocaleString('fa-IR')}
+            unit={currLabel}
+            icon={<Package className="w-5 h-5" />}
+            color="amber"
+            subtitle="بهای تاریخی خروج انبار"
+          />
 
-        <StatCard
-          title="سود ناخالص فروش"
-          value={(kpiGrossProfit / 10).toLocaleString('fa-IR')}
-          unit="تومان"
-          icon={<TrendingUp className="w-5 h-5" />}
-          color="emerald"
-          subtitle={`حاشیه سود ناخالص: ${kpiTotalSales > 0 ? Math.round((kpiGrossProfit / kpiTotalSales) * 100) : 0}٪`}
-        />
+          <StatCard
+            title="سود ناخالص فروش"
+            value={irrToDisplayAmount(kpiGrossProfit, displayCurrency).toLocaleString('fa-IR')}
+            unit={currLabel}
+            icon={<TrendingUp className="w-5 h-5" />}
+            color="emerald"
+            subtitle={`حاشیه سود ناخالص: ${kpiTotalSales > 0 ? Math.round((kpiGrossProfit / kpiTotalSales) * 100) : 0}٪`}
+          />
 
-        <StatCard
-          title="مانده طلب از خریداران"
-          value={(kpiRemainingDebt / 10).toLocaleString('fa-IR')}
-          unit="تومان"
-          icon={<Receipt className="w-5 h-5" />}
-          color="rose"
-          subtitle="اسناد نسیه و تسویه‌نشده"
-        />
-      </div>
+          <StatCard
+            title="مانده طلب از خریداران"
+            value={irrToDisplayAmount(kpiRemainingDebt, displayCurrency).toLocaleString('fa-IR')}
+            unit={currLabel}
+            icon={<Receipt className="w-5 h-5" />}
+            color="rose"
+            subtitle="اسناد نسیه و تسویه‌نشده"
+          />
+        </div>
+      </CollapsibleReportSummary>
 
       {/* SUBTAB GOLD: GOLD COLLEAGUE DUAL LEDGER & WEIGHT BARTER */}
       {activeSubTab === 'GOLD_COLLEAGUE' && (
@@ -1345,7 +1448,7 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                         </div>
                         <div className="text-left shrink-0 flex items-center gap-2.5">
                           <p className="text-xs font-black font-mono" style={{ color: 'var(--theme-primary)' }}>
-                            {((item.salePriceIrr || 0) / 10).toLocaleString()} تومان
+                            {formatIrrDisplay(item.salePriceIrr || 0, displayCurrency)}
                           </p>
                           {isSelected ? (
                             <span className="inline-flex items-center gap-1 text-[10px] btn-primary-theme font-extrabold px-2.5 py-0.5 rounded-lg shadow-xs">
@@ -1431,8 +1534,8 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                         </div>
                         <div className="mt-2 pt-1.5 border-t border-slate-200/60 flex items-center justify-between">
                           <span className="text-[11px] font-black text-blue-700 font-mono">
-                            {((item.salePriceIrr || 0) / 10).toLocaleString()}{' '}
-                            <span className="text-[9px] font-normal text-slate-500">تومان</span>
+                            {irrToDisplayAmount(item.salePriceIrr || 0, displayCurrency).toLocaleString('fa-IR')}{' '}
+                            <span className="text-[9px] font-normal text-slate-500">{currLabel}</span>
                           </span>
                           <span className="text-[9px] px-1.5 py-0.5 rounded bg-white text-emerald-700 font-bold border border-slate-200">
                             + افزودن
@@ -1456,6 +1559,7 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                   setQuickMasterDefaultRole('CUSTOMER');
                   setQuickMasterType('PARTY');
                 }}
+                displayCurrency={displayCurrency}
               />
             </div>
 
@@ -1497,9 +1601,14 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                         key={idx}
                         line={line}
                         index={idx}
+                        displayCurrency={displayCurrency}
                         onUpdateQuantity={(i, qty) => handleUpdateCartLine(i, 'quantity', qty)}
-                        onUpdatePrice={(i, prcToman) => handleUpdateCartLine(i, 'unitPriceIrr', prcToman * 10)}
-                        onUpdateDiscount={(i, dscToman) => handleUpdateCartLine(i, 'discountIrr', dscToman * 10)}
+                        onUpdatePrice={(i, prcDisplay) =>
+                          handleUpdateCartLine(i, 'unitPriceIrr', displayAmountToIrr(prcDisplay, displayCurrency))
+                        }
+                        onUpdateDiscount={(i, dscDisplay) =>
+                          handleUpdateCartLine(i, 'discountIrr', displayAmountToIrr(dscDisplay, displayCurrency))
+                        }
                         onRemove={handleRemoveFromCart}
                         onOpenSerialPicker={(i) => setSerialPickerLineIndex(i)}
                       />
@@ -1514,9 +1623,9 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                           <th className="px-3 py-3 text-center w-12">#</th>
                           <th className="px-4 py-3">شرح و کد کالا</th>
                           <th className="px-3 py-3 text-center">تعداد (تیراژ)</th>
-                          <th className="px-3 py-3">قیمت واحد (تومان)</th>
-                          <th className="px-3 py-3">تخفیف واحد (تومان)</th>
-                          <th className="px-4 py-3">جمع ردیف (تومان)</th>
+                          <th className="px-3 py-3">قیمت واحد ({currLabel})</th>
+                          <th className="px-3 py-3">تخفیف واحد ({currLabel})</th>
+                          <th className="px-4 py-3">جمع ردیف ({currLabel})</th>
                           <th className="px-3 py-3 text-center">عملیات</th>
                         </tr>
                       </thead>
@@ -1574,29 +1683,29 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
 
                               <td className="px-3 py-3.5">
                                 <PriceInput
-                                  value={line.unitPriceIrr / 10}
+                                  value={irrToDisplayAmount(line.unitPriceIrr, displayCurrency)}
                                   onChange={(val) =>
-                                    handleUpdateCartLine(idx, 'unitPriceIrr', val * 10)
+                                    handleUpdateCartLine(idx, 'unitPriceIrr', displayAmountToIrr(val, displayCurrency))
                                   }
                                   className="w-28 px-2 py-1 text-xs"
-                                  unit="تومان"
+                                  unit={currLabel}
                                 />
                               </td>
 
                               <td className="px-3 py-3.5">
                                 <PriceInput
-                                  value={line.discountIrr / 10}
+                                  value={irrToDisplayAmount(line.discountIrr, displayCurrency)}
                                   onChange={(val) =>
-                                    handleUpdateCartLine(idx, 'discountIrr', val * 10)
+                                    handleUpdateCartLine(idx, 'discountIrr', displayAmountToIrr(val, displayCurrency))
                                   }
                                   className="w-24 px-2 py-1 text-xs"
                                   placeholder="۰"
-                                  unit="تومان"
+                                  unit={currLabel}
                                 />
                               </td>
 
                               <td className="px-4 py-3.5 font-black font-mono text-emerald-700 dark:text-emerald-400 text-sm tabular-nums">
-                                {(lineNet / 10).toLocaleString('fa-IR')}
+                                {irrToDisplayAmount(lineNet, displayCurrency).toLocaleString('fa-IR')}
                               </td>
 
                               <td className="px-3 py-3.5 text-center">
@@ -1635,6 +1744,7 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                 setQuickMasterDefaultRole('CUSTOMER');
                 setQuickMasterType('PARTY');
               }}
+              displayCurrency={displayCurrency}
             />
 
             {/* Financial Summary & Checkout Panel */}
@@ -1666,6 +1776,7 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
               canSubmit={cartLines.length > 0}
               discountInputToman={posDiscountInputToman}
               onChangeDiscountInputToman={setPosDiscountInputToman}
+              displayCurrency={displayCurrency}
             />
           </div>
         </div>
@@ -1682,15 +1793,15 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                 </span>
                 {cartTotalDiscount > 0 && (
                   <span className="text-[10px] font-mono text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 px-1.5 py-0.2 rounded-md font-bold">
-                    تخفیف: {(cartTotalDiscount / 10).toLocaleString('fa-IR')} ت
+                    تخفیف: {irrToDisplayAmount(cartTotalDiscount, displayCurrency).toLocaleString('fa-IR')} {currShort}
                   </span>
                 )}
               </div>
               <div className="flex items-baseline gap-1 mt-0.5">
                 <span className="font-black font-mono text-lg text-emerald-700 dark:text-emerald-400 tabular-nums">
-                  {(cartTotalPayable / 10).toLocaleString('fa-IR')}
+                  {irrToDisplayAmount(cartTotalPayable, displayCurrency).toLocaleString('fa-IR')}
                 </span>
-                <span className="text-xs font-bold text-slate-500 dark:text-slate-400">تومان</span>
+                <span className="text-xs font-bold text-slate-500 dark:text-slate-400">{currLabel}</span>
               </div>
             </div>
             <Button
@@ -1724,6 +1835,7 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                 setQuickMasterDefaultRole('CUSTOMER');
                 setQuickMasterType('PARTY');
               }}
+              displayCurrency={displayCurrency}
             />
 
             <InvoiceSummaryPanel
@@ -1757,6 +1869,7 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
               canSubmit={cartLines.length > 0}
               discountInputToman={posDiscountInputToman}
               onChangeDiscountInputToman={setPosDiscountInputToman}
+              displayCurrency={displayCurrency}
             />
           </div>
         </Modal>
@@ -1771,7 +1884,45 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
               <span>فهرست فاکتورهای رسمی و فروش سریع ({salesInvoices.length.toLocaleString('fa-IR')} فاکتور)</span>
             </h3>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                ref={salesExcelInputRef}
+                type="file"
+                accept=".xlsx,.xls,.csv"
+                onChange={handleSalesExcelSelected}
+                className="hidden"
+              />
+              <button
+                type="button"
+                onClick={() => exportSalesInvoicesForTransfer(salesInvoices, displayCurrency)}
+                disabled={salesInvoices.length === 0}
+                className="px-3.5 py-1.5 bg-indigo-50 hover:bg-indigo-100 disabled:opacity-50 dark:bg-indigo-950/40 dark:hover:bg-indigo-900/40 text-indigo-700 dark:text-indigo-300 text-xs font-bold rounded-xl border border-indigo-200 dark:border-indigo-800 flex items-center gap-1.5 cursor-pointer transition-colors shadow-2xs"
+                title="خروجی اکسل کامل (فاکتورها + اقلام) جهت انتقال بین دو سیستم"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5 text-indigo-600" />
+                خروجی اکسل انتقال
+              </button>
+
+              <button
+                type="button"
+                onClick={() => salesExcelInputRef.current?.click()}
+                className="px-3.5 py-1.5 bg-blue-50 hover:bg-blue-100 dark:bg-blue-950/40 dark:hover:bg-blue-900/40 text-blue-700 dark:text-blue-300 text-xs font-bold rounded-xl border border-blue-200 dark:border-blue-800 flex items-center gap-1.5 cursor-pointer transition-colors shadow-2xs"
+                title="وارد کردن فاکتورهای فروش از فایل اکسل"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5 text-blue-600" />
+                ورود اکسل فاکتورها
+              </button>
+
+              <button
+                type="button"
+                onClick={() => downloadSalesExcelTemplate(displayCurrency)}
+                className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold rounded-xl border border-slate-200 dark:border-slate-700 flex items-center gap-1.5 cursor-pointer transition-colors shadow-2xs"
+                title="دانلود فایل قالب نمونه اکسل برای ورود فاکتورهای فروش"
+              >
+                <Download className="w-3.5 h-3.5" />
+                قالب اکسل
+              </button>
+
               <button
                 type="button"
                 onClick={() => {
@@ -1785,10 +1936,10 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                         : 'فروش عادی',
                     customerTitleFa: inv.customerTitleFa,
                     dateJalali: inv.dateJalali,
-                    totalToman: (inv.totalInvoiceAmountIrr / 10).toLocaleString(),
-                    cogsToman: (inv.totalCogsIrr / 10).toLocaleString(),
-                    paidToman: (inv.paidAmountIrr / 10).toLocaleString(),
-                    remainingToman: (inv.remainingBalanceIrr / 10).toLocaleString(),
+                    totalToman: irrToDisplayAmount(inv.totalInvoiceAmountIrr, displayCurrency).toLocaleString(),
+                    cogsToman: irrToDisplayAmount(inv.totalCogsIrr, displayCurrency).toLocaleString(),
+                    paidToman: irrToDisplayAmount(inv.paidAmountIrr, displayCurrency).toLocaleString(),
+                    remainingToman: irrToDisplayAmount(inv.remainingBalanceIrr, displayCurrency).toLocaleString(),
                     status:
                       inv.status === 'PAID'
                         ? 'تسویه کامل'
@@ -1807,20 +1958,20 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                       { header: 'نوع فروش', key: 'invoiceType', width: 16 },
                       { header: 'مشتری', key: 'customerTitleFa', width: 26 },
                       { header: 'تاریخ', key: 'dateJalali', width: 14 },
-                      { header: 'مبلغ کل (تومان)', key: 'totalToman', width: 18 },
-                      { header: 'بهای تمام‌شده (تومان)', key: 'cogsToman', width: 18 },
-                      { header: 'دریافتی (تومان)', key: 'paidToman', width: 18 },
-                      { header: 'مانده بدهی (تومان)', key: 'remainingToman', width: 18 },
+                      { header: `مبلغ کل (${currLabel})`, key: 'totalToman', width: 18 },
+                      { header: `بهای تمام‌شده (${currLabel})`, key: 'cogsToman', width: 18 },
+                      { header: `دریافتی (${currLabel})`, key: 'paidToman', width: 18 },
+                      { header: `مانده بدهی (${currLabel})`, key: 'remainingToman', width: 18 },
                       { header: 'وضعیت', key: 'status', width: 14 },
                     ],
                     exportData
                   );
                 }}
                 className="px-3.5 py-1.5 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:hover:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300 text-xs font-bold rounded-xl border border-emerald-200 dark:border-emerald-800 flex items-center gap-1.5 cursor-pointer transition-colors shadow-2xs"
-                title="دانلود خروجی اکسل فاکتورها"
+                title="دانلود خروجی اکسل خلاصه فاکتورها"
               >
                 <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
-                خروجی اکسل (Excel)
+                خروجی خلاصه Excel
               </button>
 
               <button
@@ -1830,9 +1981,9 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                     invoiceNumber: inv.invoiceNumber,
                     customerTitleFa: inv.customerTitleFa,
                     dateJalali: inv.dateJalali,
-                    totalToman: `${(inv.totalInvoiceAmountIrr / 10).toLocaleString()} تومان`,
-                    paidToman: `${(inv.paidAmountIrr / 10).toLocaleString()} تومان`,
-                    remainingToman: `${(inv.remainingBalanceIrr / 10).toLocaleString()} تومان`,
+                    totalToman: formatIrrDisplay(inv.totalInvoiceAmountIrr, displayCurrency),
+                    paidToman: formatIrrDisplay(inv.paidAmountIrr, displayCurrency),
+                    remainingToman: formatIrrDisplay(inv.remainingBalanceIrr, displayCurrency),
                     status: inv.status === 'PAID' ? 'تسویه کامل' : inv.status === 'PARTIALLY_PAID' ? 'پرداخت جزئی' : 'صادر شده',
                   }));
 
@@ -1850,7 +2001,7 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                     exportData,
                     {
                       docNumber: `REP-SALES-${Date.now().toString().slice(-6)}`,
-                      summaryFa: `تعداد کل فاکتورها: ${salesInvoices.length} فقره | مجموع فروش: ${(salesInvoices.reduce((s, i) => s + i.totalInvoiceAmountIrr, 0) / 10).toLocaleString()} تومان`,
+                      summaryFa: `تعداد کل فاکتورها: ${salesInvoices.length} فقره | مجموع فروش: ${formatIrrDisplay(salesInvoices.reduce((s, i) => s + i.totalInvoiceAmountIrr, 0), displayCurrency)}`,
                     }
                   );
                 }}
@@ -1871,7 +2022,7 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                   <ResizableTh colKey="saleType" width={invColWidths.saleType} onStartResize={startInvResize}>نوع فروش</ResizableTh>
                   <ResizableTh colKey="customer" width={invColWidths.customer} onStartResize={startInvResize}>مشتری</ResizableTh>
                   <ResizableTh colKey="date" width={invColWidths.date} onStartResize={startInvResize}>تاریخ</ResizableTh>
-                  <ResizableTh colKey="total" width={invColWidths.total} onStartResize={startInvResize}>مبلغ کل (تومان)</ResizableTh>
+                  <ResizableTh colKey="total" width={invColWidths.total} onStartResize={startInvResize}>مبلغ کل ({currLabel})</ResizableTh>
                   <ResizableTh colKey="cogs" width={invColWidths.cogs} onStartResize={startInvResize}>بهای تمام‌شده COGS</ResizableTh>
                   <ResizableTh colKey="paid" width={invColWidths.paid} onStartResize={startInvResize}>دریافتی</ResizableTh>
                   <ResizableTh colKey="debt" width={invColWidths.debt} onStartResize={startInvResize}>مانده بدهی</ResizableTh>
@@ -1911,16 +2062,16 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                       <td className="px-3.5 py-3 font-semibold text-slate-800">{inv.customerTitleFa}</td>
                       <td className="px-3.5 py-3 text-slate-500">{inv.dateJalali}</td>
                       <td className="px-3.5 py-3 font-extrabold text-slate-900">
-                        {(inv.totalInvoiceAmountIrr / 10).toLocaleString()}
+                        {irrToDisplayAmount(inv.totalInvoiceAmountIrr, displayCurrency).toLocaleString('fa-IR')}
                       </td>
                       <td className="px-3.5 py-3 font-medium text-slate-600">
-                        {(inv.totalCogsIrr / 10).toLocaleString()}
+                        {irrToDisplayAmount(inv.totalCogsIrr, displayCurrency).toLocaleString('fa-IR')}
                       </td>
                       <td className="px-3.5 py-3 text-emerald-700 font-bold">
-                        {(inv.paidAmountIrr / 10).toLocaleString()}
+                        {irrToDisplayAmount(inv.paidAmountIrr, displayCurrency).toLocaleString('fa-IR')}
                       </td>
                       <td className="px-3.5 py-3 text-rose-600 font-bold">
-                        {(inv.remainingBalanceIrr / 10).toLocaleString()}
+                        {irrToDisplayAmount(inv.remainingBalanceIrr, displayCurrency).toLocaleString('fa-IR')}
                       </td>
                       <td className="px-3.5 py-3 text-slate-500 font-mono text-[11px]">
                         {inv.inventoryDocNumber || '-'}
@@ -2062,7 +2213,7 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                   <ResizableTh colKey="customer" width={pfColWidths.customer} onStartResize={startPfResize}>مشتری</ResizableTh>
                   <ResizableTh colKey="date" width={pfColWidths.date} onStartResize={startPfResize}>تاریخ صدور</ResizableTh>
                   <ResizableTh colKey="validUntil" width={pfColWidths.validUntil} onStartResize={startPfResize}>مهلت اعتبار</ResizableTh>
-                  <ResizableTh colKey="total" width={pfColWidths.total} onStartResize={startPfResize}>مبلغ کل (تومان)</ResizableTh>
+                  <ResizableTh colKey="total" width={pfColWidths.total} onStartResize={startPfResize}>مبلغ کل ({currLabel})</ResizableTh>
                   <ResizableTh colKey="status" width={pfColWidths.status} onStartResize={startPfResize}>وضعیت</ResizableTh>
                   <ResizableTh colKey="actions" width={pfColWidths.actions} onStartResize={startPfResize} className="text-center">عملیات</ResizableTh>
                 </tr>
@@ -2082,7 +2233,7 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                       <td className="px-3.5 py-3 text-slate-500 dark:text-slate-400">{pf.dateJalali}</td>
                       <td className="px-3.5 py-3 text-slate-500 dark:text-slate-400">{pf.validUntilJalali}</td>
                       <td className="px-3.5 py-3 font-extrabold text-slate-900 dark:text-slate-100">
-                        {(pf.totalPayableIrr / 10).toLocaleString()}
+                        {irrToDisplayAmount(pf.totalPayableIrr, displayCurrency).toLocaleString('fa-IR')}
                       </td>
                       <td className="px-3.5 py-3">
                         <span
@@ -2155,7 +2306,7 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                   <ResizableTh colKey="customer" width={retColWidths.customer} onStartResize={startRetResize}>مشتری</ResizableTh>
                   <ResizableTh colKey="warehouse" width={retColWidths.warehouse} onStartResize={startRetResize}>انبار مرجوعی</ResizableTh>
                   <ResizableTh colKey="date" width={retColWidths.date} onStartResize={startRetResize}>تاریخ</ResizableTh>
-                  <ResizableTh colKey="total" width={retColWidths.total} onStartResize={startRetResize}>مبلغ استرداد (تومان)</ResizableTh>
+                  <ResizableTh colKey="total" width={retColWidths.total} onStartResize={startRetResize}>مبلغ استرداد ({currLabel})</ResizableTh>
                   <ResizableTh colKey="docNum" width={retColWidths.docNum} onStartResize={startRetResize}>رسید انبار</ResizableTh>
                   <ResizableTh colKey="status" width={retColWidths.status} onStartResize={startRetResize}>وضعیت</ResizableTh>
                 </tr>
@@ -2176,7 +2327,7 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                       <td className="px-3.5 py-3 text-slate-600 dark:text-slate-400">{ret.targetWarehouseTitleFa}</td>
                       <td className="px-3.5 py-3 text-slate-500 dark:text-slate-400">{ret.dateJalali}</td>
                       <td className="px-3.5 py-3 font-extrabold text-amber-700 dark:text-amber-400">
-                        {(ret.totalRefundAmountIrr / 10).toLocaleString()}
+                        {irrToDisplayAmount(ret.totalRefundAmountIrr, displayCurrency).toLocaleString('fa-IR')}
                       </td>
                       <td className="px-3.5 py-3 font-mono text-[11px] text-slate-500 dark:text-slate-400">
                         {ret.inventoryDocNumber}
@@ -2293,8 +2444,8 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                         <th className="p-2 border-r border-slate-300">کد</th>
                         <th className="p-2 border-r border-slate-300">شرح کالا و تجهیزات</th>
                         <th className="p-2 border-r border-slate-300 text-center">تعداد</th>
-                        <th className="p-2 border-r border-slate-300">قیمت واحد (تومان)</th>
-                        <th className="p-2">جمع ردیف (تومان)</th>
+                        <th className="p-2 border-r border-slate-300">قیمت واحد ({currLabel})</th>
+                        <th className="p-2">جمع ردیف ({currLabel})</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-200">
@@ -2311,8 +2462,12 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                             )}
                           </td>
                           <td className="p-2 border-r border-slate-300 text-center font-bold font-mono">{l.quantity}</td>
-                          <td className="p-2 border-r border-slate-300 font-mono">{(l.unitPriceIrr / 10).toLocaleString('fa-IR')}</td>
-                          <td className="p-2 font-bold font-mono">{(l.netPriceIrr / 10).toLocaleString('fa-IR')}</td>
+                          <td className="p-2 border-r border-slate-300 font-mono">
+                            {irrToDisplayAmount(l.unitPriceIrr, displayCurrency).toLocaleString('fa-IR')}
+                          </td>
+                          <td className="p-2 font-bold font-mono">
+                            {irrToDisplayAmount(l.netPriceIrr, displayCurrency).toLocaleString('fa-IR')}
+                          </td>
                         </tr>
                       ))}
                     </tbody>
@@ -2323,15 +2478,15 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                     <div className="w-72 bg-emerald-50/50 p-3 rounded-lg border border-emerald-200 space-y-1.5 text-xs font-mono">
                       <div className="flex justify-between text-slate-700 font-bold">
                         <span>مبلغ کل فاکتور:</span>
-                        <span>{(selectedInvoiceForView.totalInvoiceAmountIrr / 10).toLocaleString('fa-IR')} تومان</span>
+                        <span>{irrToDisplayAmount(selectedInvoiceForView.totalInvoiceAmountIrr, displayCurrency).toLocaleString('fa-IR')} {currLabel}</span>
                       </div>
                       <div className="flex justify-between text-emerald-800 font-bold">
                         <span>دریافتی / نقدی:</span>
-                        <span>{(selectedInvoiceForView.paidAmountIrr / 10).toLocaleString('fa-IR')} تومان</span>
+                        <span>{irrToDisplayAmount(selectedInvoiceForView.paidAmountIrr, displayCurrency).toLocaleString('fa-IR')} {currLabel}</span>
                       </div>
                       <div className="flex justify-between text-rose-700 font-extrabold pt-1 border-t border-emerald-200">
                         <span>مانده حساب:</span>
-                        <span>{(selectedInvoiceForView.remainingBalanceIrr / 10).toLocaleString('fa-IR')} تومان</span>
+                        <span>{irrToDisplayAmount(selectedInvoiceForView.remainingBalanceIrr, displayCurrency).toLocaleString('fa-IR')} {currLabel}</span>
                       </div>
                     </div>
                   </div>
@@ -2399,8 +2554,8 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                         <th className="p-2 border-r border-slate-300">کد کالا</th>
                         <th className="p-2 border-r border-slate-300">شرح کالا / شماره سریال‌ها</th>
                         <th className="p-2 border-r border-slate-300 text-center">تعداد</th>
-                        <th className="p-2 border-r border-slate-300">قیمت واحد (تومان)</th>
-                        <th className="p-2">جمع کل (تومان)</th>
+                        <th className="p-2 border-r border-slate-300">قیمت واحد ({currLabel})</th>
+                        <th className="p-2">جمع کل ({currLabel})</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-200">
@@ -2418,9 +2573,9 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                           </td>
                           <td className="p-2 border-r border-slate-300 text-center font-bold">{l.quantity}</td>
                           <td className="p-2 border-r border-slate-300">
-                            {(l.unitPriceIrr / 10).toLocaleString()}
+                            {irrToDisplayAmount(l.unitPriceIrr, displayCurrency).toLocaleString('fa-IR')}
                           </td>
-                          <td className="p-2 font-extrabold">{(l.netPriceIrr / 10).toLocaleString()}</td>
+                          <td className="p-2 font-extrabold">{irrToDisplayAmount(l.netPriceIrr, displayCurrency).toLocaleString('fa-IR')}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -2432,17 +2587,17 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                       <div className="flex justify-between text-slate-600">
                         <span>جمع کل فاکتور:</span>
                         <span className="font-bold">
-                          {(selectedInvoiceForView.totalInvoiceAmountIrr / 10).toLocaleString()} تومان
+                          {irrToDisplayAmount(selectedInvoiceForView.totalInvoiceAmountIrr, displayCurrency).toLocaleString('fa-IR')} {currLabel}
                         </span>
                       </div>
                       <div className="flex justify-between text-emerald-700 font-bold">
                         <span>مبلغ پرداختی:</span>
-                        <span>{(selectedInvoiceForView.paidAmountIrr / 10).toLocaleString()} تومان</span>
+                        <span>{irrToDisplayAmount(selectedInvoiceForView.paidAmountIrr, displayCurrency).toLocaleString('fa-IR')} {currLabel}</span>
                       </div>
                       <div className="flex justify-between text-rose-600 font-extrabold pt-1 border-t border-slate-200">
                         <span>مانده بدهی:</span>
                         <span>
-                          {(selectedInvoiceForView.remainingBalanceIrr / 10).toLocaleString()} تومان
+                          {irrToDisplayAmount(selectedInvoiceForView.remainingBalanceIrr, displayCurrency).toLocaleString('fa-IR')} {currLabel}
                         </span>
                       </div>
                     </div>
@@ -2465,11 +2620,11 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                         <div>
                           <p className="font-bold text-slate-900">{l.itemTitleFa}</p>
                           <p className="text-[10px] text-slate-500">
-                            {l.quantity} × {(l.unitPriceIrr / 10).toLocaleString()}
+                            {l.quantity} × {irrToDisplayAmount(l.unitPriceIrr, displayCurrency).toLocaleString('fa-IR')}
                           </p>
                         </div>
                         <span className="font-extrabold text-slate-900">
-                          {(l.netPriceIrr / 10).toLocaleString()}
+                          {irrToDisplayAmount(l.netPriceIrr, displayCurrency).toLocaleString('fa-IR')}
                         </span>
                       </div>
                     ))}
@@ -2478,11 +2633,11 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                   <div className="border-t border-slate-300 pt-2 space-y-1 font-bold">
                     <div className="flex justify-between text-slate-900">
                       <span>جمع فاکتور:</span>
-                      <span>{(selectedInvoiceForView.totalInvoiceAmountIrr / 10).toLocaleString()} تومان</span>
+                      <span>{irrToDisplayAmount(selectedInvoiceForView.totalInvoiceAmountIrr, displayCurrency).toLocaleString('fa-IR')} {currLabel}</span>
                     </div>
                     <div className="flex justify-between text-emerald-700">
                       <span>پرداختی کارتخوان:</span>
-                      <span>{(selectedInvoiceForView.paidAmountIrr / 10).toLocaleString()} تومان</span>
+                      <span>{irrToDisplayAmount(selectedInvoiceForView.paidAmountIrr, displayCurrency).toLocaleString('fa-IR')} {currLabel}</span>
                     </div>
                   </div>
 
@@ -2504,8 +2659,8 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                     itemTitleFa: l.itemTitleFa,
                     serials: l.serialNumbers?.join(', ') || '-',
                     quantity: l.quantity,
-                    unitPriceToman: (l.unitPriceIrr / 10).toLocaleString(),
-                    netPriceToman: (l.netPriceIrr / 10).toLocaleString(),
+                    unitPriceDisplay: irrToDisplayAmount(l.unitPriceIrr, displayCurrency),
+                    netPriceDisplay: irrToDisplayAmount(l.netPriceIrr, displayCurrency),
                   }));
 
                   exportToExcel(
@@ -2517,8 +2672,8 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                       { header: 'شرح کالا', key: 'itemTitleFa', width: 32 },
                       { header: 'سریال‌ها', key: 'serials', width: 24 },
                       { header: 'تعداد', key: 'quantity', width: 10 },
-                      { header: 'قیمت واحد (تومان)', key: 'unitPriceToman', width: 18 },
-                      { header: 'جمع ردیف (تومان)', key: 'netPriceToman', width: 20 },
+                      { header: `قیمت واحد (${currLabel})`, key: 'unitPriceDisplay', width: 18 },
+                      { header: `جمع ردیف (${currLabel})`, key: 'netPriceDisplay', width: 20 },
                     ],
                     exportLines
                   );
@@ -2568,8 +2723,8 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                             <th style="border:1px solid #cbd5e1; padding:6px; text-align:right;">کد کالا</th>
                             <th style="border:1px solid #cbd5e1; padding:6px; text-align:right;">شرح کالا و تجهیزات</th>
                             <th style="border:1px solid #cbd5e1; padding:6px; text-align:center;">تعداد</th>
-                            <th style="border:1px solid #cbd5e1; padding:6px; text-align:right;">قیمت واحد (تومان)</th>
-                            <th style="border:1px solid #cbd5e1; padding:6px; text-align:right;">جمع کل (تومان)</th>
+                            <th style="border:1px solid #cbd5e1; padding:6px; text-align:right;">قیمت واحد (${currLabel})</th>
+                            <th style="border:1px solid #cbd5e1; padding:6px; text-align:right;">جمع کل (${currLabel})</th>
                           </tr>
                         </thead>
                         <tbody>
@@ -2584,8 +2739,8 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                                 ${l.serialNumbers && l.serialNumbers.length > 0 ? `<br/><small style="color:#64748b">سریال: ${l.serialNumbers.join(', ')}</small>` : ''}
                               </td>
                               <td style="border:1px solid #cbd5e1; padding:6px; text-align:center;">${l.quantity}</td>
-                              <td style="border:1px solid #cbd5e1; padding:6px; text-align:left;">${(l.unitPriceIrr / 10).toLocaleString()}</td>
-                              <td style="border:1px solid #cbd5e1; padding:6px; text-align:left;"><strong>${(l.netPriceIrr / 10).toLocaleString()}</strong></td>
+                              <td style="border:1px solid #cbd5e1; padding:6px; text-align:left;">${irrToDisplayAmount(l.unitPriceIrr, displayCurrency).toLocaleString()}</td>
+                              <td style="border:1px solid #cbd5e1; padding:6px; text-align:left;"><strong>${irrToDisplayAmount(l.netPriceIrr, displayCurrency).toLocaleString()}</strong></td>
                             </tr>
                           `
                             )
@@ -2594,9 +2749,9 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                       </table>
 
                       <div style="text-align:left; font-size:${isA4 || isSimple ? '12px' : '10px'}; font-weight:700; margin-top:10px; line-height:1.8;">
-                        <div>جمع کل فاکتور: ${(selectedInvoiceForView.totalInvoiceAmountIrr / 10).toLocaleString()} تومان</div>
-                        <div style="color:#047857">مبلغ پرداختی: ${(selectedInvoiceForView.paidAmountIrr / 10).toLocaleString()} تومان</div>
-                        <div style="color:#e11d48">مانده بدهی: ${(selectedInvoiceForView.remainingBalanceIrr / 10).toLocaleString()} تومان</div>
+                        <div>جمع کل فاکتور: ${irrToDisplayAmount(selectedInvoiceForView.totalInvoiceAmountIrr, displayCurrency).toLocaleString()} ${currLabel}</div>
+                        <div style="color:#047857">مبلغ پرداختی: ${irrToDisplayAmount(selectedInvoiceForView.paidAmountIrr, displayCurrency).toLocaleString()} ${currLabel}</div>
+                        <div style="color:#e11d48">مانده بدهی: ${irrToDisplayAmount(selectedInvoiceForView.remainingBalanceIrr, displayCurrency).toLocaleString()} ${currLabel}</div>
                       </div>
 
                       <div style="margin-top:16px; text-align:center; font-size:9px; color:#64748b; border-top:1px dashed #cbd5e1; padding-top:8px;">
@@ -2655,8 +2810,8 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                               <th style="border:1px solid #cbd5e1; padding:6px; text-align:right;">کد کالا</th>
                               <th style="border:1px solid #cbd5e1; padding:6px; text-align:right;">شرح کالا و تجهیزات</th>
                               <th style="border:1px solid #cbd5e1; padding:6px; text-align:center;">تعداد</th>
-                              <th style="border:1px solid #cbd5e1; padding:6px; text-align:right;">قیمت واحد (تومان)</th>
-                              <th style="border:1px solid #cbd5e1; padding:6px; text-align:right;">جمع کل (تومان)</th>
+                              <th style="border:1px solid #cbd5e1; padding:6px; text-align:right;">قیمت واحد (${currLabel})</th>
+                              <th style="border:1px solid #cbd5e1; padding:6px; text-align:right;">جمع کل (${currLabel})</th>
                             </tr>
                           </thead>
                           <tbody>
@@ -2671,8 +2826,8 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                                   ${l.serialNumbers && l.serialNumbers.length > 0 ? `<br/><small style="color:#64748b">سریال: ${l.serialNumbers.join(', ')}</small>` : ''}
                                 </td>
                                 <td style="border:1px solid #cbd5e1; padding:6px; text-align:center;">${l.quantity}</td>
-                                <td style="border:1px solid #cbd5e1; padding:6px; text-align:left;">${(l.unitPriceIrr / 10).toLocaleString()}</td>
-                                <td style="border:1px solid #cbd5e1; padding:6px; text-align:left;"><strong>${(l.netPriceIrr / 10).toLocaleString()}</strong></td>
+                                <td style="border:1px solid #cbd5e1; padding:6px; text-align:left;">${irrToDisplayAmount(l.unitPriceIrr, displayCurrency).toLocaleString()}</td>
+                                <td style="border:1px solid #cbd5e1; padding:6px; text-align:left;"><strong>${irrToDisplayAmount(l.netPriceIrr, displayCurrency).toLocaleString()}</strong></td>
                               </tr>
                             `
                               )
@@ -2681,9 +2836,9 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                         </table>
 
                         <div style="text-align:left; font-size:${isA4 || isSimple ? '12px' : '10px'}; font-weight:700; margin-top:10px; line-height:1.8;">
-                          <div>جمع کل فاکتور: ${(selectedInvoiceForView.totalInvoiceAmountIrr / 10).toLocaleString()} تومان</div>
-                          <div style="color:#047857">مبلغ پرداختی: ${(selectedInvoiceForView.paidAmountIrr / 10).toLocaleString()} تومان</div>
-                          <div style="color:#e11d48">مانده بدهی: ${(selectedInvoiceForView.remainingBalanceIrr / 10).toLocaleString()} تومان</div>
+                          <div>جمع کل فاکتور: ${irrToDisplayAmount(selectedInvoiceForView.totalInvoiceAmountIrr, displayCurrency).toLocaleString()} ${currLabel}</div>
+                          <div style="color:#047857">مبلغ پرداختی: ${irrToDisplayAmount(selectedInvoiceForView.paidAmountIrr, displayCurrency).toLocaleString()} ${currLabel}</div>
+                          <div style="color:#e11d48">مانده بدهی: ${irrToDisplayAmount(selectedInvoiceForView.remainingBalanceIrr, displayCurrency).toLocaleString()} ${currLabel}</div>
                         </div>
 
                         <div style="display:flex; justify-content:space-between; margin-top:35px; padding-top:10px; border-top:1px solid #cbd5e1; text-align:center;">
@@ -2822,13 +2977,13 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
 
             <div>
               <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                مبلغ دریافتی (تومان):
+                مبلغ دریافتی ({currLabel}):
               </label>
               <PriceInput
-                value={receiptAmount / 10}
-                onChange={(val) => setReceiptAmount(val * 10)}
+                value={irrToDisplayAmount(receiptAmount, displayCurrency)}
+                onChange={(val) => setReceiptAmount(displayAmountToIrr(val, displayCurrency))}
                 placeholder="0"
-                unit="تومان"
+                unit={currLabel}
                 className="px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-sm font-extrabold text-emerald-700"
                 required
               />
@@ -2993,18 +3148,18 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                         />
                       </div>
                       <div>
-                        <label className="block text-[10px] text-slate-600">مبلغ استرداد واحد (تومان):</label>
+                        <label className="block text-[10px] text-slate-600">مبلغ استرداد واحد ({currLabel}):</label>
                         <PriceInput
-                          value={l.unitRefundIrr / 10}
+                          value={irrToDisplayAmount(l.unitRefundIrr, displayCurrency)}
                           onChange={(val) => {
                             setReturnLines((prev) => {
                               const updated = [...prev];
-                              updated[idx].unitRefundIrr = val * 10;
+                              updated[idx].unitRefundIrr = displayAmountToIrr(val, displayCurrency);
                               return updated;
                             });
                           }}
                           className="w-full px-2 py-1 text-xs"
-                          unit="تومان"
+                          unit={currLabel}
                         />
                       </div>
                     </div>
@@ -3036,12 +3191,141 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
         </div>
       )}
 
+      {/* SALES EXCEL IMPORT PREVIEW MODAL */}
+      {salesExcelImportModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-3 sm:p-4 overflow-y-auto">
+          <Card variant="default" padding="lg" className="w-full max-w-3xl max-h-[90vh] overflow-y-auto space-y-4 text-xs shadow-2xl">
+            <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
+              <div className="flex items-center gap-2">
+                <FileSpreadsheet className="h-5 w-5 text-blue-600" />
+                <h3 className="font-black text-sm text-slate-900 dark:text-slate-100">
+                  پیش‌نمایش ورود فاکتورهای فروش از اکسل ({salesExcelImportInvoices.length.toLocaleString('fa-IR')} فاکتور)
+                </h3>
+              </div>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => setSalesExcelImportModalOpen(false)}
+                className="h-8 w-8 p-0"
+              >
+                <X className="h-5 w-5" />
+              </Button>
+            </div>
+
+            <div className="rounded-xl bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 p-3 flex flex-wrap items-center justify-between gap-2 text-blue-900 dark:text-blue-200">
+              <span>واحد مبالغ تشخیص‌داده‌شده در فایل اکسل: <strong>{salesExcelDetectedUnit}</strong> (تبدیل خودکار به سیستم انجام شد)</span>
+              <span className="font-mono font-bold">
+                جمع کل: {formatIrrDisplay(salesExcelImportInvoices.reduce((s, i) => s + i.previewTotalIrr, 0), displayCurrency)}
+              </span>
+            </div>
+
+            {salesExcelImportErrors.length > 0 && (
+              <div className="rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 p-3 text-amber-900 dark:text-amber-200 space-y-1">
+                <div className="font-bold">هشدارهای خواندن فایل اکسل:</div>
+                {salesExcelImportErrors.slice(0, 5).map((err, i) => (
+                  <div key={i}>• {err}</div>
+                ))}
+              </div>
+            )}
+
+            <div className="overflow-x-auto border border-slate-200 dark:border-slate-800 rounded-xl">
+              <table className="w-full text-right text-xs">
+                <thead className="bg-slate-50 dark:bg-slate-800/80 font-extrabold text-slate-700 dark:text-slate-200">
+                  <tr>
+                    <th className="px-3 py-2">شماره فاکتور مبدأ</th>
+                    <th className="px-3 py-2">مشتری</th>
+                    <th className="px-3 py-2">تاریخ</th>
+                    <th className="px-3 py-2 text-center">تعداد ردیف</th>
+                    <th className="px-3 py-2">مبلغ ({currLabel})</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-mono">
+                  {salesExcelImportInvoices.slice(0, 12).map((inv, idx) => (
+                    <tr key={idx}>
+                      <td className="px-3 py-2 font-bold text-blue-700 dark:text-blue-400">{inv.invoiceNumber || `ردیف ${idx + 1}`}</td>
+                      <td className="px-3 py-2 font-sans font-bold">{inv.customerName}</td>
+                      <td className="px-3 py-2">{inv.dateJalali}</td>
+                      <td className="px-3 py-2 text-center">{inv.lines.length}</td>
+                      <td className="px-3 py-2 font-bold">{formatIrrDisplay(inv.previewTotalIrr, displayCurrency)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="space-y-2 rounded-xl bg-slate-50 dark:bg-slate-800/50 p-3 border border-slate-200 dark:border-slate-700">
+              <label className="flex items-center gap-2 cursor-pointer font-bold">
+                <input
+                  type="checkbox"
+                  checked={salesExcelSkipDuplicates}
+                  onChange={(e) => setSalesExcelSkipDuplicates(e.target.checked)}
+                />
+                <span>رد کردن فاکتورهای تکراری (در صورت وجود شماره فاکتور مشابه در سیستم)</span>
+              </label>
+
+              <label className="flex items-center gap-2 cursor-pointer font-bold">
+                <input
+                  type="checkbox"
+                  checked={salesExcelSkipInventory}
+                  onChange={(e) => setSalesExcelSkipInventory(e.target.checked)}
+                />
+                <span>ثبت بدون کسر از موجودی فعلی انبار (مناسب انتقال سوابق فروش قبلی بین دو برنامه)</span>
+              </label>
+
+              <label className="flex items-center gap-2 cursor-pointer font-bold">
+                <input
+                  type="checkbox"
+                  checked={salesExcelRecordTreasury}
+                  onChange={(e) => setSalesExcelRecordTreasury(e.target.checked)}
+                />
+                <span>افزایش همزمان مبالغ دریافت‌شده به موجودی حساب بانکی در خزانه</span>
+              </label>
+
+              {salesExcelRecordTreasury && (foundationData.bankAccounts || []).length > 0 && (
+                <div className="pt-1">
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">حساب بانکی مقصد واریز:</label>
+                  <select
+                    value={salesExcelBankId}
+                    onChange={(e) => setSalesExcelBankId(Number(e.target.value))}
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-bold"
+                  >
+                    {(foundationData.bankAccounts || []).map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.bankNameFa} — {b.accountNumber} ({formatIrrDisplay(b.balanceIrr || 0, displayCurrency)})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
+              <Button type="button" variant="outline" size="md" onClick={() => setSalesExcelImportModalOpen(false)}>
+                انصراف
+              </Button>
+              <Button
+                type="button"
+                variant="primary"
+                size="md"
+                isLoading={isImportingSalesExcel}
+                onClick={handleConfirmSalesExcelImport}
+                leftIcon={<CheckCircle className="h-4 w-4" />}
+              >
+                ثبت نهایی {salesExcelImportInvoices.length.toLocaleString('fa-IR')} فاکتور فروش در سیستم
+              </Button>
+            </div>
+          </Card>
+        </div>
+      )}
+
       {/* QUICK MASTER CREATION MODAL */}
       <QuickMasterModal
         isOpen={quickMasterType !== null}
         onClose={() => setQuickMasterType(null)}
         type={quickMasterType || 'PARTY'}
         defaultPartyRole={quickMasterDefaultRole}
+        displayCurrency={displayCurrency}
         onSuccess={(result) => {
           if (result.type === 'PARTY') {
             setPosCustomerId(result.id);

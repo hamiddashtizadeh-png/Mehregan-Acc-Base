@@ -1012,6 +1012,41 @@ export function parsePersianDocumentLayout(
 
   const itemsSubtotalBeforeCrossCheck = items.reduce((sum, it) => sum + it.totalPrice, 0);
 
+  // Detect unlabelled Rial-scale Iranian software invoices (e.g. printed invoices without "ریال" text where prices are 10x Toman)
+  if (
+    detectedCurrency === 'UNKNOWN' &&
+    !convertRialToToman &&
+    !isCommercialBilingual &&
+    !isBankReceipt &&
+    tomanMatches === 0
+  ) {
+    const effectiveRawTotal = Math.max(totalAmount, wordsTotalAmount, itemsSubtotalBeforeCrossCheck);
+    const hasBillionRialEnding = /میلیارد/.test(normText) && (/و\s*ده\b/.test(normText) || effectiveRawTotal % 10 === 0);
+    const highValueRialScaleItems = items.filter((it) => it.totalPrice >= 10_000_000 && it.totalPrice % 10 === 0).length;
+    const looksUnlabelledRial =
+      hasBillionRialEnding ||
+      (effectiveRawTotal >= 100_000_000 &&
+        (effectiveRawTotal % 10 === 0 || wordsTotalAmount % 10 === 0) &&
+        (items.length === 0 || highValueRialScaleItems >= Math.ceil(items.length / 2)));
+
+    if (looksUnlabelledRial) {
+      for (const it of items) {
+        it.unitPrice = Math.round(it.unitPrice / 10);
+        it.totalPrice = Math.round(it.totalPrice / 10);
+      }
+      discountAmount = Math.round(discountAmount / 10);
+      taxAmount = Math.round(taxAmount / 10);
+      totalAmount = Math.round(totalAmount / 10);
+      if (wordsTotalAmount > 0) {
+        wordsTotalAmount = Math.round(wordsTotalAmount / 10);
+      }
+      convertRialToToman = true;
+      detectedCurrency = 'IRR';
+    }
+  }
+
+  const itemsSubtotalAfterScale = items.reduce((sum, it) => sum + it.totalPrice, 0);
+
   // Cross-check digits total against Persian number words ("به حروف")
   if (wordsTotalAmount > 0 && totalAmount > 0) {
     const ratio = totalAmount / wordsTotalAmount;
@@ -1027,7 +1062,7 @@ export function parsePersianDocumentLayout(
       detectedCurrency = 'IRR';
     } else if (
       Math.abs(wordsTotalAmount - totalAmount) / wordsTotalAmount > 0.05 &&
-      Math.abs(itemsSubtotalBeforeCrossCheck - totalAmount) > Math.max(500, totalAmount * 0.03)
+      Math.abs(itemsSubtotalAfterScale - totalAmount) > Math.max(500, totalAmount * 0.03)
     ) {
       totalAmount = wordsTotalAmount;
     }

@@ -1,6 +1,6 @@
 /**
  * Mehregan ERP - Isolated Zero-Conflict Windows & Desktop Launcher
- * اجراکننده کاملاً ایزوله و بی‌صدا برای مهرگان بدون تداخل با سایر برنامه‌ها و پورت‌ها
+ * اجراکننده مستقل و ایزوله برای مهرگان (اولویت اول: پنجره مستقل Electron بدون وابستگی به مرورگر)
  */
 
 const fs = require('fs');
@@ -20,6 +20,29 @@ if (!fs.existsSync(DATA_DIR)) {
 }
 if (!fs.existsSync(BROWSER_PROFILE_DIR)) {
   fs.mkdirSync(BROWSER_PROFILE_DIR, { recursive: true });
+}
+
+function findExecutable(candidates) {
+  for (const candidate of candidates) {
+    if (candidate && fs.existsSync(candidate)) {
+      return candidate;
+    }
+  }
+  return null;
+}
+
+function showWindowsError(messageFa) {
+  if (process.platform !== 'win32') return;
+  try {
+    const safe = String(messageFa).replace(/'/g, "''");
+    const ps = `Add-Type -AssemblyName PresentationFramework; [System.Windows.MessageBox]::Show('${safe}', 'سامانه حسابداری مهرگان', 'OK', 'Error')`;
+    const encoded = Buffer.from(ps, 'utf16le').toString('base64');
+    execFileSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', encoded], {
+      windowsHide: true,
+    });
+  } catch {
+    // ignore UI dialog failure
+  }
 }
 
 function checkIdentity(baseUrl) {
@@ -70,13 +93,11 @@ async function ensureServerRunning() {
     return recordedUrl;
   }
 
-  // Fallback check on Mehregan's dedicated port in case file wasn't synced
   const prefUrl = `http://127.0.0.1:${PREFERRED_PORT}`;
   if (await checkIdentity(prefUrl)) {
     return prefUrl;
   }
 
-  // Clean stale runtime-port.json if process died
   try {
     if (fs.existsSync(RUNTIME_PORT_FILE)) {
       fs.unlinkSync(RUNTIME_PORT_FILE);
@@ -86,14 +107,14 @@ async function ensureServerRunning() {
   }
 
   const tsxCli = path.join(APP_ROOT, 'node_modules', 'tsx', 'dist', 'cli.mjs');
-  const args = fs.existsSync(tsxCli)
-    ? [tsxCli, path.join(APP_ROOT, 'server.ts')]
-    : ['--import', 'tsx', path.join(APP_ROOT, 'server.ts')];
+  if (!fs.existsSync(tsxCli)) {
+    throw new Error('بسته‌های برنامه نصب نشده‌اند. لطفاً ابتدا SETUP_MEHREGAN.bat را اجرا کنید.');
+  }
 
   const hasDist = fs.existsSync(path.join(APP_ROOT, 'dist', 'index.html'));
   const logOut = fs.openSync(SERVER_LOG_FILE, 'a');
 
-  const child = spawn(process.execPath, args, {
+  const child = spawn(process.execPath, [tsxCli, path.join(APP_ROOT, 'server.ts')], {
     cwd: APP_ROOT,
     detached: true,
     windowsHide: true,
@@ -108,25 +129,16 @@ async function ensureServerRunning() {
   });
   child.unref();
 
-  const deadline = Date.now() + 30000;
+  const deadline = Date.now() + 25000;
   while (Date.now() < deadline) {
     const candidate = readRuntimePortUrl();
     if (candidate && (await checkIdentity(candidate))) {
       return candidate;
     }
-    await new Promise((r) => setTimeout(r, 250));
+    await new Promise((r) => setTimeout(r, 200));
   }
 
   throw new Error('مهلت راه‌اندازی سرور داخلی مهرگان به پایان رسید. فایل .mehregan-data/server.log را بررسی کنید.');
-}
-
-function findExecutable(candidates) {
-  for (const candidate of candidates) {
-    if (candidate && fs.existsSync(candidate)) {
-      return candidate;
-    }
-  }
-  return null;
 }
 
 function findBrowserCommand() {
@@ -163,29 +175,6 @@ function findBrowserCommand() {
 }
 
 function openStandaloneWindow(url) {
-  // 1. Prefer Electron if installed locally (completely isolated profile & icon)
-  const localElectronExe = findExecutable([
-    path.join(APP_ROOT, 'node_modules', 'electron', 'dist', 'electron.exe'),
-    path.join(APP_ROOT, 'node_modules', '.bin', 'electron.cmd'),
-    path.join(APP_ROOT, 'node_modules', '.bin', 'electron'),
-  ]);
-
-  if (localElectronExe) {
-    const child = spawn(localElectronExe, [path.join(APP_ROOT, 'electron-main.cjs')], {
-      cwd: APP_ROOT,
-      detached: true,
-      windowsHide: false,
-      stdio: 'ignore',
-      env: {
-        ...process.env,
-        MEHREGAN_SERVER_URL: url,
-      },
-    });
-    child.unref();
-    return;
-  }
-
-  // 2. Microsoft Edge / Google Chrome isolated App Mode window (with dedicated profile dir)
   const browserExe = findBrowserCommand();
   if (browserExe) {
     const child = spawn(
@@ -208,7 +197,6 @@ function openStandaloneWindow(url) {
     return;
   }
 
-  // 3. Fallback: open default OS browser
   if (process.platform === 'win32') {
     const child = spawn('cmd.exe', ['/c', 'start', '', url], {
       detached: true,
@@ -227,14 +215,33 @@ function openStandaloneWindow(url) {
 
 (async () => {
   try {
+    // 1. Prefer Electron directly (handles its own backend lifecycle & zero browser dependency)
+    const localElectronExe = findExecutable([
+      path.join(APP_ROOT, 'node_modules', 'electron', 'dist', 'electron.exe'),
+      path.join(APP_ROOT, 'node_modules', '.bin', 'electron'),
+    ]);
+    if (localElectronExe) {
+      const child = spawn(localElectronExe, [path.join(APP_ROOT, 'electron-main.cjs')], {
+        cwd: APP_ROOT,
+        detached: true,
+        windowsHide: false,
+        stdio: 'ignore',
+      });
+      child.unref();
+      process.exit(0);
+    }
+
+    // 2. Fallback: start backend server & open isolated App window
     const url = await ensureServerRunning();
     openStandaloneWindow(url);
     process.exit(0);
   } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
     fs.appendFileSync(
       SERVER_LOG_FILE,
-      `[${new Date().toISOString()}] Launcher error: ${err instanceof Error ? err.stack : String(err)}\n`
+      `[${new Date().toISOString()}] Launcher error: ${err instanceof Error ? err.stack : msg}\n`
     );
+    showWindowsError(msg);
     process.exit(1);
   }
 })();

@@ -1,0 +1,4115 @@
+{
+  "format": "MEHREGAN_ERP_BACKUP",
+  "schemaVersion": 1,
+  "exportedAt": "2026-11-28T17:24:45.668Z",
+  "companyName": "فروشگاه دوربین مداربسته و سیستم‌های امنیتی مهرگان",
+  "summary": {
+    "companyName": "فروشگاه دوربین مداربسته و سیستم‌های امنیتی مهرگان",
+    "exportedAt": "2026-11-28T17:24:45.668Z",
+    "partiesCount": 3,
+    "itemsCount": 9,
+    "salesInvoicesCount": 0,
+    "purchaseInvoicesCount": 2,
+    "accountingDocumentsCount": 6,
+    "treasuryTransactionsCount": 2,
+    "bankAccountsCount": 2,
+    "cashBoxesCount": 1,
+    "warehousesCount": 1,
+    "usersCount": 1
+  },
+  "data": {
+    "activeSessionUserId": 1,
+    "settings": {
+      "companyName": "فروشگاه دوربین مداربسته و سیستم‌های امنیتی مهرگان",
+      "economicCode": "411-8920-3314",
+      "nationalId": "14009871230",
+      "phone": "021-66748920",
+      "addressFa": "تهران، خیابان جمهوری، تقاطع حافظ، مجتمع تجاری تخصصی مهرگان، طبقه ۲",
+      "baseCurrencyCode": "IRR",
+      "displayCurrencyCode": "IRT",
+      "inventoryCostingMethod": "SPECIFIC_OR_FIFO",
+      "landedCostAllocationDefault": "BY_VALUE",
+      "activeFiscalYearCode": "1405",
+      "allowNegativeInventory": false,
+      "enableDoubleEntryAccounting": true,
+      "industryProfileCode": "CCTV_SECURITY",
+      "documentNumbering": {
+        "salesInvoicePrefix": "INV-1405-",
+        "salesProformaPrefix": "SQO-1405-",
+        "purchaseInvoicePrefix": "PI-1405-",
+        "purchaseProformaPrefix": "PO-1405-",
+        "treasuryReceiptPrefix": "REC-1405-",
+        "treasuryPaymentPrefix": "PAY-1405-",
+        "accountingDocPrefix": "DOC-1405-",
+        "projectPrefix": "PRJ-1405-",
+        "installationPrefix": "INS-1405-",
+        "expensePrefix": "EXP-1405-",
+        "incomePrefix": "INC-1405-"
+      },
+      "defaultWarehouseId": 1,
+      "defaultCashBoxId": 1,
+      "defaultBankAccountId": 1,
+      "receiptFooterMessageFa": "از خرید شما سپاسگزاریم. کلیه تجهیزات دارای ۲۴ ماه گارانتی طلایی شرکت مهرگان می‌باشند.",
+      "updatedAt": "2026-11-02T16:50:20.414Z"
+    },
+    "users": [
+      {
+        "id": 1,
+        "username": "admin",
+        "fullName": "مدیر کل و راهبر سیستم مهرگان",
+        "jobTitle": "مدیر ارشد",
+        "email": "admin@mehregan.local",
+        "passwordHash": "f505d0f2431adaa3478e4ae7b33d4500209a20d6fa06a016ef94ea0d8944dd25",
+        "passwordSalt": "9d9759bee09a4d061b453232e7525da1",
+        "status": "ACTIVE",
+        "isInitialAdmin": true,
+        "isDemo": false,
+        "lastLoginAt": "2026-11-28T17:13:47.626Z",
+        "createdAt": "2026-11-28T17:13:47.626Z",
+        "updatedAt": "2026-11-28T17:13:47.626Z"
+      }
+    ],
+    "roles": [
+      {
+        "code": "OWNER",
+        "titleFa": "مالک و راهبر کل سیستم (Owner)",
+        "descriptionFa": "دسترسی کامل ثبت‌شده در جدول role_permissions دیتابیس بدون دورزدن کنترل دسترسی در کد",
+        "isSystemRole": true,
+        "createdAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "code": "CHIEF_ACCOUNTANT",
+        "titleFa": "سرپرست حسابداری و مالی",
+        "descriptionFa": "مدیریت تنظیمات مالی، نرخ‌های ارز، ممیزی اسناد و گزارش‌های کنترلی",
+        "isSystemRole": true,
+        "createdAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "code": "WAREHOUSE_KEEPER",
+        "titleFa": "مسئول انبار و تجهیزات دوربین مداربسته",
+        "descriptionFa": "دسترسی به بخش‌های لجستیک و رهگیری اقلام با رعایت محدودیت‌های امنیتی",
+        "isSystemRole": true,
+        "createdAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "code": "AUDITOR",
+        "titleFa": "حسابرس و ناظر امنیتی سیستم",
+        "descriptionFa": "دسترسی فقط‌خواندنی به لاگ‌های تغییرناپذیر، تاریخچه تغییرات و ممیزی سیستم",
+        "isSystemRole": true,
+        "createdAt": "2026-11-02T16:50:20.371Z"
+      }
+    ],
+    "permissions": [
+      {
+        "code": "foundation.users.manage",
+        "moduleNumber": 1,
+        "moduleNameFa": "Foundation و مدیریت سیستم",
+        "titleFa": "مدیریت کاربران و کلمه عبور",
+        "descriptionFa": "تعریف کاربر جدید، ویرایش اطلاعات، فعال‌سازی/تعلیق و بازنشانی رمز عبور",
+        "isCritical": true
+      },
+      {
+        "code": "foundation.roles.manage",
+        "moduleNumber": 1,
+        "moduleNameFa": "Foundation و مدیریت سیستم",
+        "titleFa": "مدیریت نقش‌ها و تخصیص به کاربران",
+        "descriptionFa": "ایجاد و ویرایش نقش‌های سازمانی و تخصیص نقش به کاربران دیتابیس",
+        "isCritical": true
+      },
+      {
+        "code": "foundation.rbac.manage",
+        "moduleNumber": 1,
+        "moduleNameFa": "Foundation و مدیریت سیستم",
+        "titleFa": "مدیریت مجوزها و استثناهای دسترسی (Override)",
+        "descriptionFa": "تخصیص مجوز به نقش‌ها و اعمال استثناهای صریح (Explicit Grant / Deny) به کاربران",
+        "isCritical": true
+      },
+      {
+        "code": "foundation.settings.manage",
+        "moduleNumber": 1,
+        "moduleNameFa": "Foundation و مدیریت سیستم",
+        "titleFa": "ویرایش مشخصات پایه فروشگاه و پیکربندی سیستم",
+        "descriptionFa": "تغییر نام کسب‌وکار، کدهای اقتصادی، تلفن، آدرس و ارزهای پیش‌فرض",
+        "isCritical": true
+      },
+      {
+        "code": "foundation.audit.read",
+        "moduleNumber": 1,
+        "moduleNameFa": "Foundation و مدیریت سیستم",
+        "titleFa": "مشاهده و جستجوی لاگ‌های امنیتی (Audit Log)",
+        "descriptionFa": "مشاهده رویدادهای ورود، تغییرات مجوز، دسترسی‌های غیرمجاز و عملیات سیستمی",
+        "isCritical": false
+      },
+      {
+        "code": "foundation.migrations.execute",
+        "moduleNumber": 1,
+        "moduleNameFa": "Foundation و مدیریت سیستم",
+        "titleFa": "بررسی و اجرای Migrationهای دیتابیس",
+        "descriptionFa": "اعمال اسکریپت‌های نسخه‌بندی‌شده غیرمخرب بر ساختار دیتابیس PostgreSQL",
+        "isCritical": true
+      },
+      {
+        "code": "foundation.connection.manage",
+        "moduleNumber": 1,
+        "moduleNameFa": "Foundation و مدیریت سیستم",
+        "titleFa": "مدیریت اتصال و تغییر دیتابیس (Local/LAN/Online)",
+        "descriptionFa": "آزمایش اتصال، تغییر مقصد دیتابیس، تایید صریح و بازگشت به تنظیمات قبلی",
+        "isCritical": true
+      },
+      {
+        "code": "foundation.currency.manage",
+        "moduleNumber": 1,
+        "moduleNameFa": "Foundation و مدیریت سیستم",
+        "titleFa": "مدیریت ارزها و ثبت نرخ‌های روز",
+        "descriptionFa": "ثبت نرخ‌های برابری ریال، تومان، دلار، یوان و درهم با رعایت محافظت Idempotency",
+        "isCritical": false
+      },
+      {
+        "code": "parties.view",
+        "moduleNumber": 3,
+        "moduleNameFa": "اشخاص و طرف‌های تجاری",
+        "titleFa": "مشاهده اطلاعات و پرونده اشخاص",
+        "descriptionFa": "مشاهده فهرست مشتریان، تأمین‌کنندگان، نصابان، سوابق تراکنش‌ها و پرونده مالی",
+        "isCritical": false
+      },
+      {
+        "code": "parties.create",
+        "moduleNumber": 3,
+        "moduleNameFa": "اشخاص و طرف‌های تجاری",
+        "titleFa": "ایجاد و تعریف شخص جدید",
+        "descriptionFa": "ثبت مشتری، تأمین‌کننده، نصاب یا همکار جدید با کنترل هوشمند اشخاص تکراری",
+        "isCritical": false
+      },
+      {
+        "code": "parties.edit",
+        "moduleNumber": 3,
+        "moduleNameFa": "اشخاص و طرف‌های تجاری",
+        "titleFa": "ویرایش اطلاعات و تغییر وضعیت شخص",
+        "descriptionFa": "ویرایش نشانی، شماره تماس، سقف اعتبار و تغییر وضعیت فعال/غیرفعال شخص",
+        "isCritical": false
+      },
+      {
+        "code": "parties.delete",
+        "moduleNumber": 3,
+        "moduleNameFa": "اشخاص و طرف‌های تجاری",
+        "titleFa": "حذف یا غیرفعال‌سازی دائم طرف تجاری",
+        "descriptionFa": "حذف شخص در صورت عدم وجود گردش مالی یا بایگانی دائم حساب با لاگ امنیتی",
+        "isCritical": true
+      },
+      {
+        "code": "inventory.view",
+        "moduleNumber": 4,
+        "moduleNameFa": "انبارداری و مدیریت کالاها",
+        "titleFa": "مشاهده موجودی، کالاها و انبارها",
+        "descriptionFa": "مشاهده فهرست کالاها، برندها، مدل‌ها، موجودی لحظه‌ای انبارها و رهگیری سریال/MAC",
+        "isCritical": false
+      },
+      {
+        "code": "inventory.items.manage",
+        "moduleNumber": 4,
+        "moduleNameFa": "انبارداری و مدیریت کالاها",
+        "titleFa": "تعریف و ویرایش کالا، برند و مشخصات فنی",
+        "descriptionFa": "تعریف کالای جدید، ثبت بارکد، مدل، مشخصات فنی و تغییر وضعیت فعال/غیرفعال کالاها",
+        "isCritical": false
+      },
+      {
+        "code": "inventory.documents.create",
+        "moduleNumber": 4,
+        "moduleNameFa": "انبارداری و مدیریت کالاها",
+        "titleFa": "ثبت اسناد انبار (ورود، خروج، انتقال، برگشتی)",
+        "descriptionFa": "صدور رسید خرید، حواله خروج فروش، انتقال بین انبارها و ورود سریال‌ها و MAC",
+        "isCritical": false
+      },
+      {
+        "code": "inventory.kardex.view",
+        "moduleNumber": 4,
+        "moduleNameFa": "انبارداری و مدیریت کالاها",
+        "titleFa": "مشاهده کاردکس و گردش واقعی کالا",
+        "descriptionFa": "دسترسی به گزارش رسمی کاردکس ریالی و مقداری کالا بر اساس اسناد قطعی ثبت‌شده",
+        "isCritical": false
+      },
+      {
+        "code": "inventory.negative_stock.override",
+        "moduleNumber": 4,
+        "moduleNameFa": "انبارداری و مدیریت کالاها",
+        "titleFa": "مجوز استثنایی خروج با موجودی منفی",
+        "descriptionFa": "امکان دورزدن محدودیت مسدودکننده موجودی منفی در هنگام صدور حواله خروج یا انتقال",
+        "isCritical": true
+      },
+      {
+        "code": "purchases.view",
+        "moduleNumber": 5,
+        "moduleNameFa": "خرید و بهای تمام‌شده",
+        "titleFa": "مشاهده ماژول خرید، پیش‌فاکتورها و بهای تمام‌شده",
+        "descriptionFa": "دسترسی به فهرست پیش‌فاکتورها، فاکتورهای خرید، جدول تخصیص سربار و سوابق پرداخت",
+        "isCritical": false
+      },
+      {
+        "code": "purchases.proforma.manage",
+        "moduleNumber": 5,
+        "moduleNameFa": "خرید و بهای تمام‌شده",
+        "titleFa": "ثبت، تایید و تبدیل پیش‌فاکتور خرید",
+        "descriptionFa": "ایجاد پیش‌فاکتور، ثبت اقلام و ارز و تبدیل آن به فاکتور قطعی خرید",
+        "isCritical": false
+      },
+      {
+        "code": "purchases.invoice.create",
+        "moduleNumber": 5,
+        "moduleNameFa": "خرید و بهای تمام‌شده",
+        "titleFa": "ثبت و تایید فاکتور قطعی خرید و صدور رسید انبار",
+        "descriptionFa": "ثبت رسمی فاکتور خرید، ایجاد تعهد بدهی به تأمین‌کننده و صدور خودکار رسید ورود انبار",
+        "isCritical": true
+      },
+      {
+        "code": "purchases.landed_cost.manage",
+        "moduleNumber": 5,
+        "moduleNameFa": "خرید و بهای تمام‌شده",
+        "titleFa": "محاسبه و تخصیص هزینه‌های سربار بهای تمام‌شده (Landed Cost)",
+        "descriptionFa": "تخصیص هزینه‌های حمل، بیمه، گمرک، بسته‌بندی و مالیات به تفکیک ارزش یا تعداد",
+        "isCritical": false
+      },
+      {
+        "code": "purchases.payments.create",
+        "moduleNumber": 5,
+        "moduleNameFa": "خرید و بهای تمام‌شده",
+        "titleFa": "ثبت پرداخت وجه و تسویه بدهی فاکتور خرید",
+        "descriptionFa": "ثبت پرداخت حواله بانکی، چک، کارتخوان یا ساتنا و کاهش مانده بدهی تأمین‌کننده",
+        "isCritical": false
+      },
+      {
+        "code": "purchases.returns.create",
+        "moduleNumber": 5,
+        "moduleNameFa": "خرید و بهای تمام‌شده",
+        "titleFa": "ثبت برگشت از خرید به تأمین‌کننده",
+        "descriptionFa": "صدور حواله برگشت کالا از انبار، ثبت بستانکاری و به‌روزرسانی وضعیت سریال‌ها",
+        "isCritical": true
+      },
+      {
+        "code": "sales.view",
+        "moduleNumber": 6,
+        "moduleNameFa": "فروش، پیش‌فاکتور و فروش سریع",
+        "titleFa": "مشاهده ماژول فروش، فاکتورها، پیش‌فاکتورها و فروش سریع",
+        "descriptionFa": "دسترسی به فهرست فاکتورهای فروش، پیش‌فاکتورها، صندوق فروش سریع و سوابق دریافت وجه",
+        "isCritical": false
+      },
+      {
+        "code": "sales.proforma.manage",
+        "moduleNumber": 6,
+        "moduleNameFa": "فروش، پیش‌فاکتور و فروش سریع",
+        "titleFa": "ثبت و مدیریت پیش‌فاکتور فروش",
+        "descriptionFa": "صدور پیش‌فاکتور، ارسال برای مشتری و تبدیل یک‌مرحله‌ای به فاکتور قطعی",
+        "isCritical": false
+      },
+      {
+        "code": "sales.invoice.create",
+        "moduleNumber": 6,
+        "moduleNameFa": "فروش، پیش‌فاکتور و فروش سریع",
+        "titleFa": "ثبت فاکتور قطعی فروش و خروج کالا از انبار",
+        "descriptionFa": "صدور فاکتور فروش، ثبت بدهکار مشتری، محاسبه بهای تمام‌شده و خروج خودکار کالا/سریال از انبار",
+        "isCritical": true
+      },
+      {
+        "code": "sales.quick_pos.manage",
+        "moduleNumber": 6,
+        "moduleNameFa": "فروش، پیش‌فاکتور و فروش سریع",
+        "titleFa": "عملیات صندوق و فروش سریع (Quick POS Sale)",
+        "descriptionFa": "فروش آنی با بارکدخوان، تسویه نقدی/کارتخوان حضوری و چاپ مستقیم فیش خرید",
+        "isCritical": false
+      },
+      {
+        "code": "sales.receipts.create",
+        "moduleNumber": 6,
+        "moduleNameFa": "فروش، پیش‌فاکتور و فروش سریع",
+        "titleFa": "ثبت دریافت وجه و تسویه حساب مشتریان",
+        "descriptionFa": "ثبت فیش واریزی، تراکنش کارتخوان، چک یا نقد و کاهش مانده طلب از مشتری",
+        "isCritical": false
+      },
+      {
+        "code": "sales.returns.create",
+        "moduleNumber": 6,
+        "moduleNameFa": "فروش، پیش‌فاکتور و فروش سریع",
+        "titleFa": "ثبت برگشت از فروش و لغو فاکتور",
+        "descriptionFa": "مرجوعی کالا توسط مشتری، بازگشت سریال به انبار و تعدیل طلب/بدهی حساب مشتری",
+        "isCritical": true
+      },
+      {
+        "code": "installation.jobs.view",
+        "moduleNumber": 7,
+        "moduleNameFa": "خدمات نصب و راه‌اندازی",
+        "titleFa": "مشاهده پرونده‌ها و سفارشات خدمات نصب",
+        "descriptionFa": "دسترسی به فهرست سفارشات نصب، وضعیت پروژه‌ها و گزارش نصابان",
+        "isCritical": false
+      },
+      {
+        "code": "installation.jobs.manage",
+        "moduleNumber": 7,
+        "moduleNameFa": "خدمات نصب و راه‌اندازی",
+        "titleFa": "ثبت و مدیریت کامل خدمات نصب و تخصیص نصاب",
+        "descriptionFa": "صدور پرونده نصب، تعیین نصاب مسئول، ثبت اجرت و هزینه‌ها و تغییر وضعیت انجام کار",
+        "isCritical": true
+      },
+      {
+        "code": "treasury.view",
+        "moduleNumber": 8,
+        "moduleNameFa": "خزانه، صندوق و بانک",
+        "titleFa": "مشاهده اطلاعات خزانه، صندوق‌ها، حساب‌ها و چک‌ها",
+        "descriptionFa": "دسترسی به گردش وجوه، مانده صندوق‌ها، حساب‌های بانکی و وضعیت سررسید چک‌ها",
+        "isCritical": false
+      },
+      {
+        "code": "treasury.transactions.manage",
+        "moduleNumber": 8,
+        "moduleNameFa": "خزانه، صندوق و بانک",
+        "titleFa": "ثبت و مدیریت تراکنش‌های دریافت، پرداخت و انتقال وجه",
+        "descriptionFa": "ثبت دریافت و پرداخت نقد/حواله، انتقال بین حساب‌ها و تسویه اسناد",
+        "isCritical": true
+      },
+      {
+        "code": "treasury.cheques.manage",
+        "moduleNumber": 8,
+        "moduleNameFa": "خزانه، صندوق و بانک",
+        "titleFa": "مدیریت کامل چرخه حیات چک‌ها و سررسیدها",
+        "descriptionFa": "ثبت چک دریافتی/پرداختی، واگذاری به بانک، وصول قطعی و برگشت چک",
+        "isCritical": true
+      },
+      {
+        "code": "treasury.expenses.manage",
+        "moduleNumber": 8,
+        "moduleNameFa": "خزانه، صندوق و بانک",
+        "titleFa": "ثبت و پیگیری هزینه‌ها و درآمدهای عملیاتی",
+        "descriptionFa": "ثبت هزینه‌های جاری (اجاره، قبوض، حقوق) و درآمدهای متفرقه کسب‌وکار",
+        "isCritical": false
+      },
+      {
+        "code": "accounting.view",
+        "moduleNumber": 9,
+        "moduleNameFa": "حسابداری دوطرفه و دفاتر مالی",
+        "titleFa": "مشاهده اسناد و گزارش‌های حسابداری",
+        "descriptionFa": "دسترسی مشاهده اسناد حسابداری، تراز آزمایشی و دفاتر کل و روزنامه",
+        "isCritical": false
+      },
+      {
+        "code": "accounting.documents.manage",
+        "moduleNumber": 9,
+        "moduleNameFa": "حسابداری دوطرفه و دفاتر مالی",
+        "titleFa": "ایجاد و ویرایش اسناد حسابداری",
+        "descriptionFa": "ثبت سند حسابداری جدید با کنترل تراز بدهکار و بستانکار و اصلاح اسناد پیش‌نویس",
+        "isCritical": true
+      },
+      {
+        "code": "accounting.documents.approve",
+        "moduleNumber": 9,
+        "moduleNameFa": "حسابداری دوطرفه و دفاتر مالی",
+        "titleFa": "تایید اسناد حسابداری",
+        "descriptionFa": "تایید نهایی اسناد حسابداری و اعمال رسمی در دفاتر مالی",
+        "isCritical": true
+      },
+      {
+        "code": "accounting.documents.permanent",
+        "moduleNumber": 9,
+        "moduleNameFa": "حسابداری دوطرفه و دفاتر مالی",
+        "titleFa": "قطعی کردن اسناد حسابداری (قفل غیرقابل ویرایش)",
+        "descriptionFa": "قطعی‌سازی اسناد تایید شده و بستن امکان ویرایش یا حذف مستقیم",
+        "isCritical": true
+      },
+      {
+        "code": "accounting.reports.view",
+        "moduleNumber": 9,
+        "moduleNameFa": "حسابداری دوطرفه و دفاتر مالی",
+        "titleFa": "مشاهده گزارش‌های جامع دفتر روزنامه، دفتر کل و تراز آزمایشی",
+        "descriptionFa": "بررسی تراز ۲ ستونی و ۴ ستونی و گردش حساب‌های کل و معین",
+        "isCritical": false
+      },
+      {
+        "code": "accounting.chart.manage",
+        "moduleNumber": 9,
+        "moduleNameFa": "حسابداری دوطرفه و دفاتر مالی",
+        "titleFa": "مدیریت درختواره و کدینگ سرفصل‌های حسابداری",
+        "descriptionFa": "تعریف و ویرایش حساب‌های کل و معین و تعیین ماهیت بدهکار/بستانکار",
+        "isCritical": true
+      },
+      {
+        "code": "accounting.fiscal.manage",
+        "moduleNumber": 10,
+        "moduleNameFa": "سال و دوره مالی، مراکز هزینه و سودآوری",
+        "titleFa": "مدیریت سال‌ها و دوره‌های حسابداری",
+        "descriptionFa": "تعریف سال مالی جدید، باز کردن دوره‌های فصلی و ماهانه و کنترل تقویم مالی",
+        "isCritical": true
+      },
+      {
+        "code": "accounting.periods.close",
+        "moduleNumber": 10,
+        "moduleNameFa": "سال و دوره مالی، مراکز هزینه و سودآوری",
+        "titleFa": "بستن دوره‌های حسابداری و پایان سال مالی",
+        "descriptionFa": "بستن رسمی دوره، صدور سند بستن حساب‌های موقت و انتقال سود/زیان انباشته",
+        "isCritical": true
+      },
+      {
+        "code": "accounting.profitability.view",
+        "moduleNumber": 10,
+        "moduleNameFa": "سال و دوره مالی، مراکز هزینه و سودآوری",
+        "titleFa": "تحلیل چندبعدی سودآوری و صورت سود و زیان",
+        "descriptionFa": "مشاهده سود ناخالص و خالص بر اساس کالا، گروه کالا، مشتری، نصاب و پروژه",
+        "isCritical": false
+      },
+      {
+        "code": "costcenters.manage",
+        "moduleNumber": 10,
+        "moduleNameFa": "سال و دوره مالی، مراکز هزینه و سودآوری",
+        "titleFa": "مدیریت مراکز هزینه و بودجه‌بندی",
+        "descriptionFa": "تعریف و مدیریت مراکز هزینه و پایش هزینه‌های تخصیص‌یافته به واحدها",
+        "isCritical": false
+      },
+      {
+        "code": "projects.view",
+        "moduleNumber": 11,
+        "moduleNameFa": "پروژه‌ها، نصابان و مصرف کالا",
+        "titleFa": "مشاهده لیست پروژه‌ها و کارپوشه اجرایی",
+        "descriptionFa": "مشاهده پروژه‌ها، وضعیت پیشرفت و جزئیات اجرایی",
+        "isCritical": false
+      },
+      {
+        "code": "projects.manage",
+        "moduleNumber": 11,
+        "moduleNameFa": "پروژه‌ها، نصابان و مصرف کالا",
+        "titleFa": "تعریف و مدیریت پروژه‌ها و تخصیص نصاب",
+        "descriptionFa": "ثبت پروژه جدید، تغییر وضعیت، ویرایش مشخصات قرارداد و نصاب مسئول",
+        "isCritical": false
+      },
+      {
+        "code": "projects.requisitions.manage",
+        "moduleNumber": 11,
+        "moduleNameFa": "پروژه‌ها، نصابان و مصرف کالا",
+        "titleFa": "مدیریت درخواست و چرخه مصرف کالای پروژه",
+        "descriptionFa": "درخواست کالا، تأیید مدیر، تحویل انباردار، ثبت مصرف و برگشت مازاد کالا به انبار",
+        "isCritical": false
+      },
+      {
+        "code": "projects.profitability.view",
+        "moduleNumber": 11,
+        "moduleNameFa": "پروژه‌ها، نصابان و مصرف کالا",
+        "titleFa": "مشاهده گزارش سودآوری و بهای تمام‌شده پروژه",
+        "descriptionFa": "مشاهده تحلیل سود واقعی پروژه حاصل از درآمد، کالای مصرفی، اجرت نصاب و هزینه‌ها",
+        "isCritical": false
+      }
+    ],
+    "rolePermissions": [
+      {
+        "id": 1,
+        "roleCode": "OWNER",
+        "permissionCode": "foundation.users.manage",
+        "grantedBy": "SYSTEM_SEED",
+        "grantedAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 2,
+        "roleCode": "OWNER",
+        "permissionCode": "foundation.roles.manage",
+        "grantedBy": "SYSTEM_SEED",
+        "grantedAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 3,
+        "roleCode": "OWNER",
+        "permissionCode": "foundation.rbac.manage",
+        "grantedBy": "SYSTEM_SEED",
+        "grantedAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 4,
+        "roleCode": "OWNER",
+        "permissionCode": "foundation.settings.manage",
+        "grantedBy": "SYSTEM_SEED",
+        "grantedAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 5,
+        "roleCode": "OWNER",
+        "permissionCode": "foundation.audit.read",
+        "grantedBy": "SYSTEM_SEED",
+        "grantedAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 6,
+        "roleCode": "OWNER",
+        "permissionCode": "foundation.migrations.execute",
+        "grantedBy": "SYSTEM_SEED",
+        "grantedAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 7,
+        "roleCode": "OWNER",
+        "permissionCode": "foundation.connection.manage",
+        "grantedBy": "SYSTEM_SEED",
+        "grantedAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 8,
+        "roleCode": "OWNER",
+        "permissionCode": "foundation.currency.manage",
+        "grantedBy": "SYSTEM_SEED",
+        "grantedAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 9,
+        "roleCode": "OWNER",
+        "permissionCode": "parties.view",
+        "grantedBy": "SYSTEM_SEED",
+        "grantedAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 10,
+        "roleCode": "OWNER",
+        "permissionCode": "parties.create",
+        "grantedBy": "SYSTEM_SEED",
+        "grantedAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 11,
+        "roleCode": "OWNER",
+        "permissionCode": "parties.edit",
+        "grantedBy": "SYSTEM_SEED",
+        "grantedAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 12,
+        "roleCode": "OWNER",
+        "permissionCode": "parties.delete",
+        "grantedBy": "SYSTEM_SEED",
+        "grantedAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 13,
+        "roleCode": "OWNER",
+        "permissionCode": "inventory.view",
+        "grantedBy": "SYSTEM_SEED",
+        "grantedAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 14,
+        "roleCode": "OWNER",
+        "permissionCode": "inventory.items.manage",
+        "grantedBy": "SYSTEM_SEED",
+        "grantedAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 15,
+        "roleCode": "OWNER",
+        "permissionCode": "inventory.documents.create",
+        "grantedBy": "SYSTEM_SEED",
+        "grantedAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 16,
+        "roleCode": "OWNER",
+        "permissionCode": "inventory.kardex.view",
+        "grantedBy": "SYSTEM_SEED",
+        "grantedAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 17,
+        "roleCode": "OWNER",
+        "permissionCode": "inventory.negative_stock.override",
+        "grantedBy": "SYSTEM_SEED",
+        "grantedAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 18,
+        "roleCode": "OWNER",
+        "permissionCode": "purchases.view",
+        "grantedBy": "SYSTEM_SEED",
+        "grantedAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 19,
+        "roleCode": "OWNER",
+        "permissionCode": "purchases.proforma.manage",
+        "grantedBy": "SYSTEM_SEED",
+        "grantedAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 20,
+        "roleCode": "OWNER",
+        "permissionCode": "purchases.invoice.create",
+        "grantedBy": "SYSTEM_SEED",
+        "grantedAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 21,
+        "roleCode": "OWNER",
+        "permissionCode": "purchases.landed_cost.manage",
+        "grantedBy": "SYSTEM_SEED",
+        "grantedAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 22,
+        "roleCode": "OWNER",
+        "permissionCode": "purchases.payments.create",
+        "grantedBy": "SYSTEM_SEED",
+        "grantedAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 23,
+        "roleCode": "OWNER",
+        "permissionCode": "purchases.returns.create",
+        "grantedBy": "SYSTEM_SEED",
+        "grantedAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 24,
+        "roleCode": "OWNER",
+        "permissionCode": "sales.view",
+        "grantedBy": "SYSTEM_SEED",
+        "grantedAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 25,
+        "roleCode": "OWNER",
+        "permissionCode": "sales.proforma.manage",
+        "grantedBy": "SYSTEM_SEED",
+        "grantedAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 26,
+        "roleCode": "OWNER",
+        "permissionCode": "sales.invoice.create",
+        "grantedBy": "SYSTEM_SEED",
+        "grantedAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 27,
+        "roleCode": "OWNER",
+        "permissionCode": "sales.quick_pos.manage",
+        "grantedBy": "SYSTEM_SEED",
+        "grantedAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 28,
+        "roleCode": "OWNER",
+        "permissionCode": "sales.receipts.create",
+        "grantedBy": "SYSTEM_SEED",
+        "grantedAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 29,
+        "roleCode": "OWNER",
+        "permissionCode": "sales.returns.create",
+        "grantedBy": "SYSTEM_SEED",
+        "grantedAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 30,
+        "roleCode": "OWNER",
+        "permissionCode": "installation.jobs.view",
+        "grantedBy": "SYSTEM_SEED",
+        "grantedAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 31,
+        "roleCode": "OWNER",
+        "permissionCode": "installation.jobs.manage",
+        "grantedBy": "SYSTEM_SEED",
+        "grantedAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 32,
+        "roleCode": "OWNER",
+        "permissionCode": "treasury.view",
+        "grantedBy": "SYSTEM_SEED",
+        "grantedAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 33,
+        "roleCode": "OWNER",
+        "permissionCode": "treasury.transactions.manage",
+        "grantedBy": "SYSTEM_SEED",
+        "grantedAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 34,
+        "roleCode": "OWNER",
+        "permissionCode": "treasury.cheques.manage",
+        "grantedBy": "SYSTEM_SEED",
+        "grantedAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 35,
+        "roleCode": "OWNER",
+        "permissionCode": "treasury.expenses.manage",
+        "grantedBy": "SYSTEM_SEED",
+        "grantedAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 36,
+        "roleCode": "OWNER",
+        "permissionCode": "accounting.view",
+        "grantedBy": "SYSTEM_SEED",
+        "grantedAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 37,
+        "roleCode": "OWNER",
+        "permissionCode": "accounting.documents.manage",
+        "grantedBy": "SYSTEM_SEED",
+        "grantedAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 38,
+        "roleCode": "OWNER",
+        "permissionCode": "accounting.documents.approve",
+        "grantedBy": "SYSTEM_SEED",
+        "grantedAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 39,
+        "roleCode": "OWNER",
+        "permissionCode": "accounting.documents.permanent",
+        "grantedBy": "SYSTEM_SEED",
+        "grantedAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 40,
+        "roleCode": "OWNER",
+        "permissionCode": "accounting.reports.view",
+        "grantedBy": "SYSTEM_SEED",
+        "grantedAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 41,
+        "roleCode": "OWNER",
+        "permissionCode": "accounting.chart.manage",
+        "grantedBy": "SYSTEM_SEED",
+        "grantedAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 42,
+        "roleCode": "OWNER",
+        "permissionCode": "accounting.fiscal.manage",
+        "grantedBy": "SYSTEM_SEED",
+        "grantedAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 43,
+        "roleCode": "OWNER",
+        "permissionCode": "accounting.periods.close",
+        "grantedBy": "SYSTEM_SEED",
+        "grantedAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 44,
+        "roleCode": "OWNER",
+        "permissionCode": "accounting.profitability.view",
+        "grantedBy": "SYSTEM_SEED",
+        "grantedAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 45,
+        "roleCode": "OWNER",
+        "permissionCode": "costcenters.manage",
+        "grantedBy": "SYSTEM_SEED",
+        "grantedAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 46,
+        "roleCode": "OWNER",
+        "permissionCode": "projects.view",
+        "grantedBy": "SYSTEM_SEED",
+        "grantedAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 47,
+        "roleCode": "OWNER",
+        "permissionCode": "projects.manage",
+        "grantedBy": "SYSTEM_SEED",
+        "grantedAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 48,
+        "roleCode": "OWNER",
+        "permissionCode": "projects.requisitions.manage",
+        "grantedBy": "SYSTEM_SEED",
+        "grantedAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 49,
+        "roleCode": "OWNER",
+        "permissionCode": "projects.profitability.view",
+        "grantedBy": "SYSTEM_SEED",
+        "grantedAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 50,
+        "roleCode": "CHIEF_ACCOUNTANT",
+        "permissionCode": "foundation.audit.read",
+        "grantedBy": "SYSTEM_SEED",
+        "grantedAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 51,
+        "roleCode": "CHIEF_ACCOUNTANT",
+        "permissionCode": "foundation.currency.manage",
+        "grantedBy": "SYSTEM_SEED",
+        "grantedAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 52,
+        "roleCode": "CHIEF_ACCOUNTANT",
+        "permissionCode": "foundation.settings.manage",
+        "grantedBy": "SYSTEM_SEED",
+        "grantedAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 53,
+        "roleCode": "CHIEF_ACCOUNTANT",
+        "permissionCode": "parties.view",
+        "grantedBy": "SYSTEM_SEED",
+        "grantedAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 54,
+        "roleCode": "CHIEF_ACCOUNTANT",
+        "permissionCode": "parties.create",
+        "grantedBy": "SYSTEM_SEED",
+        "grantedAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 55,
+        "roleCode": "CHIEF_ACCOUNTANT",
+        "permissionCode": "parties.edit",
+        "grantedBy": "SYSTEM_SEED",
+        "grantedAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 56,
+        "roleCode": "CHIEF_ACCOUNTANT",
+        "permissionCode": "inventory.view",
+        "grantedBy": "SYSTEM_SEED",
+        "grantedAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 57,
+        "roleCode": "CHIEF_ACCOUNTANT",
+        "permissionCode": "inventory.kardex.view",
+        "grantedBy": "SYSTEM_SEED",
+        "grantedAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 58,
+        "roleCode": "CHIEF_ACCOUNTANT",
+        "permissionCode": "purchases.view",
+        "grantedBy": "SYSTEM_SEED",
+        "grantedAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 59,
+        "roleCode": "CHIEF_ACCOUNTANT",
+        "permissionCode": "purchases.proforma.manage",
+        "grantedBy": "SYSTEM_SEED",
+        "grantedAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 60,
+        "roleCode": "CHIEF_ACCOUNTANT",
+        "permissionCode": "purchases.invoice.create",
+        "grantedBy": "SYSTEM_SEED",
+        "grantedAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 61,
+        "roleCode": "CHIEF_ACCOUNTANT",
+        "permissionCode": "purchases.landed_cost.manage",
+        "grantedBy": "SYSTEM_SEED",
+        "grantedAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 62,
+        "roleCode": "CHIEF_ACCOUNTANT",
+        "permissionCode": "purchases.payments.create",
+        "grantedBy": "SYSTEM_SEED",
+        "grantedAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 63,
+        "roleCode": "CHIEF_ACCOUNTANT",
+        "permissionCode": "purchases.returns.create",
+        "grantedBy": "SYSTEM_SEED",
+        "grantedAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 64,
+        "roleCode": "CHIEF_ACCOUNTANT",
+        "permissionCode": "sales.view",
+        "grantedBy": "SYSTEM_SEED",
+        "grantedAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 65,
+        "roleCode": "CHIEF_ACCOUNTANT",
+        "permissionCode": "sales.proforma.manage",
+        "grantedBy": "SYSTEM_SEED",
+        "grantedAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 66,
+        "roleCode": "CHIEF_ACCOUNTANT",
+        "permissionCode": "sales.invoice.create",
+        "grantedBy": "SYSTEM_SEED",
+        "grantedAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 67,
+        "roleCode": "CHIEF_ACCOUNTANT",
+        "permissionCode": "sales.quick_pos.manage",
+        "grantedBy": "SYSTEM_SEED",
+        "grantedAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 68,
+        "roleCode": "CHIEF_ACCOUNTANT",
+        "permissionCode": "sales.receipts.create",
+        "grantedBy": "SYSTEM_SEED",
+        "grantedAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 69,
+        "roleCode": "CHIEF_ACCOUNTANT",
+        "permissionCode": "sales.returns.create",
+        "grantedBy": "SYSTEM_SEED",
+        "grantedAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 70,
+        "roleCode": "CHIEF_ACCOUNTANT",
+        "permissionCode": "installation.jobs.view",
+        "grantedBy": "SYSTEM_SEED",
+        "grantedAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 71,
+        "roleCode": "CHIEF_ACCOUNTANT",
+        "permissionCode": "installation.jobs.manage",
+        "grantedBy": "SYSTEM_SEED",
+        "grantedAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 72,
+        "roleCode": "CHIEF_ACCOUNTANT",
+        "permissionCode": "treasury.view",
+        "grantedBy": "SYSTEM_SEED",
+        "grantedAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 73,
+        "roleCode": "CHIEF_ACCOUNTANT",
+        "permissionCode": "treasury.transactions.manage",
+        "grantedBy": "SYSTEM_SEED",
+        "grantedAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 74,
+        "roleCode": "CHIEF_ACCOUNTANT",
+        "permissionCode": "treasury.cheques.manage",
+        "grantedBy": "SYSTEM_SEED",
+        "grantedAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 75,
+        "roleCode": "CHIEF_ACCOUNTANT",
+        "permissionCode": "treasury.expenses.manage",
+        "grantedBy": "SYSTEM_SEED",
+        "grantedAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 76,
+        "roleCode": "AUDITOR",
+        "permissionCode": "foundation.audit.read",
+        "grantedBy": "SYSTEM_SEED",
+        "grantedAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 77,
+        "roleCode": "AUDITOR",
+        "permissionCode": "parties.view",
+        "grantedBy": "SYSTEM_SEED",
+        "grantedAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 78,
+        "roleCode": "AUDITOR",
+        "permissionCode": "inventory.view",
+        "grantedBy": "SYSTEM_SEED",
+        "grantedAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 79,
+        "roleCode": "AUDITOR",
+        "permissionCode": "inventory.kardex.view",
+        "grantedBy": "SYSTEM_SEED",
+        "grantedAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 80,
+        "roleCode": "AUDITOR",
+        "permissionCode": "purchases.view",
+        "grantedBy": "SYSTEM_SEED",
+        "grantedAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 81,
+        "roleCode": "AUDITOR",
+        "permissionCode": "sales.view",
+        "grantedBy": "SYSTEM_SEED",
+        "grantedAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 82,
+        "roleCode": "WAREHOUSE_KEEPER",
+        "permissionCode": "parties.view",
+        "grantedBy": "SYSTEM_SEED",
+        "grantedAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 83,
+        "roleCode": "WAREHOUSE_KEEPER",
+        "permissionCode": "inventory.view",
+        "grantedBy": "SYSTEM_SEED",
+        "grantedAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 84,
+        "roleCode": "WAREHOUSE_KEEPER",
+        "permissionCode": "inventory.items.manage",
+        "grantedBy": "SYSTEM_SEED",
+        "grantedAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 85,
+        "roleCode": "WAREHOUSE_KEEPER",
+        "permissionCode": "inventory.documents.create",
+        "grantedBy": "SYSTEM_SEED",
+        "grantedAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 86,
+        "roleCode": "WAREHOUSE_KEEPER",
+        "permissionCode": "inventory.kardex.view",
+        "grantedBy": "SYSTEM_SEED",
+        "grantedAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 87,
+        "roleCode": "WAREHOUSE_KEEPER",
+        "permissionCode": "purchases.view",
+        "grantedBy": "SYSTEM_SEED",
+        "grantedAt": "2026-11-02T16:50:20.371Z"
+      }
+    ],
+    "userRoleAssignments": [
+      {
+        "id": 1,
+        "userId": 1,
+        "roleCode": "OWNER",
+        "assignedAt": "2026-11-28T17:13:47.626Z",
+        "assignedBy": "SYSTEM_ZERO_RESET"
+      }
+    ],
+    "userPermissionOverrides": [],
+    "migrations": [
+      {
+        "version": "0001",
+        "name": "0001_foundation_core.sql",
+        "descriptionFa": "جداول پایه تنظیمات، ارزها، سال مالی و قواعد شماره‌گذاری اسناد",
+        "checksum": "sha256:8b4c201a91e0",
+        "isDestructive": false,
+        "status": "APPLIED",
+        "executionMs": 14,
+        "appliedAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "version": "0002",
+        "name": "0002_rbac_and_audit.sql",
+        "descriptionFa": "احراز هویت داخلی دیتابیسی، کنترل دسترسی RBAC پویا و جدول لاگ‌های تغییرناپذیر",
+        "checksum": "sha256:4d77e19f302b",
+        "isDestructive": false,
+        "status": "APPLIED",
+        "executionMs": 18,
+        "appliedAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "version": "0003",
+        "name": "0003_parties_module.sql",
+        "descriptionFa": "ماژول جامع اشخاص و طرف‌های تجاری (مشتری، تامین‌کننده، نصاب، سایر) و سوابق مرتبط",
+        "checksum": "sha256:7c91e4a3b012",
+        "isDestructive": false,
+        "status": "APPLIED",
+        "executionMs": 16,
+        "appliedAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "version": "0004",
+        "name": "0004_inventory_and_kardex_module.sql",
+        "descriptionFa": "ماژول انبارداری، مشخصات فنی کالاها، رهگیری سریال/MAC و کاردکس گردش کالا",
+        "checksum": "sha256:5e19a4b2c019",
+        "isDestructive": false,
+        "status": "APPLIED",
+        "executionMs": 15,
+        "appliedAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "version": "0005",
+        "name": "0005_purchases_and_landed_cost.sql",
+        "descriptionFa": "ماژول خرید، پیش‌فاکتور، ارزهای خارجی، تخصیص هزینه‌های سربار بهای تمام‌شده و بدهی تأمین‌کننده",
+        "checksum": "sha256:8f2a1b9c3021",
+        "isDestructive": false,
+        "status": "APPLIED",
+        "executionMs": 18,
+        "appliedAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "version": "0006",
+        "name": "0006_sales_and_quick_pos.sql",
+        "descriptionFa": "ماژول فروش، پیش‌فاکتور، صندوق فروش سریع (Quick POS)، دریافت وجه و مرجوعی فروش با محاسبه خودکار COGS",
+        "checksum": "sha256:9d3e4f1a2033",
+        "isDestructive": false,
+        "status": "APPLIED",
+        "executionMs": 20,
+        "appliedAt": "2026-11-03T04:42:55.090Z"
+      },
+      {
+        "version": "0007",
+        "name": "0007_installation_services.sql",
+        "descriptionFa": "ماژول خدمات نصب و راه‌اندازی، مدیریت نصابان، هزینه‌های پروژه و مرجوعی پیشرفته فروش",
+        "checksum": "sha256:3a4b5c6d7e8f",
+        "isDestructive": false,
+        "status": "APPLIED",
+        "executionMs": 17,
+        "appliedAt": "2026-11-03T04:42:55.090Z"
+      },
+      {
+        "version": "0008",
+        "name": "0008_treasury_and_cash_flow.sql",
+        "descriptionFa": "ماژول خزانه، گردش وجوه نقد، صندوق‌ها، حساب‌های بانکی، مدیریت چک‌ها و سررسیدها، اقساط و هزینه‌های عملیاتی",
+        "checksum": "sha256:8c9d0e1f2a3b",
+        "isDestructive": false,
+        "status": "APPLIED",
+        "executionMs": 22,
+        "appliedAt": "2026-11-03T04:42:55.090Z"
+      },
+      {
+        "version": "0009",
+        "name": "0009_double_entry_accounting.sql",
+        "descriptionFa": "ماژول حسابداری دوطرفه (دوبل)، درختواره کدینگ حساب‌ها، اسناد حسابداری، دفتر روزنامه، دفتر کل و تراز آزمایشی",
+        "checksum": "sha256:4d5e6f7a8b9c",
+        "isDestructive": false,
+        "status": "APPLIED",
+        "executionMs": 24,
+        "appliedAt": "2026-11-03T04:42:55.090Z"
+      },
+      {
+        "version": "0010",
+        "name": "0010_fiscal_years_cost_centers_and_profitability.sql",
+        "descriptionFa": "سال و دوره‌های مالی، کنترل تقویم اسناد، بستن دوره، مراکز هزینه و گزارش تحلیلی سودآوری چندبعدی",
+        "checksum": "sha256:1a9f0e3d5510",
+        "isDestructive": false,
+        "status": "APPLIED",
+        "executionMs": 22,
+        "appliedAt": "2026-11-03T04:42:55.090Z"
+      },
+      {
+        "version": "0011",
+        "name": "0011_projects_installers_consumption_profitability.sql",
+        "descriptionFa": "ماژول مدیریت پروژه‌ها، تخصیص نصابان، چرخه تأیید، تحویل، مصرف و برگشت کالا و سودآوری جامع پروژه",
+        "checksum": "sha256:7b8c9d0e1f3a",
+        "isDestructive": false,
+        "status": "APPLIED",
+        "executionMs": 25,
+        "appliedAt": "2026-11-03T04:42:55.090Z"
+      }
+    ],
+    "auditLogs": [
+      {
+        "id": 37,
+        "traceId": "TRC-542187-4191",
+        "timestamp": "2026-11-28T17:22:22.187Z",
+        "actorUserId": 1,
+        "actorUsername": "admin",
+        "actorRoleSummary": "OWNER",
+        "action": "PURCHASE_PAYMENT_CREATE",
+        "category": "BUSINESS",
+        "targetEntity": "purchase_payments",
+        "targetId": "PAY-1405-1002",
+        "status": "SUCCESS",
+        "detailsFa": "پرداخت [PAY-1405-1002] به مبلغ 129,250,000 ریال به تأمین‌کننده «خانم عاقلی» ثبت گردید.",
+        "sanitizedMetadata": {}
+      },
+      {
+        "id": 36,
+        "traceId": "TRC-542021-A424",
+        "timestamp": "2026-11-28T17:22:22.021Z",
+        "actorUserId": 1,
+        "actorUsername": "admin",
+        "actorRoleSummary": "OWNER",
+        "action": "TREASURY_TRANSACTION_CREATE",
+        "category": "BUSINESS",
+        "targetEntity": "treasury_transactions",
+        "targetId": "TRN-1405-1002",
+        "status": "SUCCESS",
+        "detailsFa": "تراکنش خزانه [TRN-1405-1002] به مبلغ 129,250,000 ریال ثبت گردید.",
+        "sanitizedMetadata": {}
+      },
+      {
+        "id": 35,
+        "traceId": "TRC-541977-FC81",
+        "timestamp": "2026-11-28T17:22:21.978Z",
+        "actorUserId": 1,
+        "actorUsername": "admin",
+        "actorRoleSummary": "OWNER",
+        "action": "ACCOUNTING_DOC_CREATE",
+        "category": "BUSINESS",
+        "targetEntity": "accounting_documents",
+        "targetId": "DOC-1405-0007",
+        "status": "SUCCESS",
+        "detailsFa": "سند حسابداری [DOC-1405-0007] به مبلغ 129,250,000 ریال با وضعیت [APPROVED] ثبت گردید.",
+        "sanitizedMetadata": {
+          "totalDebitIrr": 129250000,
+          "totalCreditIrr": 129250000,
+          "linesCount": 2,
+          "sourceDocType": "TREASURY_PAYMENT",
+          "sourceDocId": 2
+        }
+      },
+      {
+        "id": 34,
+        "traceId": "TRC-450216-9907",
+        "timestamp": "2026-11-28T17:20:50.216Z",
+        "actorUserId": 1,
+        "actorUsername": "admin",
+        "actorRoleSummary": "OWNER",
+        "action": "PURCHASE_PAYMENT_CREATE",
+        "category": "BUSINESS",
+        "targetEntity": "purchase_payments",
+        "targetId": "PAY-1405-1001",
+        "status": "SUCCESS",
+        "detailsFa": "پرداخت [PAY-1405-1001] به مبلغ 280,000,000 ریال به تأمین‌کننده «برق بلیک لیراوی» ثبت گردید.",
+        "sanitizedMetadata": {}
+      },
+      {
+        "id": 33,
+        "traceId": "TRC-450099-C92D",
+        "timestamp": "2026-11-28T17:20:50.099Z",
+        "actorUserId": 1,
+        "actorUsername": "admin",
+        "actorRoleSummary": "OWNER",
+        "action": "TREASURY_TRANSACTION_CREATE",
+        "category": "BUSINESS",
+        "targetEntity": "treasury_transactions",
+        "targetId": "TRN-1405-1001",
+        "status": "SUCCESS",
+        "detailsFa": "تراکنش خزانه [TRN-1405-1001] به مبلغ 280,000,000 ریال ثبت گردید.",
+        "sanitizedMetadata": {}
+      },
+      {
+        "id": 32,
+        "traceId": "TRC-450033-CF68",
+        "timestamp": "2026-11-28T17:20:50.033Z",
+        "actorUserId": 1,
+        "actorUsername": "admin",
+        "actorRoleSummary": "OWNER",
+        "action": "ACCOUNTING_DOC_CREATE",
+        "category": "BUSINESS",
+        "targetEntity": "accounting_documents",
+        "targetId": "DOC-1405-0006",
+        "status": "SUCCESS",
+        "detailsFa": "سند حسابداری [DOC-1405-0006] به مبلغ 280,000,000 ریال با وضعیت [APPROVED] ثبت گردید.",
+        "sanitizedMetadata": {
+          "totalDebitIrr": 280000000,
+          "totalCreditIrr": 280000000,
+          "linesCount": 2,
+          "sourceDocType": "TREASURY_PAYMENT",
+          "sourceDocId": 1
+        }
+      },
+      {
+        "id": 31,
+        "traceId": "TRC-424986-512B",
+        "timestamp": "2026-11-28T17:20:24.986Z",
+        "actorUserId": 1,
+        "actorUsername": "admin",
+        "actorRoleSummary": "OWNER",
+        "action": "OPENING_BALANCE_IMPORTED",
+        "category": "BUSINESS",
+        "targetEntity": "accounting_documents",
+        "targetId": "5",
+        "status": "SUCCESS",
+        "detailsFa": "ثبت و تأیید سند افتتاحیه سال مالی به مبلغ ۱٬۶۰۰٬۰۰۰٬۰۰۰ ریال",
+        "sanitizedMetadata": {}
+      },
+      {
+        "id": 30,
+        "traceId": "TRC-424954-6F73",
+        "timestamp": "2026-11-28T17:20:24.954Z",
+        "actorUserId": 1,
+        "actorUsername": "admin",
+        "actorRoleSummary": "OWNER",
+        "action": "ACCOUNTING_DOC_CREATE",
+        "category": "BUSINESS",
+        "targetEntity": "accounting_documents",
+        "targetId": "DOC-OPENING-101",
+        "status": "SUCCESS",
+        "detailsFa": "سند حسابداری [DOC-OPENING-101] به مبلغ 1,600,000,000 ریال با وضعیت [PERMANENT] ثبت گردید.",
+        "sanitizedMetadata": {
+          "totalDebitIrr": 1600000000,
+          "totalCreditIrr": 1600000000,
+          "linesCount": 2,
+          "sourceDocType": "CLOSING_PERIOD",
+          "sourceDocId": 101
+        }
+      },
+      {
+        "id": 29,
+        "traceId": "TRC-374670-EFF6",
+        "timestamp": "2026-11-28T17:19:34.670Z",
+        "actorUserId": 1,
+        "actorUsername": "admin",
+        "actorRoleSummary": "OWNER",
+        "action": "PURCHASE_INVOICE_CREATE",
+        "category": "BUSINESS",
+        "targetEntity": "purchase_invoices",
+        "targetId": "PI-1405-1002",
+        "status": "SUCCESS",
+        "detailsFa": "فاکتور خرید [PI-1405-1002] با مبلغ 280,000,000 ریال ثبت و رسید انبار [WH-IN-1405-1004] صادر گردید.",
+        "sanitizedMetadata": {}
+      },
+      {
+        "id": 28,
+        "traceId": "TRC-374572-B153",
+        "timestamp": "2026-11-28T17:19:34.572Z",
+        "actorUserId": 1,
+        "actorUsername": "admin",
+        "actorRoleSummary": "OWNER",
+        "action": "ACCOUNTING_DOC_CREATE",
+        "category": "BUSINESS",
+        "targetEntity": "accounting_documents",
+        "targetId": "DOC-1405-0004",
+        "status": "SUCCESS",
+        "detailsFa": "سند حسابداری [DOC-1405-0004] به مبلغ 280,000,000 ریال با وضعیت [APPROVED] ثبت گردید.",
+        "sanitizedMetadata": {
+          "totalDebitIrr": 280000000,
+          "totalCreditIrr": 280000000,
+          "linesCount": 2,
+          "sourceDocType": "PURCHASE_INVOICE",
+          "sourceDocId": 2
+        }
+      },
+      {
+        "id": 27,
+        "traceId": "TRC-374413-B56A",
+        "timestamp": "2026-11-28T17:19:34.413Z",
+        "actorUserId": 1,
+        "actorUsername": "admin",
+        "actorRoleSummary": "OWNER",
+        "action": "INVENTORY_DOCUMENT_CREATED",
+        "category": "SETTINGS",
+        "targetEntity": "inventory_documents",
+        "targetId": "WH-IN-1405-1004",
+        "status": "SUCCESS",
+        "detailsFa": "سند انبار «WH-IN-1405-1004» از نوع [INBOUND_PURCHASE] با 1 ردیف کالا و مبلغ [۲۸۰٬۰۰۰٬۰۰۰ ریال] با موفقیت ثبت قطعی شد.",
+        "sanitizedMetadata": {
+          "docId": 4,
+          "docNumber": "WH-IN-1405-1004",
+          "docType": "INBOUND_PURCHASE",
+          "totalAmountIrr": 280000000,
+          "linesCount": 1
+        }
+      },
+      {
+        "id": 26,
+        "traceId": "TRC-328571-5DB3",
+        "timestamp": "2026-11-28T17:18:48.575Z",
+        "actorUserId": 1,
+        "actorUsername": "admin",
+        "actorRoleSummary": "OWNER",
+        "action": "ITEM_CREATED",
+        "category": "SETTINGS",
+        "targetEntity": "items",
+        "targetId": "ITM-10009",
+        "status": "SUCCESS",
+        "detailsFa": "کالای جدید «باتری 7 آمپر 12 ولت» با مدل [Battry 7a12V] و کد [ITM-10009] در سیستم ثبت شد.",
+        "sanitizedMetadata": {
+          "itemId": 9,
+          "itemCode": "ITM-10009",
+          "model": "Battry 7a12V",
+          "isSerialized": false
+        }
+      },
+      {
+        "id": 25,
+        "traceId": "TRC-306248-A044",
+        "timestamp": "2026-11-28T17:18:26.249Z",
+        "actorUserId": 1,
+        "actorUsername": "admin",
+        "actorRoleSummary": "OWNER",
+        "action": "ITEM_CATEGORY_CREATED",
+        "category": "SETTINGS",
+        "targetEntity": "item_categories",
+        "targetId": "CAT-2",
+        "status": "SUCCESS",
+        "detailsFa": "دسته‌بندی جدید کالایی «دزدگیر جانبی» [CAT-2] ایجاد گردید.",
+        "sanitizedMetadata": {
+          "categoryId": 2,
+          "code": "CAT-2"
+        }
+      },
+      {
+        "id": 24,
+        "traceId": "TRC-255121-9863",
+        "timestamp": "2026-11-28T17:17:35.121Z",
+        "actorUserId": 1,
+        "actorUsername": "admin",
+        "actorRoleSummary": "OWNER",
+        "action": "PARTY_CREATED",
+        "category": "AUTH",
+        "targetEntity": "parties",
+        "targetId": "PRT-10003",
+        "status": "SUCCESS",
+        "detailsFa": "شخص جدید «برق بلیک لیراوی» با کد [PRT-10003] و نقش اولیه [SUPPLIER] ثبت گردید.",
+        "sanitizedMetadata": {
+          "partyId": 3,
+          "partyCode": "PRT-10003",
+          "fullName": "برق بلیک لیراوی",
+          "primaryType": "SUPPLIER",
+          "roles": [
+            "SUPPLIER"
+          ],
+          "mobile": "0917"
+        }
+      },
+      {
+        "id": 23,
+        "traceId": "TRC-227534-BFE0",
+        "timestamp": "2026-11-28T17:17:07.534Z",
+        "actorUserId": 1,
+        "actorUsername": "admin",
+        "actorRoleSummary": "OWNER",
+        "action": "DATABASE_BACKUP_RESTORED",
+        "category": "SETTINGS",
+        "targetEntity": "database",
+        "targetId": "RESTORE",
+        "status": "SUCCESS",
+        "detailsFa": "بازگردانی کامل دیتابیس از فایل پشتیبان (فروشگاه دوربین مداربسته و سیستم‌های امنیتی مهرگان — 0 فروش، 1 خرید). نسخه ایمنی قبلی در pre-restore-safety-2026-11-28T17-17-07-487Z.json ذخیره شد.",
+        "sanitizedMetadata": {}
+      },
+      {
+        "id": 22,
+        "traceId": "TRC-281252-888D",
+        "timestamp": "2026-11-28T17:18:01.252Z",
+        "actorUserId": 1,
+        "actorUsername": "admin",
+        "actorRoleSummary": "OWNER",
+        "action": "SALES_INVOICE_DELETED",
+        "category": "BUSINESS",
+        "targetEntity": "sales_invoices",
+        "targetId": "1",
+        "status": "SUCCESS",
+        "detailsFa": "حذف فاکتور فروش شماره INV-1405-1001 به مبلغ ۲۸۰٬۰۰۰٬۰۰۰ ریال",
+        "sanitizedMetadata": {}
+      },
+      {
+        "id": 21,
+        "traceId": "TRC-256216-7043",
+        "timestamp": "2026-11-28T17:17:36.216Z",
+        "actorUserId": 1,
+        "actorUsername": "admin",
+        "actorRoleSummary": "OWNER",
+        "action": "SALES_INVOICE_CANCEL",
+        "category": "BUSINESS",
+        "targetEntity": "sales_invoices",
+        "targetId": "INV-1405-1001",
+        "status": "SUCCESS",
+        "detailsFa": "فاکتور فروش [INV-1405-1001] لغو شد. علت: اشتباه",
+        "sanitizedMetadata": {}
+      },
+      {
+        "id": 20,
+        "traceId": "TRC-256213-98E3",
+        "timestamp": "2026-11-28T17:17:36.214Z",
+        "actorUserId": 1,
+        "actorUsername": "admin",
+        "actorRoleSummary": "OWNER",
+        "action": "SALES_RETURN_CREATE",
+        "category": "BUSINESS",
+        "targetEntity": "sales_returns",
+        "targetId": "SRET-1405-1001",
+        "status": "SUCCESS",
+        "detailsFa": "برگشت از فروش [SRET-1405-1001] عطف به فاکتور INV-1405-1001 ثبت گردید. ورود مجدد به انبار [WH-RET-IN-1405-1003] و بازیابی وضعیت سریال‌ها به IN_STOCK انجام شد.",
+        "sanitizedMetadata": {}
+      },
+      {
+        "id": 19,
+        "traceId": "TRC-256212-BC87",
+        "timestamp": "2026-11-28T17:17:36.212Z",
+        "actorUserId": 1,
+        "actorUsername": "admin",
+        "actorRoleSummary": "OWNER",
+        "action": "ACCOUNTING_DOC_CREATE",
+        "category": "BUSINESS",
+        "targetEntity": "accounting_documents",
+        "targetId": "DOC-1405-0003",
+        "status": "SUCCESS",
+        "detailsFa": "سند حسابداری [DOC-1405-0003] به مبلغ 280,000,000 ریال با وضعیت [APPROVED] ثبت گردید.",
+        "sanitizedMetadata": {
+          "totalDebitIrr": 280000000,
+          "totalCreditIrr": 280000000,
+          "linesCount": 2,
+          "sourceDocType": "SALES_RETURN",
+          "sourceDocId": "1"
+        }
+      },
+      {
+        "id": 18,
+        "traceId": "TRC-256207-8FB0",
+        "timestamp": "2026-11-28T17:17:36.207Z",
+        "actorUserId": 1,
+        "actorUsername": "admin",
+        "actorRoleSummary": "OWNER",
+        "action": "INVENTORY_DOCUMENT_CREATED",
+        "category": "SETTINGS",
+        "targetEntity": "inventory_documents",
+        "targetId": "WH-RET-IN-1405-1003",
+        "status": "SUCCESS",
+        "detailsFa": "سند انبار «WH-RET-IN-1405-1003» از نوع [INBOUND_RETURN] با 1 ردیف کالا و مبلغ [۲۸۰٬۰۰۰٬۰۰۰ ریال] با موفقیت ثبت قطعی شد.",
+        "sanitizedMetadata": {
+          "docId": 3,
+          "docNumber": "WH-RET-IN-1405-1003",
+          "docType": "INBOUND_RETURN",
+          "totalAmountIrr": 280000000,
+          "linesCount": 1
+        }
+      },
+      {
+        "id": 17,
+        "traceId": "TRC-235444-818C",
+        "timestamp": "2026-11-28T17:17:15.444Z",
+        "actorUserId": 1,
+        "actorUsername": "admin",
+        "actorRoleSummary": "OWNER",
+        "action": "SALES_INVOICE_CREATE",
+        "category": "BUSINESS",
+        "targetEntity": "sales_invoices",
+        "targetId": "INV-1405-1001",
+        "status": "SUCCESS",
+        "detailsFa": "فاکتور فروش [INV-1405-1001] با موفقیت صادر گردید. خروج انبار [WH-OUT-1405-1002 ]، بهای تمام‌شده COGS (280,000,000 ریال) و حساب بدهکار مشتری به مبلغ 280,000,000 ریال ثبت شد.",
+        "sanitizedMetadata": {}
+      },
+      {
+        "id": 16,
+        "traceId": "TRC-235443-0171",
+        "timestamp": "2026-11-28T17:17:15.443Z",
+        "actorUserId": 1,
+        "actorUsername": "admin",
+        "actorRoleSummary": "OWNER",
+        "action": "ACCOUNTING_DOC_CREATE",
+        "category": "BUSINESS",
+        "targetEntity": "accounting_documents",
+        "targetId": "DOC-1405-0002",
+        "status": "SUCCESS",
+        "detailsFa": "سند حسابداری [DOC-1405-0002] به مبلغ 560,000,000 ریال با وضعیت [APPROVED] ثبت گردید.",
+        "sanitizedMetadata": {
+          "totalDebitIrr": 560000000,
+          "totalCreditIrr": 560000000,
+          "linesCount": 4,
+          "sourceDocType": "SALES_INVOICE",
+          "sourceDocId": 1
+        }
+      },
+      {
+        "id": 15,
+        "traceId": "TRC-235437-49FF",
+        "timestamp": "2026-11-28T17:17:15.437Z",
+        "actorUserId": 1,
+        "actorUsername": "admin",
+        "actorRoleSummary": "OWNER",
+        "action": "INVENTORY_DOCUMENT_CREATED",
+        "category": "SETTINGS",
+        "targetEntity": "inventory_documents",
+        "targetId": "WH-OUT-1405-1002",
+        "status": "SUCCESS",
+        "detailsFa": "سند انبار «WH-OUT-1405-1002» از نوع [OUTBOUND_SALE] با 1 ردیف کالا و مبلغ [۲۸۰٬۰۰۰٬۰۰۰ ریال] با موفقیت ثبت قطعی شد.",
+        "sanitizedMetadata": {
+          "docId": 2,
+          "docNumber": "WH-OUT-1405-1002",
+          "docType": "OUTBOUND_SALE",
+          "totalAmountIrr": 280000000,
+          "linesCount": 1
+        }
+      },
+      {
+        "id": 14,
+        "traceId": "TRC-235433-1933",
+        "timestamp": "2026-11-28T17:17:15.433Z",
+        "actorUserId": 1,
+        "actorUsername": "admin",
+        "actorRoleSummary": "OWNER",
+        "action": "ITEM_CREATED",
+        "category": "SETTINGS",
+        "targetEntity": "items",
+        "targetId": "ITM-10008",
+        "status": "SUCCESS",
+        "detailsFa": "کالای جدید «باتری mlg12/7» با مدل [SCN-35431-8] و کد [ITM-10008] در سیستم ثبت شد.",
+        "sanitizedMetadata": {
+          "itemId": 8,
+          "itemCode": "ITM-10008",
+          "model": "SCN-35431-8",
+          "isSerialized": false
+        }
+      },
+      {
+        "id": 13,
+        "traceId": "TRC-235429-A836",
+        "timestamp": "2026-11-28T17:17:15.429Z",
+        "actorUserId": 1,
+        "actorUsername": "admin",
+        "actorRoleSummary": "OWNER",
+        "action": "PARTY_CREATED",
+        "category": "AUTH",
+        "targetEntity": "parties",
+        "targetId": "PRT-10002",
+        "status": "SUCCESS",
+        "detailsFa": "شخص جدید «برق بلیک لیراوی» با کد [PRT-10002] و نقش اولیه [CUSTOMER] ثبت گردید.",
+        "sanitizedMetadata": {
+          "partyId": 2,
+          "partyCode": "PRT-10002",
+          "fullName": "برق بلیک لیراوی",
+          "primaryType": "CUSTOMER",
+          "roles": [
+            "CUSTOMER"
+          ],
+          "mobile": "09006235426"
+        }
+      },
+      {
+        "id": 12,
+        "traceId": "TRC-195807-33CD",
+        "timestamp": "2026-11-28T17:16:35.808Z",
+        "actorUserId": 1,
+        "actorUsername": "admin",
+        "actorRoleSummary": "OWNER",
+        "action": "PURCHASE_INVOICE_CREATE",
+        "category": "BUSINESS",
+        "targetEntity": "purchase_invoices",
+        "targetId": "PI-1405-1001",
+        "status": "SUCCESS",
+        "detailsFa": "فاکتور خرید [PI-1405-1001] با مبلغ 12,925,000,000 ریال ثبت و رسید انبار [WH-IN-1405-1001] صادر گردید.",
+        "sanitizedMetadata": {}
+      },
+      {
+        "id": 11,
+        "traceId": "TRC-195805-012F",
+        "timestamp": "2026-11-28T17:16:35.805Z",
+        "actorUserId": 1,
+        "actorUsername": "admin",
+        "actorRoleSummary": "OWNER",
+        "action": "ACCOUNTING_DOC_CREATE",
+        "category": "BUSINESS",
+        "targetEntity": "accounting_documents",
+        "targetId": "DOC-1405-0001",
+        "status": "SUCCESS",
+        "detailsFa": "سند حسابداری [DOC-1405-0001] به مبلغ 12,925,000,000 ریال با وضعیت [APPROVED] ثبت گردید.",
+        "sanitizedMetadata": {
+          "totalDebitIrr": 12925000000,
+          "totalCreditIrr": 12925000000,
+          "linesCount": 2,
+          "sourceDocType": "PURCHASE_INVOICE",
+          "sourceDocId": 1
+        }
+      },
+      {
+        "id": 10,
+        "traceId": "TRC-195800-8A2A",
+        "timestamp": "2026-11-28T17:16:35.800Z",
+        "actorUserId": 1,
+        "actorUsername": "admin",
+        "actorRoleSummary": "OWNER",
+        "action": "INVENTORY_DOCUMENT_CREATED",
+        "category": "SETTINGS",
+        "targetEntity": "inventory_documents",
+        "targetId": "WH-IN-1405-1001",
+        "status": "SUCCESS",
+        "detailsFa": "سند انبار «WH-IN-1405-1001» از نوع [INBOUND_PURCHASE] با 7 ردیف کالا و مبلغ [۱۲٬۹۲۵٬۰۰۰٬۰۰۰ ریال] با موفقیت ثبت قطعی شد.",
+        "sanitizedMetadata": {
+          "docId": 1,
+          "docNumber": "WH-IN-1405-1001",
+          "docType": "INBOUND_PURCHASE",
+          "totalAmountIrr": 12925000000,
+          "linesCount": 7
+        }
+      },
+      {
+        "id": 9,
+        "traceId": "TRC-195795-526A",
+        "timestamp": "2026-11-28T17:16:35.795Z",
+        "actorUserId": 1,
+        "actorUsername": "admin",
+        "actorRoleSummary": "OWNER",
+        "action": "ITEM_CREATED",
+        "category": "SETTINGS",
+        "targetEntity": "items",
+        "targetId": "ITM-10007",
+        "status": "SUCCESS",
+        "detailsFa": "کالای جدید «پارادوکس چشمی طرح DG75» با مدل [SCN-95793-7] و کد [ITM-10007] در سیستم ثبت شد.",
+        "sanitizedMetadata": {
+          "itemId": 7,
+          "itemCode": "ITM-10007",
+          "model": "SCN-95793-7",
+          "isSerialized": false
+        }
+      },
+      {
+        "id": 8,
+        "traceId": "TRC-195792-39AC",
+        "timestamp": "2026-11-28T17:16:35.792Z",
+        "actorUserId": 1,
+        "actorUsername": "admin",
+        "actorRoleSummary": "OWNER",
+        "action": "ITEM_CREATED",
+        "category": "SETTINGS",
+        "targetEntity": "items",
+        "targetId": "ITM-10006",
+        "status": "SUCCESS",
+        "detailsFa": "کالای جدید «کلاسیک ریموت» با مدل [SCN-95791-6] و کد [ITM-10006] در سیستم ثبت شد.",
+        "sanitizedMetadata": {
+          "itemId": 6,
+          "itemCode": "ITM-10006",
+          "model": "SCN-95791-6",
+          "isSerialized": false
+        }
+      },
+      {
+        "id": 7,
+        "traceId": "TRC-195789-C350",
+        "timestamp": "2026-11-28T17:16:35.789Z",
+        "actorUserId": 1,
+        "actorUsername": "admin",
+        "actorRoleSummary": "OWNER",
+        "action": "ITEM_CREATED",
+        "category": "SETTINGS",
+        "targetEntity": "items",
+        "targetId": "ITM-10005",
+        "status": "SUCCESS",
+        "detailsFa": "کالای جدید «پیزو» با مدل [SCN-95787-5] و کد [ITM-10005] در سیستم ثبت شد.",
+        "sanitizedMetadata": {
+          "itemId": 5,
+          "itemCode": "ITM-10005",
+          "model": "SCN-95787-5",
+          "isSerialized": false
+        }
+      },
+      {
+        "id": 6,
+        "traceId": "TRC-195785-7999",
+        "timestamp": "2026-11-28T17:16:35.785Z",
+        "actorUserId": 1,
+        "actorUsername": "admin",
+        "actorRoleSummary": "OWNER",
+        "action": "ITEM_CREATED",
+        "category": "SETTINGS",
+        "targetEntity": "items",
+        "targetId": "ITM-10004",
+        "status": "SUCCESS",
+        "detailsFa": "کالای جدید «کاور» با مدل [SCN-95783-4] و کد [ITM-10004] در سیستم ثبت شد.",
+        "sanitizedMetadata": {
+          "itemId": 4,
+          "itemCode": "ITM-10004",
+          "model": "SCN-95783-4",
+          "isSerialized": false
+        }
+      },
+      {
+        "id": 5,
+        "traceId": "TRC-195782-AF17",
+        "timestamp": "2026-11-28T17:16:35.782Z",
+        "actorUserId": 1,
+        "actorUsername": "admin",
+        "actorRoleSummary": "OWNER",
+        "action": "ITEM_CREATED",
+        "category": "SETTINGS",
+        "targetEntity": "items",
+        "targetId": "ITM-10003",
+        "status": "SUCCESS",
+        "detailsFa": "کالای جدید «بلندگو سراکو» با مدل [SCN-95779-3] و کد [ITM-10003] در سیستم ثبت شد.",
+        "sanitizedMetadata": {
+          "itemId": 3,
+          "itemCode": "ITM-10003",
+          "model": "SCN-95779-3",
+          "isSerialized": false
+        }
+      },
+      {
+        "id": 4,
+        "traceId": "TRC-195778-84CB",
+        "timestamp": "2026-11-28T17:16:35.778Z",
+        "actorUserId": 1,
+        "actorUsername": "admin",
+        "actorRoleSummary": "OWNER",
+        "action": "ITEM_CREATED",
+        "category": "SETTINGS",
+        "targetEntity": "items",
+        "targetId": "ITM-10002",
+        "status": "SUCCESS",
+        "detailsFa": "کالای جدید «کلاسیک چشمی آلفا» با مدل [SCN-95776-2] و کد [ITM-10002] در سیستم ثبت شد.",
+        "sanitizedMetadata": {
+          "itemId": 2,
+          "itemCode": "ITM-10002",
+          "model": "SCN-95776-2",
+          "isSerialized": false
+        }
+      },
+      {
+        "id": 3,
+        "traceId": "TRC-195775-183A",
+        "timestamp": "2026-11-28T17:16:35.775Z",
+        "actorUserId": 1,
+        "actorUsername": "admin",
+        "actorRoleSummary": "OWNER",
+        "action": "ITEM_CREATED",
+        "category": "SETTINGS",
+        "targetEntity": "items",
+        "targetId": "ITM-10001",
+        "status": "SUCCESS",
+        "detailsFa": "کالای جدید «کلاسیک دزدگیر X5» با مدل [SCN-95772-1] و کد [ITM-10001] در سیستم ثبت شد.",
+        "sanitizedMetadata": {
+          "itemId": 1,
+          "itemCode": "ITM-10001",
+          "model": "SCN-95772-1",
+          "isSerialized": false
+        }
+      },
+      {
+        "id": 2,
+        "traceId": "TRC-195769-696C",
+        "timestamp": "2026-11-28T17:16:35.769Z",
+        "actorUserId": 1,
+        "actorUsername": "admin",
+        "actorRoleSummary": "OWNER",
+        "action": "PARTY_CREATED",
+        "category": "AUTH",
+        "targetEntity": "parties",
+        "targetId": "PRT-10001",
+        "status": "SUCCESS",
+        "detailsFa": "شخص جدید «خانم عاقلی» با کد [PRT-10001] و نقش اولیه [SUPPLIER] ثبت گردید.",
+        "sanitizedMetadata": {
+          "partyId": 1,
+          "partyCode": "PRT-10001",
+          "fullName": "خانم عاقلی",
+          "primaryType": "SUPPLIER",
+          "roles": [
+            "SUPPLIER"
+          ],
+          "mobile": "09171791315"
+        }
+      },
+      {
+        "id": 1,
+        "traceId": "TRC-027627-C5CA",
+        "timestamp": "2026-11-28T17:13:47.627Z",
+        "actorUserId": 1,
+        "actorUsername": "admin",
+        "actorRoleSummary": "OWNER",
+        "action": "DATABASE_ZERO_RESET",
+        "category": "SETTINGS",
+        "targetEntity": "database",
+        "targetId": "ROOT",
+        "status": "SUCCESS",
+        "detailsFa": "پاکسازی کامل سیستم به حالت صفر مطلق (بدون رکورد، فقط ۱ کاربر مدیر جهت شروع واقعی)",
+        "sanitizedMetadata": {}
+      }
+    ],
+    "parties": [
+      {
+        "id": 1,
+        "partyCode": "PRT-10001",
+        "primaryType": "SUPPLIER",
+        "roles": [
+          "SUPPLIER"
+        ],
+        "personType": "NATURAL",
+        "fullName": "خانم عاقلی",
+        "companyTitle": null,
+        "nationalId": null,
+        "economicCode": null,
+        "registrationNumber": null,
+        "mobile": "09171791315",
+        "phone": null,
+        "fax": null,
+        "email": null,
+        "province": "تهران",
+        "city": "تهران",
+        "postalCode": null,
+        "addressFa": null,
+        "status": "ACTIVE",
+        "creditLimitIrr": 0,
+        "installerSkills": null,
+        "notes": null,
+        "isDemo": false,
+        "createdAt": "2026-11-28T17:16:35.767Z",
+        "updatedAt": "2026-11-28T17:16:35.798Z",
+        "transactionsSummary": {
+          "totalSalesCount": 0,
+          "totalSalesIrr": 0,
+          "totalPurchasesCount": 1,
+          "totalPurchasesIrr": 12925000000,
+          "totalPaymentsIrr": 258500000,
+          "totalReceiptsIrr": 0,
+          "activeProjectsCount": 0,
+          "netBalanceIrr": 12666500000,
+          "lastTransactionDateJalali": "1405/01/28"
+        }
+      },
+      {
+        "id": 2,
+        "partyCode": "PRT-10002",
+        "primaryType": "CUSTOMER",
+        "roles": [
+          "CUSTOMER"
+        ],
+        "personType": "NATURAL",
+        "fullName": "برق بلیک لیراوی",
+        "companyTitle": null,
+        "nationalId": null,
+        "economicCode": null,
+        "registrationNumber": null,
+        "mobile": "09006235426",
+        "phone": null,
+        "fax": null,
+        "email": null,
+        "province": "تهران",
+        "city": "تهران",
+        "postalCode": null,
+        "addressFa": null,
+        "status": "ACTIVE",
+        "creditLimitIrr": 0,
+        "installerSkills": null,
+        "notes": null,
+        "isDemo": false,
+        "createdAt": "2026-11-28T17:17:15.426Z",
+        "updatedAt": "2026-11-28T17:17:15.426Z"
+      },
+      {
+        "id": 3,
+        "partyCode": "PRT-10003",
+        "primaryType": "SUPPLIER",
+        "roles": [
+          "SUPPLIER"
+        ],
+        "personType": "NATURAL",
+        "fullName": "برق بلیک لیراوی",
+        "companyTitle": null,
+        "nationalId": null,
+        "economicCode": null,
+        "registrationNumber": null,
+        "mobile": "0917",
+        "phone": null,
+        "fax": null,
+        "email": null,
+        "province": "تهران",
+        "city": "تهران",
+        "postalCode": null,
+        "addressFa": null,
+        "status": "ACTIVE",
+        "creditLimitIrr": 0,
+        "installerSkills": null,
+        "notes": null,
+        "isDemo": false,
+        "createdAt": "2026-11-28T17:17:35.054Z",
+        "updatedAt": "2026-11-28T17:19:34.267Z",
+        "transactionsSummary": {
+          "totalSalesCount": 0,
+          "totalSalesIrr": 0,
+          "totalPurchasesCount": 1,
+          "totalPurchasesIrr": 280000000,
+          "totalPaymentsIrr": 560000000,
+          "totalReceiptsIrr": 0,
+          "activeProjectsCount": 0,
+          "netBalanceIrr": -280000000,
+          "lastTransactionDateJalali": "1405/01/28"
+        }
+      }
+    ],
+    "partyTransactions": [
+      {
+        "id": 1,
+        "partyId": 1,
+        "recordType": "PURCHASE_INVOICE",
+        "referenceNumber": "PI-1405-1001",
+        "titleFa": "فاکتور خرید PI-1405-1001 (خانم عاقلی)",
+        "amountIrr": 12925000000,
+        "dateJalali": "1405/09/02",
+        "status": "COMPLETED",
+        "notesFa": "ثبت فاکتور قطعی خرید به مبلغ 12,925,000,000 ریال با تخصیص 0 ریال هزینه سربار",
+        "createdAt": "2026-11-28T17:16:35.798Z"
+      },
+      {
+        "id": 2,
+        "partyId": 2,
+        "recordType": "SALE_INVOICE",
+        "referenceNumber": "INV-1405-1001",
+        "titleFa": "فاکتور فروش INV-1405-1001 (برق بلیک لیراوی)",
+        "amountIrr": 280000000,
+        "dateJalali": "1405/09/04",
+        "status": "COMPLETED",
+        "notesFa": "ثبت فاکتور قطعی فروش به مبلغ 280,000,000 ریال",
+        "createdAt": "2026-11-28T17:17:15.435Z"
+      },
+      {
+        "id": 3,
+        "partyId": 2,
+        "recordType": "RECEIPT",
+        "referenceNumber": "SRET-1405-1001",
+        "titleFa": "برگشت از فروش SRET-1405-1001 (برق بلیک لیراوی)",
+        "amountIrr": 280000000,
+        "dateJalali": "1405/01/20",
+        "status": "COMPLETED",
+        "notesFa": "برگشت از فروش [SRET-1405-1001] - بستانکار شدن مشتری بابت مرجوعی کالا",
+        "createdAt": "2026-11-28T17:17:36.205Z"
+      },
+      {
+        "id": 4,
+        "partyId": 3,
+        "recordType": "PURCHASE_INVOICE",
+        "referenceNumber": "PI-1405-1002",
+        "titleFa": "فاکتور خرید PI-1405-1002 (برق بلیک لیراوی)",
+        "amountIrr": 280000000,
+        "dateJalali": "1405/09/04",
+        "status": "COMPLETED",
+        "notesFa": "ثبت فاکتور قطعی خرید به مبلغ 280,000,000 ریال با تخصیص 0 ریال هزینه سربار",
+        "createdAt": "2026-11-28T17:19:34.267Z"
+      },
+      {
+        "id": 5,
+        "partyId": 3,
+        "recordType": "PAYMENT",
+        "referenceNumber": "PAY-1405-1001",
+        "titleFa": "پرداخت به تأمین‌کننده (برق بلیک لیراوی)",
+        "amountIrr": 280000000,
+        "dateJalali": "1405/01/28",
+        "status": "COMPLETED",
+        "notesFa": "پرداخت وجه طی شماره پیگیری 547854 از شهر (00158)",
+        "createdAt": "2026-11-28T17:20:50.165Z"
+      },
+      {
+        "id": 6,
+        "partyId": 1,
+        "recordType": "PAYMENT",
+        "referenceNumber": "PAY-1405-1002",
+        "titleFa": "پرداخت به تأمین‌کننده (خانم عاقلی)",
+        "amountIrr": 129250000,
+        "dateJalali": "1405/01/28",
+        "status": "COMPLETED",
+        "notesFa": "پرداخت وجه طی شماره پیگیری 685476 از شهر (00158)",
+        "createdAt": "2026-11-28T17:22:22.093Z"
+      }
+    ],
+    "itemCategories": [
+      {
+        "id": 1,
+        "code": "CAT-GEN",
+        "categoryCode": "CAT-GEN",
+        "nameFa": "کالای عمومی",
+        "titleFa": "کالای عمومی",
+        "prefix": "GEN",
+        "isActive": true,
+        "createdAt": "2026-11-28T17:13:47.619Z"
+      },
+      {
+        "id": 2,
+        "code": "CAT-2",
+        "categoryCode": "CAT-2",
+        "nameFa": "دزدگیر جانبی",
+        "titleFa": "دزدگیر جانبی",
+        "descriptionFa": null,
+        "isActive": true,
+        "createdAt": "2026-11-28T17:18:26.188Z"
+      }
+    ],
+    "itemBrands": [
+      {
+        "id": 1,
+        "code": "BRD-DAHUA",
+        "nameEn": "Dahua Technology",
+        "nameFa": "داهوا تکنولوژی",
+        "originCountryFa": "چین",
+        "isActive": true,
+        "createdAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 2,
+        "code": "BRD-HIKVISION",
+        "nameEn": "Hikvision",
+        "nameFa": "هایک‌ویژن",
+        "originCountryFa": "چین",
+        "isActive": true,
+        "createdAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 3,
+        "code": "BRD-WESTERN",
+        "nameEn": "Western Digital",
+        "nameFa": "وسترن دیجیتال",
+        "originCountryFa": "آمریکا",
+        "isActive": true,
+        "createdAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 4,
+        "code": "BRD-SEAGATE",
+        "nameEn": "Seagate",
+        "nameFa": "سیگیت",
+        "originCountryFa": "آمریکا",
+        "isActive": true,
+        "createdAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 5,
+        "code": "BRD-TIANDY",
+        "nameEn": "Tiandy",
+        "nameFa": "تیاندی",
+        "originCountryFa": "چین",
+        "isActive": true,
+        "createdAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 6,
+        "code": "BRD-LEGRAND",
+        "nameEn": "Legrand",
+        "nameFa": "لگراند",
+        "originCountryFa": "فرانسه",
+        "isActive": true,
+        "createdAt": "2026-11-02T16:50:20.371Z"
+      }
+    ],
+    "itemUnits": [
+      {
+        "id": 1,
+        "code": "UNIT-PCS",
+        "nameFa": "عدد",
+        "allowDecimals": false,
+        "createdAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 2,
+        "code": "UNIT-DEV",
+        "nameFa": "دستگاه",
+        "allowDecimals": false,
+        "createdAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 3,
+        "code": "UNIT-MTR",
+        "nameFa": "متر",
+        "allowDecimals": true,
+        "createdAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 4,
+        "code": "UNIT-ROLL",
+        "nameFa": "حلقه (۳۰۵ متر)",
+        "allowDecimals": false,
+        "createdAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 5,
+        "code": "UNIT-BOX",
+        "nameFa": "کارتن",
+        "allowDecimals": false,
+        "createdAt": "2026-11-02T16:50:20.371Z"
+      }
+    ],
+    "items": [
+      {
+        "id": 1,
+        "itemCode": "ITM-10001",
+        "barcode": null,
+        "titleFa": "کلاسیک دزدگیر X5",
+        "model": "SCN-95772-1",
+        "categoryId": 1,
+        "brandId": 1,
+        "unitId": 1,
+        "defaultWarehouseId": 1,
+        "isSerialized": false,
+        "hasMacAddress": false,
+        "technicalSpecs": {},
+        "minStockAlert": 5,
+        "maxStockLevel": null,
+        "purchasePriceIrr": 1585000000,
+        "salePriceIrr": 1585000000,
+        "status": "ACTIVE",
+        "notes": null,
+        "isDemo": false,
+        "createdAt": "2026-11-28T17:16:35.773Z",
+        "updatedAt": "2026-11-28T17:16:35.773Z"
+      },
+      {
+        "id": 2,
+        "itemCode": "ITM-10002",
+        "barcode": null,
+        "titleFa": "کلاسیک چشمی آلفا",
+        "model": "SCN-95776-2",
+        "categoryId": 1,
+        "brandId": 1,
+        "unitId": 1,
+        "defaultWarehouseId": 1,
+        "isSerialized": false,
+        "hasMacAddress": false,
+        "technicalSpecs": {},
+        "minStockAlert": 5,
+        "maxStockLevel": null,
+        "purchasePriceIrr": 215000000,
+        "salePriceIrr": 215000000,
+        "status": "ACTIVE",
+        "notes": null,
+        "isDemo": false,
+        "createdAt": "2026-11-28T17:16:35.776Z",
+        "updatedAt": "2026-11-28T17:16:35.776Z"
+      },
+      {
+        "id": 3,
+        "itemCode": "ITM-10003",
+        "barcode": null,
+        "titleFa": "بلندگو سراکو",
+        "model": "SCN-95779-3",
+        "categoryId": 1,
+        "brandId": 1,
+        "unitId": 1,
+        "defaultWarehouseId": 1,
+        "isSerialized": false,
+        "hasMacAddress": false,
+        "technicalSpecs": {},
+        "minStockAlert": 5,
+        "maxStockLevel": null,
+        "purchasePriceIrr": 95000000,
+        "salePriceIrr": 95000000,
+        "status": "ACTIVE",
+        "notes": null,
+        "isDemo": false,
+        "createdAt": "2026-11-28T17:16:35.779Z",
+        "updatedAt": "2026-11-28T17:16:35.779Z"
+      },
+      {
+        "id": 4,
+        "itemCode": "ITM-10004",
+        "barcode": null,
+        "titleFa": "کاور",
+        "model": "SCN-95783-4",
+        "categoryId": 1,
+        "brandId": 1,
+        "unitId": 1,
+        "defaultWarehouseId": 1,
+        "isSerialized": false,
+        "hasMacAddress": false,
+        "technicalSpecs": {},
+        "minStockAlert": 5,
+        "maxStockLevel": null,
+        "purchasePriceIrr": 40000000,
+        "salePriceIrr": 40000000,
+        "status": "ACTIVE",
+        "notes": null,
+        "isDemo": false,
+        "createdAt": "2026-11-28T17:16:35.783Z",
+        "updatedAt": "2026-11-28T17:16:35.783Z"
+      },
+      {
+        "id": 5,
+        "itemCode": "ITM-10005",
+        "barcode": null,
+        "titleFa": "پیزو",
+        "model": "SCN-95787-5",
+        "categoryId": 1,
+        "brandId": 1,
+        "unitId": 1,
+        "defaultWarehouseId": 1,
+        "isSerialized": false,
+        "hasMacAddress": false,
+        "technicalSpecs": {},
+        "minStockAlert": 5,
+        "maxStockLevel": null,
+        "purchasePriceIrr": 45000000,
+        "salePriceIrr": 45000000,
+        "status": "ACTIVE",
+        "notes": null,
+        "isDemo": false,
+        "createdAt": "2026-11-28T17:16:35.787Z",
+        "updatedAt": "2026-11-28T17:16:35.787Z"
+      },
+      {
+        "id": 6,
+        "itemCode": "ITM-10006",
+        "barcode": null,
+        "titleFa": "کلاسیک ریموت",
+        "model": "SCN-95791-6",
+        "categoryId": 1,
+        "brandId": 1,
+        "unitId": 1,
+        "defaultWarehouseId": 1,
+        "isSerialized": false,
+        "hasMacAddress": false,
+        "technicalSpecs": {},
+        "minStockAlert": 5,
+        "maxStockLevel": null,
+        "purchasePriceIrr": 120000000,
+        "salePriceIrr": 120000000,
+        "status": "ACTIVE",
+        "notes": null,
+        "isDemo": false,
+        "createdAt": "2026-11-28T17:16:35.791Z",
+        "updatedAt": "2026-11-28T17:16:35.791Z"
+      },
+      {
+        "id": 7,
+        "itemCode": "ITM-10007",
+        "barcode": null,
+        "titleFa": "پارادوکس چشمی طرح DG75",
+        "model": "SCN-95793-7",
+        "categoryId": 1,
+        "brandId": 1,
+        "unitId": 1,
+        "defaultWarehouseId": 1,
+        "isSerialized": false,
+        "hasMacAddress": false,
+        "technicalSpecs": {},
+        "minStockAlert": 5,
+        "maxStockLevel": null,
+        "purchasePriceIrr": 450000000,
+        "salePriceIrr": 450000000,
+        "status": "ACTIVE",
+        "notes": null,
+        "isDemo": false,
+        "createdAt": "2026-11-28T17:16:35.793Z",
+        "updatedAt": "2026-11-28T17:16:35.793Z"
+      },
+      {
+        "id": 8,
+        "itemCode": "ITM-10008",
+        "barcode": null,
+        "titleFa": "باتری mlg12/7",
+        "model": "SCN-35431-8",
+        "categoryId": 1,
+        "brandId": 1,
+        "unitId": 1,
+        "defaultWarehouseId": 1,
+        "isSerialized": false,
+        "hasMacAddress": false,
+        "technicalSpecs": {},
+        "minStockAlert": 5,
+        "maxStockLevel": null,
+        "purchasePriceIrr": 28000000,
+        "salePriceIrr": 28000000,
+        "status": "ACTIVE",
+        "notes": null,
+        "isDemo": false,
+        "createdAt": "2026-11-28T17:17:15.431Z",
+        "updatedAt": "2026-11-28T17:17:15.431Z",
+        "totalStock": 10,
+        "stock": 10
+      },
+      {
+        "id": 9,
+        "itemCode": "ITM-10009",
+        "barcode": null,
+        "titleFa": "باتری 7 آمپر 12 ولت",
+        "model": "Battry 7a12V",
+        "categoryId": 2,
+        "brandId": 1,
+        "unitId": 1,
+        "defaultWarehouseId": 1,
+        "isSerialized": false,
+        "hasMacAddress": false,
+        "technicalSpecs": {
+          "resolution": "4MP (2688x1520)",
+          "lens": "2.8mm Starlight Fixed",
+          "nightVision": "30m Smart IR",
+          "poe": true,
+          "casing": "IP67 Metal (ضدآب و گردوغبار فلزی)",
+          "compression": "H.265+ (پیشرفته و کم‌حجم)"
+        },
+        "minStockAlert": 5,
+        "maxStockLevel": 50,
+        "purchasePriceIrr": 0,
+        "salePriceIrr": 0,
+        "status": "ACTIVE",
+        "notes": null,
+        "isDemo": false,
+        "createdAt": "2026-11-28T17:18:48.519Z",
+        "updatedAt": "2026-11-28T17:18:48.519Z"
+      }
+    ],
+    "warehouses": [
+      {
+        "id": 1,
+        "warehouseCode": "WH-01",
+        "code": "WH-01",
+        "titleFa": "انبار مرکزی",
+        "keeperNameFa": "مسئول انبار",
+        "managerNameFa": "مسئول انبار",
+        "status": "ACTIVE",
+        "isDefault": true,
+        "createdAt": "2026-11-28T17:13:47.619Z",
+        "updatedAt": "2026-11-28T17:13:47.619Z"
+      }
+    ],
+    "itemSerials": [],
+    "inventoryDocuments": [
+      {
+        "id": 1,
+        "docNumber": "WH-IN-1405-1001",
+        "docType": "INBOUND_PURCHASE",
+        "dateJalali": "1405/09/02",
+        "sourceWarehouseId": null,
+        "targetWarehouseId": 1,
+        "partyId": 1,
+        "partyNameFa": "خانم عاقلی",
+        "lines": [
+          {
+            "id": 1,
+            "itemId": 1,
+            "itemCode": "ITM-10001",
+            "itemTitleFa": "کلاسیک دزدگیر X5",
+            "unitNameFa": "عدد",
+            "quantity": 5,
+            "unitCostIrr": 1585000000,
+            "totalCostIrr": 7925000000,
+            "serialNumbers": [],
+            "notesFa": "رسید ورود عطف به فاکتور خرید PI-1405-1001"
+          },
+          {
+            "id": 2,
+            "itemId": 2,
+            "itemCode": "ITM-10002",
+            "itemTitleFa": "کلاسیک چشمی آلفا",
+            "unitNameFa": "عدد",
+            "quantity": 10,
+            "unitCostIrr": 215000000,
+            "totalCostIrr": 2150000000,
+            "serialNumbers": [],
+            "notesFa": "رسید ورود عطف به فاکتور خرید PI-1405-1001"
+          },
+          {
+            "id": 3,
+            "itemId": 3,
+            "itemCode": "ITM-10003",
+            "itemTitleFa": "بلندگو سراکو",
+            "unitNameFa": "عدد",
+            "quantity": 5,
+            "unitCostIrr": 95000000,
+            "totalCostIrr": 475000000,
+            "serialNumbers": [],
+            "notesFa": "رسید ورود عطف به فاکتور خرید PI-1405-1001"
+          },
+          {
+            "id": 4,
+            "itemId": 4,
+            "itemCode": "ITM-10004",
+            "itemTitleFa": "کاور",
+            "unitNameFa": "عدد",
+            "quantity": 5,
+            "unitCostIrr": 40000000,
+            "totalCostIrr": 200000000,
+            "serialNumbers": [],
+            "notesFa": "رسید ورود عطف به فاکتور خرید PI-1405-1001"
+          },
+          {
+            "id": 5,
+            "itemId": 5,
+            "itemCode": "ITM-10005",
+            "itemTitleFa": "پیزو",
+            "unitNameFa": "عدد",
+            "quantity": 5,
+            "unitCostIrr": 45000000,
+            "totalCostIrr": 225000000,
+            "serialNumbers": [],
+            "notesFa": "رسید ورود عطف به فاکتور خرید PI-1405-1001"
+          },
+          {
+            "id": 6,
+            "itemId": 6,
+            "itemCode": "ITM-10006",
+            "itemTitleFa": "کلاسیک ریموت",
+            "unitNameFa": "عدد",
+            "quantity": 5,
+            "unitCostIrr": 120000000,
+            "totalCostIrr": 600000000,
+            "serialNumbers": [],
+            "notesFa": "رسید ورود عطف به فاکتور خرید PI-1405-1001"
+          },
+          {
+            "id": 7,
+            "itemId": 7,
+            "itemCode": "ITM-10007",
+            "itemTitleFa": "پارادوکس چشمی طرح DG75",
+            "unitNameFa": "عدد",
+            "quantity": 3,
+            "unitCostIrr": 450000000,
+            "totalCostIrr": 1350000000,
+            "serialNumbers": [],
+            "notesFa": "رسید ورود عطف به فاکتور خرید PI-1405-1001"
+          }
+        ],
+        "totalAmountIrr": 12925000000,
+        "status": "CONFIRMED",
+        "notesFa": "ورود قطعی کالا عطف به فاکتور خرید [PI-1405-1001] از تأمین‌کننده «خانم عاقلی»",
+        "actorUserId": 1,
+        "actorUsername": "admin",
+        "createdAt": "2026-11-28T17:16:35.798Z"
+      },
+      {
+        "id": 2,
+        "docNumber": "WH-OUT-1405-1002",
+        "docType": "OUTBOUND_SALE",
+        "dateJalali": "1405/09/04",
+        "sourceWarehouseId": 1,
+        "targetWarehouseId": null,
+        "partyId": 2,
+        "partyNameFa": "برق بلیک لیراوی",
+        "lines": [
+          {
+            "id": 1,
+            "itemId": 8,
+            "itemCode": "ITM-10008",
+            "itemTitleFa": "باتری mlg12/7",
+            "unitNameFa": "عدد",
+            "quantity": 10,
+            "unitCostIrr": 28000000,
+            "totalCostIrr": 280000000,
+            "serialNumbers": [],
+            "notesFa": "خروج بابت فاکتور فروش INV-1405-1001"
+          }
+        ],
+        "totalAmountIrr": 280000000,
+        "status": "CONFIRMED",
+        "notesFa": "خروج قطعی کالا بابت فاکتور فروش [INV-1405-1001] برای مشتری «برق بلیک لیراوی»",
+        "actorUserId": 1,
+        "actorUsername": "admin",
+        "createdAt": "2026-11-28T17:17:15.435Z"
+      },
+      {
+        "id": 3,
+        "docNumber": "WH-RET-IN-1405-1003",
+        "docType": "INBOUND_RETURN",
+        "dateJalali": "1405/01/20",
+        "sourceWarehouseId": null,
+        "targetWarehouseId": 1,
+        "partyId": 2,
+        "partyNameFa": "برق بلیک لیراوی",
+        "lines": [
+          {
+            "id": 1,
+            "itemId": 8,
+            "itemCode": "ITM-10008",
+            "itemTitleFa": "باتری mlg12/7",
+            "unitNameFa": "عدد",
+            "quantity": 10,
+            "unitCostIrr": 28000000,
+            "totalCostIrr": 280000000,
+            "serialNumbers": [],
+            "notesFa": "برگشت از فروش عطف به SRET-1405-1001"
+          }
+        ],
+        "totalAmountIrr": 280000000,
+        "status": "CONFIRMED",
+        "notesFa": "ورود کالا بابت مرجوعی از مشتری «برق بلیک لیراوی» عطف به SRET-1405-1001",
+        "actorUserId": 1,
+        "actorUsername": "admin",
+        "createdAt": "2026-11-28T17:17:36.205Z"
+      },
+      {
+        "id": 4,
+        "docNumber": "WH-IN-1405-1004",
+        "docType": "INBOUND_PURCHASE",
+        "dateJalali": "1405/09/04",
+        "sourceWarehouseId": null,
+        "targetWarehouseId": 1,
+        "partyId": 3,
+        "partyNameFa": "برق بلیک لیراوی",
+        "lines": [
+          {
+            "id": 1,
+            "itemId": 9,
+            "itemCode": "ITM-10009",
+            "itemTitleFa": "باتری 7 آمپر 12 ولت",
+            "unitNameFa": "عدد",
+            "quantity": 10,
+            "unitCostIrr": 28000000,
+            "totalCostIrr": 280000000,
+            "serialNumbers": [],
+            "notesFa": "رسید ورود عطف به فاکتور خرید PI-1405-1002"
+          }
+        ],
+        "totalAmountIrr": 280000000,
+        "status": "CONFIRMED",
+        "notesFa": "ورود قطعی کالا عطف به فاکتور خرید [PI-1405-1002] از تأمین‌کننده «برق بلیک لیراوی»",
+        "actorUserId": 1,
+        "actorUsername": "admin",
+        "createdAt": "2026-11-28T17:19:34.267Z"
+      }
+    ],
+    "purchaseProformas": [],
+    "purchaseInvoices": [
+      {
+        "id": 2,
+        "invoiceNumber": "PI-1405-1002",
+        "supplierInvoiceNumber": null,
+        "supplierId": 3,
+        "supplierTitleFa": "برق بلیک لیراوی",
+        "targetWarehouseId": 1,
+        "targetWarehouseTitleFa": "انبار مرکزی",
+        "proformaId": null,
+        "proformaNumber": null,
+        "dateJalali": "1405/09/04",
+        "dueDateJalali": "1405/02/25",
+        "currency": "IRR",
+        "exchangeRateToIrr": 1,
+        "costAllocationMethod": "BY_VALUE",
+        "landedCosts": {
+          "freightCostIrr": 0,
+          "insuranceCostIrr": 0,
+          "packagingCostIrr": 0,
+          "customsCostIrr": 0,
+          "nonRefundableTaxIrr": 0,
+          "otherLandedCostIrr": 0,
+          "totalLandedCostsIrr": 0
+        },
+        "lines": [
+          {
+            "id": 1,
+            "itemId": 9,
+            "itemCode": "ITM-10009",
+            "itemTitleFa": "باتری 7 آمپر 12 ولت",
+            "unitNameFa": "عدد",
+            "quantity": 10,
+            "unitPriceForeign": 28000000,
+            "unitPriceIrr": 28000000,
+            "discountIrr": 0,
+            "vatAmountIrr": 0,
+            "netPriceIrr": 280000000,
+            "allocatedLandedCostPerUnitIrr": 0,
+            "finalLandedCostPerUnitIrr": 28000000,
+            "totalLandedCostIrr": 280000000,
+            "notesFa": ""
+          }
+        ],
+        "subtotalNetItemsIrr": 280000000,
+        "totalDiscountIrr": 0,
+        "totalVatIrr": 0,
+        "totalInvoicePayableToSupplierIrr": 280000000,
+        "totalInventoryValuationIrr": 280000000,
+        "paidAmountIrr": 280000000,
+        "remainingDebtIrr": 0,
+        "status": "PAID",
+        "inventoryDocId": 4,
+        "inventoryDocNumber": "WH-IN-1405-1004",
+        "notesFa": null,
+        "actorUserId": 1,
+        "createdAt": "2026-11-28T17:19:34.267Z",
+        "updatedAt": "2026-11-28T17:20:50.165Z"
+      },
+      {
+        "id": 1,
+        "invoiceNumber": "PI-1405-1001",
+        "supplierInvoiceNumber": "671",
+        "supplierId": 1,
+        "supplierTitleFa": "خانم عاقلی",
+        "targetWarehouseId": 1,
+        "targetWarehouseTitleFa": "انبار مرکزی",
+        "proformaId": null,
+        "proformaNumber": null,
+        "dateJalali": "1405/09/02",
+        "dueDateJalali": "1405/02/20",
+        "currency": "IRR",
+        "exchangeRateToIrr": 1,
+        "costAllocationMethod": "BY_VALUE",
+        "landedCosts": {
+          "freightCostIrr": 0,
+          "insuranceCostIrr": 0,
+          "packagingCostIrr": 0,
+          "customsCostIrr": 0,
+          "nonRefundableTaxIrr": 0,
+          "otherLandedCostIrr": 0,
+          "totalLandedCostsIrr": 0
+        },
+        "lines": [
+          {
+            "id": 1,
+            "itemId": 1,
+            "itemCode": "ITM-10001",
+            "itemTitleFa": "کلاسیک دزدگیر X5",
+            "unitNameFa": "عدد",
+            "quantity": 5,
+            "unitPriceForeign": 1585000000,
+            "unitPriceIrr": 1585000000,
+            "discountIrr": 0,
+            "vatAmountIrr": 0,
+            "netPriceIrr": 7925000000,
+            "allocatedLandedCostPerUnitIrr": 0,
+            "finalLandedCostPerUnitIrr": 1585000000,
+            "totalLandedCostIrr": 7925000000,
+            "notesFa": "کلاسیک دزدگیر X5"
+          },
+          {
+            "id": 2,
+            "itemId": 2,
+            "itemCode": "ITM-10002",
+            "itemTitleFa": "کلاسیک چشمی آلفا",
+            "unitNameFa": "عدد",
+            "quantity": 10,
+            "unitPriceForeign": 215000000,
+            "unitPriceIrr": 215000000,
+            "discountIrr": 0,
+            "vatAmountIrr": 0,
+            "netPriceIrr": 2150000000,
+            "allocatedLandedCostPerUnitIrr": 0,
+            "finalLandedCostPerUnitIrr": 215000000,
+            "totalLandedCostIrr": 2150000000,
+            "notesFa": "کلاسیک چشمی آلفا"
+          },
+          {
+            "id": 3,
+            "itemId": 3,
+            "itemCode": "ITM-10003",
+            "itemTitleFa": "بلندگو سراکو",
+            "unitNameFa": "عدد",
+            "quantity": 5,
+            "unitPriceForeign": 95000000,
+            "unitPriceIrr": 95000000,
+            "discountIrr": 0,
+            "vatAmountIrr": 0,
+            "netPriceIrr": 475000000,
+            "allocatedLandedCostPerUnitIrr": 0,
+            "finalLandedCostPerUnitIrr": 95000000,
+            "totalLandedCostIrr": 475000000,
+            "notesFa": "بلندگو سراکو"
+          },
+          {
+            "id": 4,
+            "itemId": 4,
+            "itemCode": "ITM-10004",
+            "itemTitleFa": "کاور",
+            "unitNameFa": "عدد",
+            "quantity": 5,
+            "unitPriceForeign": 40000000,
+            "unitPriceIrr": 40000000,
+            "discountIrr": 0,
+            "vatAmountIrr": 0,
+            "netPriceIrr": 200000000,
+            "allocatedLandedCostPerUnitIrr": 0,
+            "finalLandedCostPerUnitIrr": 40000000,
+            "totalLandedCostIrr": 200000000,
+            "notesFa": "کاور"
+          },
+          {
+            "id": 5,
+            "itemId": 5,
+            "itemCode": "ITM-10005",
+            "itemTitleFa": "پیزو",
+            "unitNameFa": "عدد",
+            "quantity": 5,
+            "unitPriceForeign": 45000000,
+            "unitPriceIrr": 45000000,
+            "discountIrr": 0,
+            "vatAmountIrr": 0,
+            "netPriceIrr": 225000000,
+            "allocatedLandedCostPerUnitIrr": 0,
+            "finalLandedCostPerUnitIrr": 45000000,
+            "totalLandedCostIrr": 225000000,
+            "notesFa": "پیزو"
+          },
+          {
+            "id": 6,
+            "itemId": 6,
+            "itemCode": "ITM-10006",
+            "itemTitleFa": "کلاسیک ریموت",
+            "unitNameFa": "عدد",
+            "quantity": 5,
+            "unitPriceForeign": 120000000,
+            "unitPriceIrr": 120000000,
+            "discountIrr": 0,
+            "vatAmountIrr": 0,
+            "netPriceIrr": 600000000,
+            "allocatedLandedCostPerUnitIrr": 0,
+            "finalLandedCostPerUnitIrr": 120000000,
+            "totalLandedCostIrr": 600000000,
+            "notesFa": "کلاسیک ریموت"
+          },
+          {
+            "id": 7,
+            "itemId": 7,
+            "itemCode": "ITM-10007",
+            "itemTitleFa": "پارادوکس چشمی طرح DG75",
+            "unitNameFa": "عدد",
+            "quantity": 3,
+            "unitPriceForeign": 450000000,
+            "unitPriceIrr": 450000000,
+            "discountIrr": 0,
+            "vatAmountIrr": 0,
+            "netPriceIrr": 1350000000,
+            "allocatedLandedCostPerUnitIrr": 0,
+            "finalLandedCostPerUnitIrr": 450000000,
+            "totalLandedCostIrr": 1350000000,
+            "notesFa": "پارادوکس چشمی طرح DG75"
+          }
+        ],
+        "subtotalNetItemsIrr": 12925000000,
+        "totalDiscountIrr": 0,
+        "totalVatIrr": 0,
+        "totalInvoicePayableToSupplierIrr": 12925000000,
+        "totalInventoryValuationIrr": 12925000000,
+        "paidAmountIrr": 129250000,
+        "remainingDebtIrr": 12795750000,
+        "status": "PARTIALLY_PAID",
+        "inventoryDocId": 1,
+        "inventoryDocNumber": "WH-IN-1405-1001",
+        "notesFa": "ثبت هوشمند از روی تصویر فاکتور (طرف‌حساب: خانم عاقلی) پیش فاکتور فروش تجهیزات حفاظتی به آقای دشتی زاده شامل 8 ردیف کالا به مبلغ کل 1292500010 تومان",
+        "actorUserId": 1,
+        "createdAt": "2026-11-28T17:16:35.798Z",
+        "updatedAt": "2026-11-28T17:22:22.093Z"
+      }
+    ],
+    "purchasePayments": [
+      {
+        "id": 2,
+        "paymentNumber": "PAY-1405-1002",
+        "supplierId": 1,
+        "supplierTitleFa": "خانم عاقلی",
+        "purchaseInvoiceId": 1,
+        "invoiceNumber": "PI-1405-1001",
+        "paymentDateJalali": "1405/01/28",
+        "amountIrr": 129250000,
+        "paymentMethod": "SATNA_PAYA",
+        "sourceAccountOrBank": "شهر (00158)",
+        "trackingReference": "685476",
+        "notesFa": null,
+        "actorUserId": 1,
+        "createdAt": "2026-11-28T17:22:22.093Z"
+      },
+      {
+        "id": 1,
+        "paymentNumber": "PAY-1405-1001",
+        "supplierId": 3,
+        "supplierTitleFa": "برق بلیک لیراوی",
+        "purchaseInvoiceId": 2,
+        "invoiceNumber": "PI-1405-1002",
+        "paymentDateJalali": "1405/01/28",
+        "amountIrr": 280000000,
+        "paymentMethod": "SATNA_PAYA",
+        "sourceAccountOrBank": "شهر (00158)",
+        "trackingReference": "547854",
+        "notesFa": null,
+        "actorUserId": 1,
+        "createdAt": "2026-11-28T17:20:50.165Z"
+      }
+    ],
+    "purchaseReturns": [],
+    "salesProformas": [],
+    "salesInvoices": [],
+    "salesReceipts": [],
+    "salesReturns": [
+      {
+        "id": 1,
+        "returnNumber": "SRET-1405-1001",
+        "salesInvoiceId": 1,
+        "invoiceNumber": "INV-1405-1001",
+        "customerId": 2,
+        "customerTitleFa": "برق بلیک لیراوی",
+        "targetWarehouseId": 1,
+        "targetWarehouseTitleFa": "انبار مرکزی",
+        "dateJalali": "1405/01/20",
+        "lines": [
+          {
+            "id": 1,
+            "itemId": 8,
+            "itemCode": "ITM-10008",
+            "itemTitleFa": "باتری mlg12/7",
+            "quantity": 10,
+            "unitRefundIrr": 28000000,
+            "totalRefundIrr": 280000000,
+            "reasonFa": "لغو رسمی فاکتور فروش: اشتباه"
+          }
+        ],
+        "totalRefundAmountIrr": 280000000,
+        "inventoryDocId": 3,
+        "inventoryDocNumber": "WH-RET-IN-1405-1003",
+        "status": "CONFIRMED",
+        "notesFa": "بازگشت خودکار کالا به انبار به دلیل لغو فاکتور INV-1405-1001",
+        "actorUserId": 1,
+        "createdAt": "2026-11-28T17:17:36.205Z"
+      }
+    ],
+    "installationJobs": [],
+    "cashBoxes": [
+      {
+        "id": 1,
+        "boxCode": "CB-1001",
+        "titleFa": "صندوق اصلی فروشگاه",
+        "balanceIrr": 0,
+        "status": "ACTIVE",
+        "createdAt": "2026-11-28T17:13:47.619Z"
+      }
+    ],
+    "bankAccounts": [
+      {
+        "id": 1,
+        "accountCode": "BA-1001",
+        "bankNameFa": "بانک ملت (حساب جاری اصلی)",
+        "accountNumber": "0100000000",
+        "shabaNumber": "IR000000000000000000000000",
+        "balanceIrr": 0,
+        "status": "ACTIVE",
+        "createdAt": "2026-11-28T17:13:47.619Z"
+      },
+      {
+        "id": 2,
+        "accountCode": "BA-1002",
+        "bankNameFa": "شهر",
+        "accountNumber": "00158",
+        "shabaNumber": null,
+        "balanceIrr": 1190750000,
+        "status": "ACTIVE",
+        "createdAt": "2026-11-28T17:20:12.437Z"
+      }
+    ],
+    "cheques": [],
+    "treasuryTransactions": [
+      {
+        "id": 2,
+        "txNumber": "TRN-1405-1002",
+        "txType": "PAYMENT",
+        "dateJalali": "1405/01/28",
+        "partyId": 1,
+        "partyNameFa": "خانم عاقلی",
+        "amountIrr": 129250000,
+        "paymentMethod": "BANK_TRANSFER",
+        "sourceCashBoxId": null,
+        "sourceBankAccountId": 2,
+        "targetCashBoxId": null,
+        "targetBankAccountId": null,
+        "chequeId": null,
+        "notesFa": "پرداخت به تأمین‌کننده (خانم عاقلی) - پیگیری 685476",
+        "actorUserId": 1,
+        "createdAt": "2026-11-28T17:22:21.871Z"
+      },
+      {
+        "id": 1,
+        "txNumber": "TRN-1405-1001",
+        "txType": "PAYMENT",
+        "dateJalali": "1405/01/28",
+        "partyId": 3,
+        "partyNameFa": "برق بلیک لیراوی",
+        "amountIrr": 280000000,
+        "paymentMethod": "BANK_TRANSFER",
+        "sourceCashBoxId": null,
+        "sourceBankAccountId": 2,
+        "targetCashBoxId": null,
+        "targetBankAccountId": null,
+        "chequeId": null,
+        "notesFa": "پرداخت به تأمین‌کننده (برق بلیک لیراوی) - پیگیری 547854",
+        "actorUserId": 1,
+        "createdAt": "2026-11-28T17:20:49.932Z"
+      }
+    ],
+    "installments": [],
+    "operationalExpenses": [],
+    "operationalIncomes": [],
+    "accountsChart": [
+      {
+        "id": 1,
+        "code": "1",
+        "titleFa": "دارایی‌های جاری",
+        "level": "GROUP",
+        "parentCode": null,
+        "nature": "DEBIT",
+        "groupCode": "1",
+        "groupTitleFa": "دارایی‌های جاری",
+        "isSystem": true,
+        "createdAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 2,
+        "code": "101",
+        "titleFa": "موجودی نقد و بانک",
+        "level": "GENERAL",
+        "parentCode": "1",
+        "nature": "DEBIT",
+        "groupCode": "1",
+        "groupTitleFa": "دارایی‌های جاری",
+        "isSystem": true,
+        "createdAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 3,
+        "code": "10101",
+        "titleFa": "صندوق‌های فروشگاه و دفتر مرکزی",
+        "level": "SUBSIDIARY",
+        "parentCode": "101",
+        "nature": "DEBIT",
+        "groupCode": "1",
+        "groupTitleFa": "دارایی‌های جاری",
+        "isSystem": true,
+        "createdAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 4,
+        "code": "10102",
+        "titleFa": "حساب‌های جاری بانکی",
+        "level": "SUBSIDIARY",
+        "parentCode": "101",
+        "nature": "DEBIT",
+        "groupCode": "1",
+        "groupTitleFa": "دارایی‌های جاری",
+        "isSystem": true,
+        "createdAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 5,
+        "code": "10103",
+        "titleFa": "پایانه‌های فروش و دستگاه‌های کارتخوان (POS)",
+        "level": "SUBSIDIARY",
+        "parentCode": "101",
+        "nature": "DEBIT",
+        "groupCode": "1",
+        "groupTitleFa": "دارایی‌های جاری",
+        "isSystem": true,
+        "createdAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 6,
+        "code": "102",
+        "titleFa": "اسناد دریافتنی تجاری (چک‌ها)",
+        "level": "GENERAL",
+        "parentCode": "1",
+        "nature": "DEBIT",
+        "groupCode": "1",
+        "groupTitleFa": "دارایی‌های جاری",
+        "isSystem": true,
+        "createdAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 7,
+        "code": "10201",
+        "titleFa": "اسناد دریافتنی نزد صندوق (چک‌های سررسید نشده)",
+        "level": "SUBSIDIARY",
+        "parentCode": "102",
+        "nature": "DEBIT",
+        "groupCode": "1",
+        "groupTitleFa": "دارایی‌های جاری",
+        "isSystem": true,
+        "createdAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 8,
+        "code": "10202",
+        "titleFa": "اسناد دریافتنی در جریان وصول به بانک",
+        "level": "SUBSIDIARY",
+        "parentCode": "102",
+        "nature": "DEBIT",
+        "groupCode": "1",
+        "groupTitleFa": "دارایی‌های جاری",
+        "isSystem": true,
+        "createdAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 9,
+        "code": "10203",
+        "titleFa": "اسناد دریافتنی واخواست‌شده / برگشتی",
+        "level": "SUBSIDIARY",
+        "parentCode": "102",
+        "nature": "DEBIT",
+        "groupCode": "1",
+        "groupTitleFa": "دارایی‌های جاری",
+        "isSystem": true,
+        "createdAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 10,
+        "code": "103",
+        "titleFa": "حساب‌های دریافتنی تجاری (مشتریان)",
+        "level": "GENERAL",
+        "parentCode": "1",
+        "nature": "DEBIT",
+        "groupCode": "1",
+        "groupTitleFa": "دارایی‌های جاری",
+        "isSystem": true,
+        "createdAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 11,
+        "code": "10301",
+        "titleFa": "بدهکاران تجاری - خریداران حقیقی و پروژه‌ای",
+        "level": "SUBSIDIARY",
+        "parentCode": "103",
+        "nature": "DEBIT",
+        "groupCode": "1",
+        "groupTitleFa": "دارایی‌های جاری",
+        "isSystem": true,
+        "createdAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 12,
+        "code": "104",
+        "titleFa": "موجودی کالا و قطعات",
+        "level": "GENERAL",
+        "parentCode": "1",
+        "nature": "DEBIT",
+        "groupCode": "1",
+        "groupTitleFa": "دارایی‌های جاری",
+        "isSystem": true,
+        "createdAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 13,
+        "code": "10401",
+        "titleFa": "موجودی انبار مرکزی و فروشگاه (دوربین مداربسته و ملزومات)",
+        "level": "SUBSIDIARY",
+        "parentCode": "104",
+        "nature": "DEBIT",
+        "groupCode": "1",
+        "groupTitleFa": "دارایی‌های جاری",
+        "isSystem": true,
+        "createdAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 14,
+        "code": "2",
+        "titleFa": "دارایی‌های غیرجاری",
+        "level": "GROUP",
+        "parentCode": null,
+        "nature": "DEBIT",
+        "groupCode": "2",
+        "groupTitleFa": "دارایی‌های غیرجاری",
+        "isSystem": true,
+        "createdAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 15,
+        "code": "201",
+        "titleFa": "دارایی‌های ثابت مشهود",
+        "level": "GENERAL",
+        "parentCode": "2",
+        "nature": "DEBIT",
+        "groupCode": "2",
+        "groupTitleFa": "دارایی‌های غیرجاری",
+        "isSystem": true,
+        "createdAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 16,
+        "code": "20101",
+        "titleFa": "اثاثه، ابزارآلات و تجهیزات فنی نصب",
+        "level": "SUBSIDIARY",
+        "parentCode": "201",
+        "nature": "DEBIT",
+        "groupCode": "2",
+        "groupTitleFa": "دارایی‌های غیرجاری",
+        "isSystem": true,
+        "createdAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 17,
+        "code": "3",
+        "titleFa": "بدهی‌های جاری",
+        "level": "GROUP",
+        "parentCode": null,
+        "nature": "CREDIT",
+        "groupCode": "3",
+        "groupTitleFa": "بدهی‌های جاری",
+        "isSystem": true,
+        "createdAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 18,
+        "code": "301",
+        "titleFa": "حساب‌های پرداختنی تجاری (تأمین‌کنندگان و پیمانکاران)",
+        "level": "GENERAL",
+        "parentCode": "3",
+        "nature": "CREDIT",
+        "groupCode": "3",
+        "groupTitleFa": "بدهی‌های جاری",
+        "isSystem": true,
+        "createdAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 19,
+        "code": "30101",
+        "titleFa": "بستانکاران تجاری - تأمین‌کنندگان و واردکنندگان کالا",
+        "level": "SUBSIDIARY",
+        "parentCode": "301",
+        "nature": "CREDIT",
+        "groupCode": "3",
+        "groupTitleFa": "بدهی‌های جاری",
+        "isSystem": true,
+        "createdAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 20,
+        "code": "30102",
+        "titleFa": "بستانکاران خدماتی - نصابان و تکنسین‌های فنی",
+        "level": "SUBSIDIARY",
+        "parentCode": "301",
+        "nature": "CREDIT",
+        "groupCode": "3",
+        "groupTitleFa": "بدهی‌های جاری",
+        "isSystem": true,
+        "createdAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 21,
+        "code": "302",
+        "titleFa": "اسناد پرداختنی تجاری (چک‌های صادره)",
+        "level": "GENERAL",
+        "parentCode": "3",
+        "nature": "CREDIT",
+        "groupCode": "3",
+        "groupTitleFa": "بدهی‌های جاری",
+        "isSystem": true,
+        "createdAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 22,
+        "code": "30201",
+        "titleFa": "اسناد پرداختنی سررسید نشده به تأمین‌کنندگان",
+        "level": "SUBSIDIARY",
+        "parentCode": "302",
+        "nature": "CREDIT",
+        "groupCode": "3",
+        "groupTitleFa": "بدهی‌های جاری",
+        "isSystem": true,
+        "createdAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 23,
+        "code": "5",
+        "titleFa": "حقوق صاحبان سرمایه",
+        "level": "GROUP",
+        "parentCode": null,
+        "nature": "CREDIT",
+        "groupCode": "5",
+        "groupTitleFa": "حقوق صاحبان سرمایه",
+        "isSystem": true,
+        "createdAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 24,
+        "code": "501",
+        "titleFa": "سرمایه اولیه و اندوخته‌ها",
+        "level": "GENERAL",
+        "parentCode": "5",
+        "nature": "CREDIT",
+        "groupCode": "5",
+        "groupTitleFa": "حقوق صاحبان سرمایه",
+        "isSystem": true,
+        "createdAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 25,
+        "code": "50101",
+        "titleFa": "سرمایه اولیه ثبت‌شده مؤسس",
+        "level": "SUBSIDIARY",
+        "parentCode": "501",
+        "nature": "CREDIT",
+        "groupCode": "5",
+        "groupTitleFa": "حقوق صاحبان سرمایه",
+        "isSystem": true,
+        "createdAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 26,
+        "code": "6",
+        "titleFa": "درآمدها و فروش",
+        "level": "GROUP",
+        "parentCode": null,
+        "nature": "CREDIT",
+        "groupCode": "6",
+        "groupTitleFa": "درآمدها و فروش",
+        "isSystem": true,
+        "createdAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 27,
+        "code": "601",
+        "titleFa": "فروش ناخالص کالا و تجهیزات امنیتی",
+        "level": "GENERAL",
+        "parentCode": "6",
+        "nature": "CREDIT",
+        "groupCode": "6",
+        "groupTitleFa": "درآمدها و فروش",
+        "isSystem": true,
+        "createdAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 28,
+        "code": "60101",
+        "titleFa": "درآمد فروش دوربین‌های مداربسته، دستگاه‌های ضبط و تجهیزات",
+        "level": "SUBSIDIARY",
+        "parentCode": "601",
+        "nature": "CREDIT",
+        "groupCode": "6",
+        "groupTitleFa": "درآمدها و فروش",
+        "isSystem": true,
+        "createdAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 29,
+        "code": "602",
+        "titleFa": "درآمد ارائه خدمات و پروژه‌ها",
+        "level": "GENERAL",
+        "parentCode": "6",
+        "nature": "CREDIT",
+        "groupCode": "6",
+        "groupTitleFa": "درآمدها و فروش",
+        "isSystem": true,
+        "createdAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 30,
+        "code": "60201",
+        "titleFa": "درآمد خدمات نصب، راه‌اندازی و پشتیبانی",
+        "level": "SUBSIDIARY",
+        "parentCode": "602",
+        "nature": "CREDIT",
+        "groupCode": "6",
+        "groupTitleFa": "درآمدها و فروش",
+        "isSystem": true,
+        "createdAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 31,
+        "code": "7",
+        "titleFa": "بهای تمام‌شده",
+        "level": "GROUP",
+        "parentCode": null,
+        "nature": "DEBIT",
+        "groupCode": "7",
+        "groupTitleFa": "بهای تمام‌شده",
+        "isSystem": true,
+        "createdAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 32,
+        "code": "701",
+        "titleFa": "بهای تمام‌شده کالای فروش‌رفته (COGS)",
+        "level": "GENERAL",
+        "parentCode": "7",
+        "nature": "DEBIT",
+        "groupCode": "7",
+        "groupTitleFa": "بهای تمام‌شده",
+        "isSystem": true,
+        "createdAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 33,
+        "code": "70101",
+        "titleFa": "بهای تمام‌شده اقلام خارج‌شده از انبار",
+        "level": "SUBSIDIARY",
+        "parentCode": "701",
+        "nature": "DEBIT",
+        "groupCode": "7",
+        "groupTitleFa": "بهای تمام‌شده",
+        "isSystem": true,
+        "createdAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 34,
+        "code": "702",
+        "titleFa": "بهای تمام‌شده خدمات پروژه‌های نصب",
+        "level": "GENERAL",
+        "parentCode": "7",
+        "nature": "DEBIT",
+        "groupCode": "7",
+        "groupTitleFa": "بهای تمام‌شده",
+        "isSystem": true,
+        "createdAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 35,
+        "code": "70201",
+        "titleFa": "اجرت پرداختی به نصابان و تکنسین‌های فنی",
+        "level": "SUBSIDIARY",
+        "parentCode": "702",
+        "nature": "DEBIT",
+        "groupCode": "7",
+        "groupTitleFa": "بهای تمام‌شده",
+        "isSystem": true,
+        "createdAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 36,
+        "code": "8",
+        "titleFa": "هزینه‌های عملیاتی و اداری",
+        "level": "GROUP",
+        "parentCode": null,
+        "nature": "DEBIT",
+        "groupCode": "8",
+        "groupTitleFa": "هزینه‌های عملیاتی و اداری",
+        "isSystem": true,
+        "createdAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 37,
+        "code": "801",
+        "titleFa": "هزینه‌های عمومی و اداری",
+        "level": "GENERAL",
+        "parentCode": "8",
+        "nature": "DEBIT",
+        "groupCode": "8",
+        "groupTitleFa": "هزینه‌های عملیاتی و اداری",
+        "isSystem": true,
+        "createdAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 38,
+        "code": "80101",
+        "titleFa": "هزینه اجاره محل فروشگاه و انبار",
+        "level": "SUBSIDIARY",
+        "parentCode": "801",
+        "nature": "DEBIT",
+        "groupCode": "8",
+        "groupTitleFa": "هزینه‌های عملیاتی و اداری",
+        "isSystem": true,
+        "createdAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 39,
+        "code": "80102",
+        "titleFa": "هزینه آب، برق، گاز، تلفن و اینترنت",
+        "level": "SUBSIDIARY",
+        "parentCode": "801",
+        "nature": "DEBIT",
+        "groupCode": "8",
+        "groupTitleFa": "هزینه‌های عملیاتی و اداری",
+        "isSystem": true,
+        "createdAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 40,
+        "code": "80103",
+        "titleFa": "هزینه حقوق، دستمزد و مزایای پرسنل",
+        "level": "SUBSIDIARY",
+        "parentCode": "801",
+        "nature": "DEBIT",
+        "groupCode": "8",
+        "groupTitleFa": "هزینه‌های عملیاتی و اداری",
+        "isSystem": true,
+        "createdAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 41,
+        "code": "80104",
+        "titleFa": "هزینه حمل و نقل، ارسال و پیک",
+        "level": "SUBSIDIARY",
+        "parentCode": "801",
+        "nature": "DEBIT",
+        "groupCode": "8",
+        "groupTitleFa": "هزینه‌های عملیاتی و اداری",
+        "isSystem": true,
+        "createdAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 42,
+        "code": "80105",
+        "titleFa": "هزینه ملزومات، لوازم مصرفی و استهلاک ابزار",
+        "level": "SUBSIDIARY",
+        "parentCode": "801",
+        "nature": "DEBIT",
+        "groupCode": "8",
+        "groupTitleFa": "هزینه‌های عملیاتی و اداری",
+        "isSystem": true,
+        "createdAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 43,
+        "code": "80106",
+        "titleFa": "سایر هزینه‌های متفرقه عملیاتی",
+        "level": "SUBSIDIARY",
+        "parentCode": "801",
+        "nature": "DEBIT",
+        "groupCode": "8",
+        "groupTitleFa": "هزینه‌های عملیاتی و اداری",
+        "isSystem": true,
+        "createdAt": "2026-11-02T16:50:20.371Z"
+      }
+    ],
+    "accountingDocuments": [
+      {
+        "id": 1,
+        "docNumber": "DOC-1405-0001",
+        "referenceNumber": "PI-1405-1001",
+        "dateJalali": "1405/09/02",
+        "dateIso": "2026-11-28T17:16:35.803Z",
+        "docType": "AUTO",
+        "sourceDocType": "PURCHASE_INVOICE",
+        "sourceDocId": 1,
+        "descriptionFa": "سند اتوماتیک فاکتور خرید PI-1405-1001 از تأمین‌کننده «خانم عاقلی»",
+        "status": "APPROVED",
+        "totalDebitIrr": 12925000000,
+        "totalCreditIrr": 12925000000,
+        "lines": [
+          {
+            "id": 1,
+            "rowNumber": 1,
+            "accountCode": "10401",
+            "accountTitleFa": "موجودی انبار مرکزی و فروشگاه (دوربین مداربسته و ملزومات)",
+            "detailId": null,
+            "detailType": null,
+            "detailTitleFa": null,
+            "debitIrr": 12925000000,
+            "creditIrr": 0,
+            "descriptionFa": "ورود کالای فاکتور خرید PI-1405-1001 به بهای تمام‌شده"
+          },
+          {
+            "id": 2,
+            "rowNumber": 2,
+            "accountCode": "30101",
+            "accountTitleFa": "بستانکاران تجاری - تأمین‌کنندگان و واردکنندگان کالا",
+            "detailId": 1,
+            "detailType": "PARTY",
+            "detailTitleFa": "خانم عاقلی",
+            "debitIrr": 0,
+            "creditIrr": 12925000000,
+            "descriptionFa": "بستانکاری تأمین‌کننده بابت فاکتور خرید PI-1405-1001"
+          }
+        ],
+        "createdByUserId": 1,
+        "createdByName": "مدیر کل و راهبر سیستم مهرگان",
+        "approvedByUserId": 1,
+        "approvedByName": "مدیر کل و راهبر سیستم مهرگان",
+        "permanentByUserId": null,
+        "permanentByName": null,
+        "createdAt": "2026-11-28T17:16:35.803Z",
+        "updatedAt": "2026-11-28T17:16:35.803Z"
+      },
+      {
+        "id": 3,
+        "docNumber": "DOC-1405-0003",
+        "referenceNumber": "SRET-1405-1001",
+        "dateJalali": "1405/01/20",
+        "dateIso": "2026-11-28T17:17:36.210Z",
+        "docType": "AUTO",
+        "sourceDocType": "SALES_RETURN",
+        "sourceDocId": "1",
+        "descriptionFa": "سند خودکار برگشت از فروش SRET-1405-1001 مربوط به فاکتور INV-1405-1001 طرف‌حساب (برق بلیک لیراوی)",
+        "status": "APPROVED",
+        "totalDebitIrr": 280000000,
+        "totalCreditIrr": 280000000,
+        "lines": [
+          {
+            "id": 1,
+            "rowNumber": 1,
+            "accountCode": "60101",
+            "accountTitleFa": "درآمد فروش کالا و تجهیزات (برگشت از فروش)",
+            "detailId": null,
+            "detailType": null,
+            "detailTitleFa": null,
+            "debitIrr": 280000000,
+            "creditIrr": 0,
+            "descriptionFa": "برگشت از فروش و کاهش درآمد طبق سند SRET-1405-1001"
+          },
+          {
+            "id": 2,
+            "rowNumber": 2,
+            "accountCode": "10301",
+            "accountTitleFa": "بدهکاران تجاری - خریداران حقیقی و پروژه‌ای",
+            "detailId": 2,
+            "detailType": "PARTY",
+            "detailTitleFa": "برق بلیک لیراوی",
+            "debitIrr": 0,
+            "creditIrr": 280000000,
+            "descriptionFa": "بستانکاری مشتری بابت مرجوعی کالا در سند SRET-1405-1001"
+          }
+        ],
+        "createdByUserId": 1,
+        "createdByName": "مدیر کل و راهبر سیستم مهرگان",
+        "approvedByUserId": 1,
+        "approvedByName": "مدیر کل و راهبر سیستم مهرگان",
+        "permanentByUserId": null,
+        "permanentByName": null,
+        "createdAt": "2026-11-28T17:17:36.210Z",
+        "updatedAt": "2026-11-28T17:17:36.210Z"
+      },
+      {
+        "id": 4,
+        "docNumber": "DOC-1405-0004",
+        "referenceNumber": "PI-1405-1002",
+        "dateJalali": "1405/09/04",
+        "dateIso": "2026-11-28T17:19:34.528Z",
+        "docType": "AUTO",
+        "sourceDocType": "PURCHASE_INVOICE",
+        "sourceDocId": 2,
+        "descriptionFa": "سند اتوماتیک فاکتور خرید PI-1405-1002 از تأمین‌کننده «برق بلیک لیراوی»",
+        "status": "APPROVED",
+        "totalDebitIrr": 280000000,
+        "totalCreditIrr": 280000000,
+        "lines": [
+          {
+            "id": 1,
+            "rowNumber": 1,
+            "accountCode": "10401",
+            "accountTitleFa": "موجودی انبار مرکزی و فروشگاه (دوربین مداربسته و ملزومات)",
+            "detailId": null,
+            "detailType": null,
+            "detailTitleFa": null,
+            "debitIrr": 280000000,
+            "creditIrr": 0,
+            "descriptionFa": "ورود کالای فاکتور خرید PI-1405-1002 به بهای تمام‌شده"
+          },
+          {
+            "id": 2,
+            "rowNumber": 2,
+            "accountCode": "30101",
+            "accountTitleFa": "بستانکاران تجاری - تأمین‌کنندگان و واردکنندگان کالا",
+            "detailId": 3,
+            "detailType": "PARTY",
+            "detailTitleFa": "برق بلیک لیراوی",
+            "debitIrr": 0,
+            "creditIrr": 280000000,
+            "descriptionFa": "بستانکاری تأمین‌کننده بابت فاکتور خرید PI-1405-1002"
+          }
+        ],
+        "createdByUserId": 1,
+        "createdByName": "مدیر کل و راهبر سیستم مهرگان",
+        "approvedByUserId": 1,
+        "approvedByName": "مدیر کل و راهبر سیستم مهرگان",
+        "permanentByUserId": null,
+        "permanentByName": null,
+        "createdAt": "2026-11-28T17:19:34.528Z",
+        "updatedAt": "2026-11-28T17:19:34.528Z"
+      },
+      {
+        "id": 5,
+        "docNumber": "DOC-OPENING-101",
+        "referenceNumber": "EXCEL-IMPORT-101",
+        "dateJalali": "1405/01/01",
+        "dateIso": "2026-11-28T17:20:24.917Z",
+        "docType": "CLOSING",
+        "sourceDocType": "CLOSING_PERIOD",
+        "sourceDocId": 101,
+        "descriptionFa": "سند افتتاحیه اول دوره (ثبت‌شده از طریق فرم ساده و هوشمند)",
+        "status": "PERMANENT",
+        "totalDebitIrr": 1600000000,
+        "totalCreditIrr": 1600000000,
+        "lines": [
+          {
+            "id": 1,
+            "rowNumber": 1,
+            "accountCode": "10102",
+            "accountTitleFa": "شهر (00158)",
+            "detailId": null,
+            "detailType": null,
+            "detailTitleFa": "[کد: BANK-2] شهر (00158)",
+            "debitIrr": 1600000000,
+            "creditIrr": 0,
+            "descriptionFa": "موجودی اولیه بانک"
+          },
+          {
+            "id": 2,
+            "rowNumber": 2,
+            "accountCode": "30101",
+            "accountTitleFa": "سرمایه اولیه مالکان و تراز افتتاحیه",
+            "detailId": null,
+            "detailType": null,
+            "detailTitleFa": "[کد: CAP-30101] سرمایه اولیه مالکان و تراز افتتاحیه",
+            "debitIrr": 0,
+            "creditIrr": 1600000000,
+            "descriptionFa": "سرمایه بابت موازنه خودکار سند افتتاحیه"
+          }
+        ],
+        "createdByUserId": 1,
+        "createdByName": "مدیر کل و راهبر سیستم مهرگان",
+        "approvedByUserId": 1,
+        "approvedByName": "مدیر کل و راهبر سیستم مهرگان",
+        "permanentByUserId": 1,
+        "permanentByName": "مدیر کل و راهبر سیستم مهرگان",
+        "createdAt": "2026-11-28T17:20:24.917Z",
+        "updatedAt": "2026-11-28T17:20:24.917Z"
+      },
+      {
+        "id": 6,
+        "docNumber": "DOC-1405-0006",
+        "referenceNumber": "TRN-1405-1001",
+        "dateJalali": "1405/01/28",
+        "dateIso": "2026-11-28T17:20:49.983Z",
+        "docType": "AUTO",
+        "sourceDocType": "TREASURY_PAYMENT",
+        "sourceDocId": 1,
+        "descriptionFa": "سند اتوماتیک خزانه: پرداخت وجه [TRN-1405-1001] - مبلغ: 280,000,000 ریال",
+        "status": "APPROVED",
+        "totalDebitIrr": 280000000,
+        "totalCreditIrr": 280000000,
+        "lines": [
+          {
+            "id": 1,
+            "rowNumber": 1,
+            "accountCode": "30101",
+            "accountTitleFa": "بستانکاران تجاری - تأمین‌کنندگان و واردکنندگان کالا",
+            "detailId": 3,
+            "detailType": "PARTY",
+            "detailTitleFa": "برق بلیک لیراوی",
+            "debitIrr": 280000000,
+            "creditIrr": 0,
+            "descriptionFa": "بدهکار کردن طرف‌حساب بابت پرداخت وجه به (برق بلیک لیراوی)"
+          },
+          {
+            "id": 2,
+            "rowNumber": 2,
+            "accountCode": "10102",
+            "accountTitleFa": "حساب‌های جاری بانکی",
+            "detailId": 2,
+            "detailType": "BANK_ACCOUNT",
+            "detailTitleFa": "حساب جاری بانک",
+            "debitIrr": 0,
+            "creditIrr": 280000000,
+            "descriptionFa": "خروج وجه نقد/بانک بابت پرداخت سند TRN-1405-1001"
+          }
+        ],
+        "createdByUserId": 1,
+        "createdByName": "مدیر کل و راهبر سیستم مهرگان",
+        "approvedByUserId": 1,
+        "approvedByName": "مدیر کل و راهبر سیستم مهرگان",
+        "permanentByUserId": null,
+        "permanentByName": null,
+        "createdAt": "2026-11-28T17:20:49.983Z",
+        "updatedAt": "2026-11-28T17:20:49.983Z"
+      },
+      {
+        "id": 7,
+        "docNumber": "DOC-1405-0007",
+        "referenceNumber": "TRN-1405-1002",
+        "dateJalali": "1405/01/28",
+        "dateIso": "2026-11-28T17:22:21.932Z",
+        "docType": "AUTO",
+        "sourceDocType": "TREASURY_PAYMENT",
+        "sourceDocId": 2,
+        "descriptionFa": "سند اتوماتیک خزانه: پرداخت وجه [TRN-1405-1002] - مبلغ: 129,250,000 ریال",
+        "status": "APPROVED",
+        "totalDebitIrr": 129250000,
+        "totalCreditIrr": 129250000,
+        "lines": [
+          {
+            "id": 1,
+            "rowNumber": 1,
+            "accountCode": "30101",
+            "accountTitleFa": "بستانکاران تجاری - تأمین‌کنندگان و واردکنندگان کالا",
+            "detailId": 1,
+            "detailType": "PARTY",
+            "detailTitleFa": "خانم عاقلی",
+            "debitIrr": 129250000,
+            "creditIrr": 0,
+            "descriptionFa": "بدهکار کردن طرف‌حساب بابت پرداخت وجه به (خانم عاقلی)"
+          },
+          {
+            "id": 2,
+            "rowNumber": 2,
+            "accountCode": "10102",
+            "accountTitleFa": "حساب‌های جاری بانکی",
+            "detailId": 2,
+            "detailType": "BANK_ACCOUNT",
+            "detailTitleFa": "حساب جاری بانک",
+            "debitIrr": 0,
+            "creditIrr": 129250000,
+            "descriptionFa": "خروج وجه نقد/بانک بابت پرداخت سند TRN-1405-1002"
+          }
+        ],
+        "createdByUserId": 1,
+        "createdByName": "مدیر کل و راهبر سیستم مهرگان",
+        "approvedByUserId": 1,
+        "approvedByName": "مدیر کل و راهبر سیستم مهرگان",
+        "permanentByUserId": null,
+        "permanentByName": null,
+        "createdAt": "2026-11-28T17:22:21.932Z",
+        "updatedAt": "2026-11-28T17:22:21.932Z"
+      }
+    ],
+    "fiscalYears": [
+      {
+        "id": 2,
+        "yearCode": "1405",
+        "titleFa": "سال مالی ۱۴۰۵ (جاری)",
+        "startDateJalali": "1405/01/01",
+        "endDateJalali": "1405/12/29",
+        "status": "OPEN",
+        "isDefault": true,
+        "closingDocId": null,
+        "closingDocNumber": null,
+        "closedAt": null,
+        "closedByUserId": null,
+        "closedByNameFa": null,
+        "createdAt": "2026-11-02T16:50:20.371Z",
+        "updatedAt": "2026-11-02T16:50:20.371Z"
+      },
+      {
+        "id": 1,
+        "yearCode": "1404",
+        "titleFa": "سال مالی ۱۴۰۴ (بسته‌شده)",
+        "startDateJalali": "1404/01/01",
+        "endDateJalali": "1404/12/29",
+        "status": "CLOSED",
+        "isDefault": false,
+        "closingDocId": null,
+        "closingDocNumber": "DOC-1404-CLOSE-FINAL",
+        "closedAt": "2025-03-20T18:30:00.000Z",
+        "closedByUserId": 1,
+        "closedByNameFa": "مدیر ارشد مهرگان",
+        "createdAt": "2026-11-02T16:50:20.371Z",
+        "updatedAt": "2026-11-02T16:50:20.371Z"
+      }
+    ],
+    "accountingPeriods": [
+      {
+        "id": 1,
+        "fiscalYearId": 2,
+        "fiscalYearCode": "1405",
+        "periodNumber": 1,
+        "titleFa": "فروردین‌ماه ۱۴۰۵",
+        "startDateJalali": "1405/01/01",
+        "endDateJalali": "1405/01/31",
+        "status": "OPEN",
+        "closedAt": null,
+        "closedByUserId": null,
+        "closingDocId": null,
+        "closingDocNumber": null
+      },
+      {
+        "id": 2,
+        "fiscalYearId": 2,
+        "fiscalYearCode": "1405",
+        "periodNumber": 2,
+        "titleFa": "اردیبهشت‌ماه ۱۴۰۵",
+        "startDateJalali": "1405/02/01",
+        "endDateJalali": "1405/02/31",
+        "status": "OPEN",
+        "closedAt": null,
+        "closedByUserId": null,
+        "closingDocId": null,
+        "closingDocNumber": null
+      },
+      {
+        "id": 3,
+        "fiscalYearId": 2,
+        "fiscalYearCode": "1405",
+        "periodNumber": 3,
+        "titleFa": "خردادماه ۱۴۰۵",
+        "startDateJalali": "1405/03/01",
+        "endDateJalali": "1405/03/31",
+        "status": "OPEN",
+        "closedAt": null,
+        "closedByUserId": null,
+        "closingDocId": null,
+        "closingDocNumber": null
+      },
+      {
+        "id": 4,
+        "fiscalYearId": 2,
+        "fiscalYearCode": "1405",
+        "periodNumber": 4,
+        "titleFa": "تیرماه ۱۴۰۵",
+        "startDateJalali": "1405/04/01",
+        "endDateJalali": "1405/04/31",
+        "status": "OPEN",
+        "closedAt": null,
+        "closedByUserId": null,
+        "closingDocId": null,
+        "closingDocNumber": null
+      },
+      {
+        "id": 5,
+        "fiscalYearId": 2,
+        "fiscalYearCode": "1405",
+        "periodNumber": 5,
+        "titleFa": "مردادماه ۱۴۰۵",
+        "startDateJalali": "1405/05/01",
+        "endDateJalali": "1405/05/31",
+        "status": "OPEN",
+        "closedAt": null,
+        "closedByUserId": null,
+        "closingDocId": null,
+        "closingDocNumber": null
+      },
+      {
+        "id": 6,
+        "fiscalYearId": 2,
+        "fiscalYearCode": "1405",
+        "periodNumber": 6,
+        "titleFa": "شهریورماه ۱۴۰۵",
+        "startDateJalali": "1405/06/01",
+        "endDateJalali": "1405/06/31",
+        "status": "OPEN",
+        "closedAt": null,
+        "closedByUserId": null,
+        "closingDocId": null,
+        "closingDocNumber": null
+      },
+      {
+        "id": 7,
+        "fiscalYearId": 2,
+        "fiscalYearCode": "1405",
+        "periodNumber": 7,
+        "titleFa": "مهرماه ۱۴۰۵",
+        "startDateJalali": "1405/07/01",
+        "endDateJalali": "1405/07/30",
+        "status": "OPEN",
+        "closedAt": null,
+        "closedByUserId": null,
+        "closingDocId": null,
+        "closingDocNumber": null
+      },
+      {
+        "id": 8,
+        "fiscalYearId": 2,
+        "fiscalYearCode": "1405",
+        "periodNumber": 8,
+        "titleFa": "آبان‌ماه ۱۴۰۵",
+        "startDateJalali": "1405/08/01",
+        "endDateJalali": "1405/08/30",
+        "status": "OPEN",
+        "closedAt": null,
+        "closedByUserId": null,
+        "closingDocId": null,
+        "closingDocNumber": null
+      },
+      {
+        "id": 9,
+        "fiscalYearId": 2,
+        "fiscalYearCode": "1405",
+        "periodNumber": 9,
+        "titleFa": "آذرماه ۱۴۰۵",
+        "startDateJalali": "1405/09/01",
+        "endDateJalali": "1405/09/30",
+        "status": "OPEN",
+        "closedAt": null,
+        "closedByUserId": null,
+        "closingDocId": null,
+        "closingDocNumber": null
+      },
+      {
+        "id": 10,
+        "fiscalYearId": 2,
+        "fiscalYearCode": "1405",
+        "periodNumber": 10,
+        "titleFa": "دی‌ماه ۱۴۰۵",
+        "startDateJalali": "1405/10/01",
+        "endDateJalali": "1405/10/30",
+        "status": "OPEN",
+        "closedAt": null,
+        "closedByUserId": null,
+        "closingDocId": null,
+        "closingDocNumber": null
+      },
+      {
+        "id": 11,
+        "fiscalYearId": 2,
+        "fiscalYearCode": "1405",
+        "periodNumber": 11,
+        "titleFa": "بهمن‌ماه ۱۴۰۵",
+        "startDateJalali": "1405/11/01",
+        "endDateJalali": "1405/11/30",
+        "status": "OPEN",
+        "closedAt": null,
+        "closedByUserId": null,
+        "closingDocId": null,
+        "closingDocNumber": null
+      },
+      {
+        "id": 12,
+        "fiscalYearId": 2,
+        "fiscalYearCode": "1405",
+        "periodNumber": 12,
+        "titleFa": "اسفندماه ۱۴۰۵",
+        "startDateJalali": "1405/12/01",
+        "endDateJalali": "1405/12/29",
+        "status": "OPEN",
+        "closedAt": null,
+        "closedByUserId": null,
+        "closingDocId": null,
+        "closingDocNumber": null
+      }
+    ],
+    "costCenters": [],
+    "projects": [],
+    "projectRequisitions": [],
+    "fixedAssets": [],
+    "depreciationEntries": [],
+    "customIndustryProfiles": [],
+    "goldColleagueTrades": [],
+    "restaurantTables": [
+      {
+        "id": 1,
+        "tableNumber": "T-01",
+        "titleFa": "میز ۱ (سالن اصلی)",
+        "capacity": 4,
+        "sectionFa": "سالن اصلی",
+        "status": "AVAILABLE"
+      },
+      {
+        "id": 2,
+        "tableNumber": "T-02",
+        "titleFa": "میز ۲ (سالن اصلی)",
+        "capacity": 2,
+        "sectionFa": "سالن اصلی",
+        "status": "OCCUPIED",
+        "currentOrderId": 1,
+        "currentOrderAmountIrr": 4200000
+      },
+      {
+        "id": 3,
+        "tableNumber": "T-03",
+        "titleFa": "میز ۳ (سالن اصلی)",
+        "capacity": 6,
+        "sectionFa": "سالن اصلی",
+        "status": "AVAILABLE"
+      },
+      {
+        "id": 4,
+        "tableNumber": "T-04",
+        "titleFa": "میز ۴ (فضای باز/تراس)",
+        "capacity": 4,
+        "sectionFa": "تراس و بالکن",
+        "status": "AVAILABLE"
+      },
+      {
+        "id": 5,
+        "tableNumber": "T-05",
+        "titleFa": "میز ۵ (فضای باز/تراس)",
+        "capacity": 4,
+        "sectionFa": "تراس و بالکن",
+        "status": "AVAILABLE"
+      },
+      {
+        "id": 6,
+        "tableNumber": "VIP-1",
+        "titleFa": "میز VIP اختصاصی",
+        "capacity": 10,
+        "sectionFa": "سالن VIP",
+        "status": "RESERVED"
+      },
+      {
+        "id": 7,
+        "tableNumber": "T-07",
+        "titleFa": "میز ۷ (طبقه دوم)",
+        "capacity": 4,
+        "sectionFa": "طبقه دوم",
+        "status": "AVAILABLE"
+      },
+      {
+        "id": 8,
+        "tableNumber": "T-08",
+        "titleFa": "میز ۸ (طبقه دوم)",
+        "capacity": 8,
+        "sectionFa": "طبقه دوم",
+        "status": "AVAILABLE"
+      }
+    ],
+    "restaurantOrders": [],
+    "wholesaleOrders": [],
+    "wholesaleDispatches": [],
+    "serviceJobTickets": [],
+    "mobileDevices": [],
+    "mobileRepairTickets": [],
+    "inventoryTransfers": []
+  }
+}

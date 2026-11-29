@@ -61,10 +61,18 @@ import {
   Badge,
   Modal,
   StatCard,
+  CollapsibleReportSummary,
 } from './ui';
 import { QuickMasterModal, QuickAddButton, QuickMasterType } from './QuickMasterModal';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 import { PriceInput } from './PriceInput';
+import {
+  getDisplayCurrencyMode,
+  getCurrencyLabel,
+  irrToDisplayAmount,
+  displayAmountToIrr,
+  formatIrrDisplay,
+} from '../utils/currencyUtils';
 
 interface TreasuryManagementViewProps {
   foundationData: FoundationDataResponse;
@@ -77,6 +85,8 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
   foundationData,
   onRefresh,
 }) => {
+  const displayCurrency = getDisplayCurrencyMode(foundationData.settings);
+  const currLabel = getCurrencyLabel(displayCurrency);
   const [activeSubTab, setActiveSubTab] = useState<TreasurySubTab>('OVERVIEW');
 
   useEffect(() => {
@@ -267,7 +277,7 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           titleFa: newBoxTitle.trim(),
-          balanceIrr: newBoxInitialBalance * 10,
+          balanceIrr: displayAmountToIrr(newBoxInitialBalance, displayCurrency),
         }),
       });
       const data = await res.json();
@@ -302,7 +312,7 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
           bankNameFa: newBankName.trim(),
           accountNumber: newBankAccountNo.trim(),
           shabaNumber: newBankShaba.trim(),
-          balanceIrr: newBankInitialBalance * 10,
+          balanceIrr: displayAmountToIrr(newBankInitialBalance, displayCurrency),
         }),
       });
       const data = await res.json();
@@ -344,7 +354,7 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
       const payload: Record<string, unknown> = {
         txType,
         partyId: txType !== 'TRANSFER' ? txPartyId : undefined,
-        amountIrr: txAmountTomans * 10,
+        amountIrr: displayAmountToIrr(txAmountTomans, displayCurrency),
         paymentMethod: txPaymentMethod,
         notesFa: txNotes.trim(),
         dateJalali: '1405/01/25',
@@ -405,7 +415,7 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
           chequeType,
           partyId: chequePartyId,
           bankNameFa: chequeBankName.trim(),
-          amountIrr: chequeAmountTomans * 10,
+          amountIrr: displayAmountToIrr(chequeAmountTomans, displayCurrency),
           issueDateJalali: chequeIssueDate,
           dueDateJalali: chequeDueDate,
           notesFa: chequeNotes.trim(),
@@ -491,7 +501,7 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
         body: JSON.stringify({
           categoryFa: expenseCategory,
           titleFa: expenseTitle.trim(),
-          amountIrr: expenseAmountTomans * 10,
+          amountIrr: displayAmountToIrr(expenseAmountTomans, displayCurrency),
           dateJalali: '1405/01/25',
           paymentMethod: expensePaymentMethod,
           notesFa: expenseNotes.trim(),
@@ -516,7 +526,7 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
 
   const handleOpenEditTxModal = (tx: TreasuryTransactionRecord) => {
     setEditingTransaction(tx);
-    setEditAmountToman(tx.amountIrr / 10);
+    setEditAmountToman(irrToDisplayAmount(tx.amountIrr, displayCurrency));
     setEditDateJalali(tx.dateJalali || '1405/01/25');
     setEditPartyId(tx.partyId || undefined);
     setEditPaymentMethod(tx.paymentMethod || 'POS');
@@ -538,7 +548,7 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          amountIrr: editAmountToman * 10,
+          amountIrr: displayAmountToIrr(editAmountToman, displayCurrency),
           dateJalali: editDateJalali,
           partyId: editPartyId,
           paymentMethod: editPaymentMethod,
@@ -574,7 +584,7 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
       type: 'CHEQUE',
       title: 'تایید حذف چک صیادی',
       message: `آیا از حذف چک صیادی شماره «${chq.chequeNumber}» اطمینان دارید؟`,
-      details: `بانک: ${chq.bankNameFa || '-'}\nمبلغ: ${(chq.amountIrr / 10).toLocaleString('fa-IR')} تومان`,
+      details: `بانک: ${chq.bankNameFa || '-'}\nمبلغ: ${formatIrrDisplay(chq.amountIrr, displayCurrency)}`,
       id: chq.id,
     });
   };
@@ -585,7 +595,7 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
       type: 'TRANSACTION',
       title: 'تایید حذف تراکنش خزانه',
       message: `آیا از حذف تراکنش مالی «${tx.txNumber}» اطمینان دارید؟`,
-      details: `عنوان: ${(tx as { titleFa?: string }).titleFa || tx.partyNameFa || 'تراکنش خزانه'}\nمبلغ: ${(tx.amountIrr / 10).toLocaleString('fa-IR')} تومان`,
+      details: `عنوان: ${(tx as { titleFa?: string }).titleFa || tx.partyNameFa || 'تراکنش خزانه'}\nمبلغ: ${formatIrrDisplay(tx.amountIrr, displayCurrency)}`,
       id: tx.id,
     });
   };
@@ -679,47 +689,52 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
       {/* --------------------------------------------------------------------- */}
       {/* 1. DASHBOARD & STATISTICAL KPI OVERVIEW                                */}
       {/* --------------------------------------------------------------------- */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {/* Total Liquidity Command Card */}
-        <StatCard
-          title="مجموع موجودی نقد و بانک"
-          value={(totalLiquidity / 10).toLocaleString('fa-IR')}
-          unit="تومان"
-          icon={<Landmark className="w-5 h-5 text-emerald-500" />}
-          description={`صندوق‌ها: ${(totalCashBalance / 10).toLocaleString('fa-IR')} • بانک‌ها: ${(totalBankBalance / 10).toLocaleString('fa-IR')} (${cashBoxes.length + bankAccounts.length} حساب)`}
-          variant="emerald"
-        />
+      <CollapsibleReportSummary
+        label="خلاصه گزارش"
+        subtitleFa="موجودی نقد و بانک، اسناد دریافتنی و پرداختنی و اقساط"
+      >
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          {/* Total Liquidity Command Card */}
+          <StatCard
+            title="مجموع موجودی نقد و بانک"
+            value={irrToDisplayAmount(totalLiquidity, displayCurrency).toLocaleString('fa-IR')}
+            unit={currLabel}
+            icon={<Landmark className="w-5 h-5 text-emerald-500" />}
+            description={`صندوق‌ها: ${irrToDisplayAmount(totalCashBalance, displayCurrency).toLocaleString('fa-IR')} • بانک‌ها: ${irrToDisplayAmount(totalBankBalance, displayCurrency).toLocaleString('fa-IR')} (${cashBoxes.length + bankAccounts.length} حساب)`}
+            variant="emerald"
+          />
 
-        {/* Pending Inbound Cheques */}
-        <StatCard
-          title="چک‌های دریافتی در انتظار وصول"
-          value={(pendingReceivedCheques / 10).toLocaleString('fa-IR')}
-          unit="تومان"
-          icon={<Coins className="w-5 h-5 text-blue-500" />}
-          description={`${cheques.filter((c) => c.chequeType === 'INBOUND' && (c.status === 'IN_HAND' || c.status === 'DEPOSITED')).length.toLocaleString('fa-IR')} فقره سند اسناد نزد صندوق`}
-          variant="primary"
-        />
+          {/* Pending Inbound Cheques */}
+          <StatCard
+            title="چک‌های دریافتی در انتظار وصول"
+            value={irrToDisplayAmount(pendingReceivedCheques, displayCurrency).toLocaleString('fa-IR')}
+            unit={currLabel}
+            icon={<Coins className="w-5 h-5 text-blue-500" />}
+            description={`${cheques.filter((c) => c.chequeType === 'INBOUND' && (c.status === 'IN_HAND' || c.status === 'DEPOSITED')).length.toLocaleString('fa-IR')} فقره سند اسناد نزد صندوق`}
+            variant="primary"
+          />
 
-        {/* Pending Outbound Cheques */}
-        <StatCard
-          title="چک‌های پرداختی سررسید آتی"
-          value={(pendingIssuedCheques / 10).toLocaleString('fa-IR')}
-          unit="تومان"
-          icon={<CreditCard className="w-5 h-5 text-amber-500" />}
-          description={`${cheques.filter((c) => c.chequeType === 'OUTBOUND' && c.status === 'IN_HAND').length.toLocaleString('fa-IR')} فقره تعهد صادره به تأمین‌کنندگان`}
-          variant="warning"
-        />
+          {/* Pending Outbound Cheques */}
+          <StatCard
+            title="چک‌های پرداختی سررسید آتی"
+            value={irrToDisplayAmount(pendingIssuedCheques, displayCurrency).toLocaleString('fa-IR')}
+            unit={currLabel}
+            icon={<CreditCard className="w-5 h-5 text-amber-500" />}
+            description={`${cheques.filter((c) => c.chequeType === 'OUTBOUND' && c.status === 'IN_HAND').length.toLocaleString('fa-IR')} فقره تعهد صادره به تأمین‌کنندگان`}
+            variant="warning"
+          />
 
-        {/* Overdue Installments */}
-        <StatCard
-          title="برنامه اقساط و سررسیدها"
-          value={installments.filter((i) => i.status === 'PENDING').length.toLocaleString('fa-IR')}
-          unit="قسط فعال"
-          icon={<Calendar className="w-5 h-5 text-rose-500" />}
-          description={overdueInstallments.length > 0 ? `${overdueInstallments.length.toLocaleString('fa-IR')} قسط معوق (${(overdueInstallmentsTotal / 10).toLocaleString('fa-IR')} تومان)` : 'کلیه سررسیدها منظم'}
-          variant={overdueInstallments.length > 0 ? 'danger' : 'default'}
-        />
-      </div>
+          {/* Overdue Installments */}
+          <StatCard
+            title="برنامه اقساط و سررسیدها"
+            value={installments.filter((i) => i.status === 'PENDING').length.toLocaleString('fa-IR')}
+            unit="قسط فعال"
+            icon={<Calendar className="w-5 h-5 text-rose-500" />}
+            description={overdueInstallments.length > 0 ? `${overdueInstallments.length.toLocaleString('fa-IR')} قسط معوق (${formatIrrDisplay(overdueInstallmentsTotal, displayCurrency)})` : 'کلیه سررسیدها منظم'}
+            variant={overdueInstallments.length > 0 ? 'danger' : 'default'}
+          />
+        </div>
+      </CollapsibleReportSummary>
 
       {/* --------------------------------------------------------------------- */}
       {/* 2. MAIN SUBTABS NAVIGATION & ACTIONS BAR                             */}
@@ -924,9 +939,9 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
                       <div className="flex sm:flex-col items-center sm:items-end justify-between sm:justify-center gap-2">
                         <div className="text-left font-mono">
                           <span className="text-base font-black text-emerald-700 dark:text-emerald-400">
-                            {(box.balanceIrr / 10).toLocaleString('fa-IR')}
+                            {irrToDisplayAmount(box.balanceIrr, displayCurrency).toLocaleString('fa-IR')}
                           </span>{' '}
-                          <span className="text-xs text-slate-500 font-sans">تومان</span>
+                          <span className="text-xs text-slate-500 font-sans">{currLabel}</span>
                         </div>
 
                         {/* Quick Action Shortcuts */}
@@ -1049,9 +1064,9 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
                       <div className="flex sm:flex-col items-center sm:items-end justify-between sm:justify-center gap-2">
                         <div className="text-left font-mono">
                           <span className="text-base font-black text-blue-700 dark:text-blue-400">
-                            {(acc.balanceIrr / 10).toLocaleString('fa-IR')}
+                            {irrToDisplayAmount(acc.balanceIrr, displayCurrency).toLocaleString('fa-IR')}
                           </span>{' '}
-                          <span className="text-xs text-slate-500 font-sans">تومان</span>
+                          <span className="text-xs text-slate-500 font-sans">{currLabel}</span>
                         </div>
 
                         {/* Quick Action Shortcuts */}
@@ -1128,7 +1143,7 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
                       <TableHead>طرف حساب / شرح</TableHead>
                       <TableHead>تاریخ</TableHead>
                       <TableHead>روش پرداخت</TableHead>
-                      <TableHead>مبلغ (تومان)</TableHead>
+                      <TableHead>مبلغ ({currLabel})</TableHead>
                       <TableHead className="text-center">تاییدیه Audit</TableHead>
                     </TableRow>
                   </TableHeader>
@@ -1180,7 +1195,7 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
                               : 'text-slate-900 dark:text-slate-100'
                           }`}
                         >
-                          {(tx.amountIrr / 10).toLocaleString('fa-IR')}
+                          {irrToDisplayAmount(tx.amountIrr, displayCurrency).toLocaleString('fa-IR')}
                         </TableCell>
                         <TableCell className="text-center">
                           <span title="ثبت‌شده در Audit Log و اسناد رسمی حسابداری">
@@ -1226,7 +1241,7 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
                         {tx.partyNameFa || tx.notesFa || 'تراکنش عمومی'}
                       </span>
                       <span className="font-mono font-black text-sm text-slate-900 dark:text-slate-100">
-                        {(tx.amountIrr / 10).toLocaleString('fa-IR')} تومان
+                        {formatIrrDisplay(tx.amountIrr, displayCurrency)}
                       </span>
                     </div>
 
@@ -1334,7 +1349,7 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
                         <TableHead>طرف حساب</TableHead>
                         <TableHead>تاریخ</TableHead>
                         <TableHead>روش پرداخت</TableHead>
-                        <TableHead>مبلغ (تومان)</TableHead>
+                        <TableHead>مبلغ ({currLabel})</TableHead>
                         <TableHead>شرح و توضیحات</TableHead>
                         <TableHead className="text-center">عملیات</TableHead>
                       </TableRow>
@@ -1387,7 +1402,7 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
                                 : 'text-slate-900 dark:text-slate-100'
                             }`}
                           >
-                            {(tx.amountIrr / 10).toLocaleString('fa-IR')}
+                            {irrToDisplayAmount(tx.amountIrr, displayCurrency).toLocaleString('fa-IR')}
                           </TableCell>
                           <TableCell className="text-xs text-slate-600 dark:text-slate-400 max-w-xs truncate">
                             {tx.notesFa || '-'}
@@ -1455,7 +1470,7 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
                           {tx.partyNameFa || 'سایر طرفین / عمومی'}
                         </span>
                         <span className="font-mono font-black text-sm text-slate-900 dark:text-slate-100">
-                          {(tx.amountIrr / 10).toLocaleString('fa-IR')} تومان
+                          {formatIrrDisplay(tx.amountIrr, displayCurrency)}
                         </span>
                       </div>
 
@@ -1589,7 +1604,7 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
                         <TableHead>طرف حساب</TableHead>
                         <TableHead>بانک عامل</TableHead>
                         <TableHead>تاریخ سررسید</TableHead>
-                        <TableHead>مبلغ (تومان)</TableHead>
+                        <TableHead>مبلغ ({currLabel})</TableHead>
                         <TableHead>وضعیت</TableHead>
                         <TableHead className="text-center">عملیات</TableHead>
                       </TableRow>
@@ -1618,7 +1633,7 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
                             {c.dueDateJalali}
                           </TableCell>
                           <TableCell className="font-mono font-black text-slate-900 dark:text-slate-100">
-                            {(c.amountIrr / 10).toLocaleString('fa-IR')}
+                            {irrToDisplayAmount(c.amountIrr, displayCurrency).toLocaleString('fa-IR')}
                           </TableCell>
                           <TableCell>
                             <Badge
@@ -1717,7 +1732,7 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
                           {c.partyNameFa}
                         </span>
                         <span className="font-mono font-black text-sm text-slate-900 dark:text-slate-100">
-                          {(c.amountIrr / 10).toLocaleString('fa-IR')} تومان
+                          {formatIrrDisplay(c.amountIrr, displayCurrency)}
                         </span>
                       </div>
 
@@ -1807,7 +1822,7 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
                         <TableHead>طرف حساب</TableHead>
                         <TableHead>شماره قسط</TableHead>
                         <TableHead>تاریخ سررسید</TableHead>
-                        <TableHead>مبلغ (تومان)</TableHead>
+                        <TableHead>مبلغ ({currLabel})</TableHead>
                         <TableHead>وضعیت</TableHead>
                         <TableHead className="text-center">تسویه</TableHead>
                       </TableRow>
@@ -1833,7 +1848,7 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
                               {inst.dueDateJalali}
                             </TableCell>
                             <TableCell className="font-mono font-black text-slate-900 dark:text-slate-100">
-                              {(inst.amountIrr / 10).toLocaleString('fa-IR')}
+                              {irrToDisplayAmount(inst.amountIrr, displayCurrency).toLocaleString('fa-IR')}
                             </TableCell>
                             <TableCell>
                               <Badge
@@ -1906,7 +1921,7 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
                             {inst.titleFa}
                           </span>
                           <span className="font-mono font-black text-sm text-slate-900 dark:text-slate-100">
-                            {(inst.amountIrr / 10).toLocaleString('fa-IR')} تومان
+                            {formatIrrDisplay(inst.amountIrr, displayCurrency)}
                           </span>
                         </div>
 
@@ -1982,7 +1997,7 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
                         <TableHead>شرح کامل هزینه</TableHead>
                         <TableHead>تاریخ پرداخت</TableHead>
                         <TableHead>منبع پرداخت</TableHead>
-                        <TableHead>مبلغ (تومان)</TableHead>
+                        <TableHead>مبلغ ({currLabel})</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
@@ -2006,7 +2021,7 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
                             {exp.sourceBankOrCash}
                           </TableCell>
                           <TableCell className="font-mono font-black text-slate-900 dark:text-slate-100">
-                            {(exp.amountIrr / 10).toLocaleString('fa-IR')}
+                            {irrToDisplayAmount(exp.amountIrr, displayCurrency).toLocaleString('fa-IR')}
                           </TableCell>
                         </TableRow>
                       ))}
@@ -2032,7 +2047,7 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
                           {exp.titleFa}
                         </span>
                         <span className="font-mono font-black text-sm text-slate-900 dark:text-slate-100">
-                          {(exp.amountIrr / 10).toLocaleString('fa-IR')} تومان
+                          {formatIrrDisplay(exp.amountIrr, displayCurrency)}
                         </span>
                       </div>
 
@@ -2074,13 +2089,13 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
 
           <div>
             <label className="block text-xs font-extrabold text-slate-800 dark:text-slate-200 mb-1.5">
-              موجودی اولیه (تومان):
+              مبلغ موجودی اولیه ({currLabel}):
             </label>
             <PriceInput
               value={newBoxInitialBalance}
               onChange={(val) => setNewBoxInitialBalance(val)}
               className="w-full font-bold"
-              unit="تومان"
+              unit={currLabel}
             />
           </div>
 
@@ -2147,13 +2162,13 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
 
           <div>
             <label className="block text-xs font-extrabold text-slate-800 dark:text-slate-200 mb-1.5">
-              موجودی اولیه (تومان):
+              موجودی اولیه ({currLabel}):
             </label>
             <PriceInput
               value={newBankInitialBalance}
               onChange={(val) => setNewBankInitialBalance(val)}
               className="w-full font-bold"
-              unit="تومان"
+              unit={currLabel}
             />
           </div>
 
@@ -2277,27 +2292,32 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
           {/* Amount & Presets */}
           <div className="space-y-2">
             <label className="block text-xs font-extrabold text-slate-800 dark:text-slate-200">
-              مبلغ تراکنش (تومان): <span className="text-rose-500">*</span>
+              مبلغ تراکنش ({currLabel}): <span className="text-rose-500">*</span>
             </label>
             <PriceInput
               value={txAmountTomans}
               onChange={(val) => setTxAmountTomans(val)}
               className="w-full font-black text-base text-slate-900 dark:text-slate-100"
-              unit="تومان"
+              unit={currLabel}
               required
             />
             {/* Quick Amount Presets */}
             <div className="flex flex-wrap items-center gap-1.5 pt-1">
-              {[500000, 1000000, 2000000, 5000000, 10000000, 50000000].map((preset) => (
-                <button
-                  key={preset}
-                  type="button"
-                  onClick={() => setTxAmountTomans(preset)}
-                  className="px-2 py-1 rounded-lg text-[10px] font-mono font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors"
-                >
-                  {(preset / 1000).toLocaleString('fa-IR')} هزار
-                </button>
-              ))}
+              {[500000, 1000000, 2000000, 5000000, 10000000, 50000000].map((preset) => {
+                const presetVal = displayCurrency === 'IRR' ? preset * 10 : preset;
+                return (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => setTxAmountTomans(presetVal)}
+                    className="px-2 py-1 rounded-lg text-[10px] font-mono font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors"
+                  >
+                    {presetVal >= 1000000
+                      ? `${(presetVal / 1000000).toLocaleString('fa-IR')} میلیون`
+                      : `${(presetVal / 1000).toLocaleString('fa-IR')} هزار`}
+                  </button>
+                );
+              })}
             </div>
           </div>
 
@@ -2332,12 +2352,12 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
                       {txSourceAccountType === 'BANK'
                         ? bankAccounts.map((b) => (
                             <option key={b.id} value={b.id}>
-                              {b.bankNameFa} (مانده: {(b.balanceIrr / 10).toLocaleString('fa-IR')} تومان)
+                              {b.bankNameFa} (مانده: {formatIrrDisplay(b.balanceIrr, displayCurrency)})
                             </option>
                           ))
                         : cashBoxes.map((c) => (
                             <option key={c.id} value={c.id}>
-                              {c.titleFa} (مانده: {(c.balanceIrr / 10).toLocaleString('fa-IR')} تومان)
+                              {c.titleFa} (مانده: {formatIrrDisplay(c.balanceIrr, displayCurrency)})
                             </option>
                           ))}
                     </Select>
@@ -2372,12 +2392,12 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
                       {txTargetAccountType === 'BANK'
                         ? bankAccounts.map((b) => (
                             <option key={b.id} value={b.id}>
-                              {b.bankNameFa} (مانده: {(b.balanceIrr / 10).toLocaleString('fa-IR')} تومان)
+                              {b.bankNameFa} (مانده: {formatIrrDisplay(b.balanceIrr, displayCurrency)})
                             </option>
                           ))
                         : cashBoxes.map((c) => (
                             <option key={c.id} value={c.id}>
-                              {c.titleFa} (مانده: {(c.balanceIrr / 10).toLocaleString('fa-IR')} تومان)
+                              {c.titleFa} (مانده: {formatIrrDisplay(c.balanceIrr, displayCurrency)})
                             </option>
                           ))}
                     </Select>
@@ -2421,12 +2441,12 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
                     {txSourceAccountType === 'BANK'
                       ? bankAccounts.map((b) => (
                           <option key={b.id} value={b.id}>
-                            {b.bankNameFa} (مانده: {(b.balanceIrr / 10).toLocaleString('fa-IR')} تومان)
+                            {b.bankNameFa} (مانده: {formatIrrDisplay(b.balanceIrr, displayCurrency)})
                           </option>
                         ))
                       : cashBoxes.map((c) => (
                           <option key={c.id} value={c.id}>
-                            {c.titleFa} (مانده: {(c.balanceIrr / 10).toLocaleString('fa-IR')} تومان)
+                            {c.titleFa} (مانده: {formatIrrDisplay(c.balanceIrr, displayCurrency)})
                           </option>
                         ))}
                   </Select>
@@ -2572,13 +2592,13 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
 
             <div>
               <label className="block text-xs font-extrabold text-slate-800 dark:text-slate-200 mb-1.5">
-                مبلغ چک (تومان):
+                مبلغ چک ({currLabel}):
               </label>
               <PriceInput
                 value={chequeAmountTomans}
                 onChange={(val) => setChequeAmountTomans(val)}
                 className="w-full font-black text-indigo-900 dark:text-indigo-300"
-                unit="تومان"
+                unit={currLabel}
                 required
               />
             </div>
@@ -2669,13 +2689,13 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-extrabold text-slate-800 dark:text-slate-200 mb-1.5">
-                مبلغ هزینه (تومان):
+                مبلغ هزینه ({currLabel}):
               </label>
               <PriceInput
                 value={expenseAmountTomans}
                 onChange={(val) => setExpenseAmountTomans(val)}
                 className="w-full font-black text-amber-900 dark:text-amber-400"
-                unit="تومان"
+                unit={currLabel}
                 required
               />
             </div>
@@ -2763,13 +2783,13 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-extrabold text-slate-800 dark:text-slate-200 mb-1.5">
-                مبلغ اصلاح‌شده (تومان): <span className="text-rose-500">*</span>
+                مبلغ اصلاح‌شده ({currLabel}): <span className="text-rose-500">*</span>
               </label>
               <PriceInput
                 value={editAmountToman}
                 onChange={(val) => setEditAmountToman(val)}
                 className="w-full font-bold"
-                unit="تومان"
+                unit={currLabel}
                 required
                 min={1}
               />
@@ -2854,6 +2874,7 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
         onClose={() => setQuickMasterType(null)}
         type={quickMasterType || 'PARTY'}
         defaultPartyRole={quickMasterPartyRole}
+        displayCurrency={displayCurrency}
         onSuccess={(result) => {
           if (result.type === 'PARTY') {
             setTxPartyId(result.id);

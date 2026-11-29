@@ -12,6 +12,13 @@ import {
 } from 'lucide-react';
 import { PartyRecord, WarehouseRecord, BankAccountRecord, CashBoxRecord } from '../types/foundation';
 import { PriceInput } from './PriceInput';
+import {
+  DisplayCurrencyMode,
+  getCurrencyLabel,
+  irrToDisplayAmount,
+  displayAmountToIrr,
+  formatCounterUnitEquivalent,
+} from '../utils/currencyUtils';
 
 export type QuickMasterType = 'PARTY' | 'WAREHOUSE' | 'BANK_ACCOUNT' | 'CASH_BOX';
 
@@ -21,6 +28,7 @@ export interface QuickMasterModalProps {
   type: QuickMasterType;
   defaultPartyRole?: 'CUSTOMER' | 'SUPPLIER' | 'INSTALLER' | 'OTHER';
   enableInstallersRole?: boolean;
+  displayCurrency?: DisplayCurrencyMode;
   onSuccess: (result: { id: number; title: string; entity: any; type: QuickMasterType }) => void;
   onRefresh?: () => Promise<void> | void;
 }
@@ -31,9 +39,11 @@ export function QuickMasterModal({
   type,
   defaultPartyRole = 'CUSTOMER',
   enableInstallersRole = true,
+  displayCurrency = 'IRT',
   onSuccess,
   onRefresh,
 }: QuickMasterModalProps) {
+  const currLabel = getCurrencyLabel(displayCurrency);
   // Party state
   const [partyFullName, setPartyFullName] = useState('');
   const [partyType, setPartyType] = useState<'CUSTOMER' | 'SUPPLIER' | 'INSTALLER' | 'OTHER'>(defaultPartyRole);
@@ -456,15 +466,20 @@ export function QuickMasterModal({
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-700 mb-1">موجودی اولیه (تومان):</label>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">موجودی اولیه ({currLabel}):</label>
                   <PriceInput
                     min={0}
                     placeholder="0"
-                    value={bankInitialBalance ? bankInitialBalance / 10 : 0}
-                    onChange={(val) => setBankInitialBalance(val * 10)}
+                    value={irrToDisplayAmount(bankInitialBalance, displayCurrency)}
+                    onChange={(val) => setBankInitialBalance(displayAmountToIrr(val, displayCurrency))}
                     className="w-full px-2.5 py-1.5 text-xs"
-                    unit="تومان"
+                    unit={currLabel}
                   />
+                  {bankInitialBalance > 0 && (
+                    <p className="text-[10px] text-slate-500 mt-0.5 font-mono">
+                      معادل {formatCounterUnitEquivalent(bankInitialBalance, displayCurrency)}
+                    </p>
+                  )}
                 </div>
               </div>
             </div>
@@ -514,15 +529,20 @@ export function QuickMasterModal({
               </div>
 
               <div>
-                <label className="block text-[11px] font-bold text-slate-700 mb-1">موجودی نقدی اولیه (تومان):</label>
+                <label className="block text-[11px] font-bold text-slate-700 mb-1">موجودی نقدی اولیه ({currLabel}):</label>
                 <PriceInput
                   min={0}
                   placeholder="0"
-                  value={cashInitialBalance ? cashInitialBalance / 10 : 0}
-                  onChange={(val) => setCashInitialBalance(val * 10)}
+                  value={irrToDisplayAmount(cashInitialBalance, displayCurrency)}
+                  onChange={(val) => setCashInitialBalance(displayAmountToIrr(val, displayCurrency))}
                   className="w-full px-3 py-1.5 text-xs"
-                  unit="تومان"
+                  unit={currLabel}
                 />
+                {cashInitialBalance > 0 && (
+                  <p className="text-[10px] text-slate-500 mt-0.5 font-mono">
+                    معادل {formatCounterUnitEquivalent(cashInitialBalance, displayCurrency)}
+                  </p>
+                )}
               </div>
             </div>
           )}

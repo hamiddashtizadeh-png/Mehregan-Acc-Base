@@ -68,9 +68,9 @@ if (fs.existsSync(srcMigrationsDir)) {
 console.log('   کپی اسکریپت‌های اجرایی Launcher...');
 const launcherFiles = [
   'mehregan-launcher.sh',
-  'mehregan-launcher.bat',
+  'silent-launch.vbs',
   'win-launcher.cjs',
-  'win-start.bat',
+  'create-shortcut.cjs',
 ];
 for (const lf of launcherFiles) {
   const srcLf = path.join(ROOT_DIR, 'launcher', lf);
@@ -84,10 +84,6 @@ fs.chmodSync(path.join(pkgLauncherDir, 'mehregan-launcher.sh'), 0o755);
 fs.copyFileSync(
   path.join(pkgLauncherDir, 'mehregan-launcher.sh'),
   path.join(PACKAGE_DIR, 'MehreganLauncher.sh')
-);
-fs.copyFileSync(
-  path.join(pkgLauncherDir, 'mehregan-launcher.bat'),
-  path.join(PACKAGE_DIR, 'MehreganLauncher.bat')
 );
 fs.chmodSync(path.join(PACKAGE_DIR, 'MehreganLauncher.sh'), 0o755);
 
@@ -104,15 +100,11 @@ for (const iconName of ['mehregan.ico', 'favicon.ico', 'pwa-192x192.png']) {
   }
 }
 
-// Copy 1-Click Root Launchers and Persian Guides
+// Copy Clean 1-Click Root Launchers and Guides
 const rootWinBatchFiles = [
+  'SETUP_MEHREGAN.bat',
   'START_MEHREGAN.bat',
-  'شروع_برنامه_مهرگان.bat',
-  'شروع_در_پنجره_مستقل.bat',
   'BACKUP_DATA.bat',
-  'ساخت_میانبر_دسکتاپ.bat',
-  'اجرای_بدون_کنسول_مهرگان.vbs',
-  'اجرا_با_الکترون.bat',
   'electron-main.cjs',
 ];
 for (const batFile of rootWinBatchFiles) {
@@ -126,9 +118,6 @@ if (fs.existsSync(path.join(ROOT_DIR, 'START_MEHREGAN.sh'))) {
 }
 if (fs.existsSync(path.join(ROOT_DIR, 'README_FA.md'))) {
   fs.copyFileSync(path.join(ROOT_DIR, 'README_FA.md'), path.join(PACKAGE_DIR, 'README_FA.md'));
-}
-if (fs.existsSync(path.join(ROOT_DIR, 'راهنمای_جامع_اجرا_در_هر_سیستم.txt'))) {
-  fs.copyFileSync(path.join(ROOT_DIR, 'راهنمای_جامع_اجرا_در_هر_سیستم.txt'), path.join(PACKAGE_DIR, 'راهنمای_جامع_اجرا_در_هر_سیستم.txt'));
 }
 
 // Copy Key Source & Manifest Files

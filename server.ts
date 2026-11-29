@@ -95,8 +95,9 @@ function requirePermission(permissionCode: string) {
 
 async function startServer() {
   const app = express();
+  app.set('etag', false);
   let activeBoundPort = PORT;
-  app.use(express.json({ limit: '35mb' }));
+  app.use(express.json({ limit: '100mb' }));
 
   // Multi-User Session Extraction & CSRF Defense Middleware
   app.use((req: Request, res: Response, next: NextFunction) => {
@@ -166,6 +167,9 @@ async function startServer() {
     '/api/sync/google-sheets/webhook',
   ]);
   app.use('/api', (req: Request, res: Response, next: NextFunction) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
     const normalizedPath = `${req.baseUrl}${req.path}`.replace(/\/+$/, '') || '/api';
     if (PUBLIC_API_PATHS.has(normalizedPath)) {
       return next();
@@ -376,7 +380,9 @@ async function startServer() {
       manifest: builtManifest,
       launcherScripts: [
         'launcher/mehregan-launcher.sh',
-        'launcher/mehregan-launcher.bat',
+        'launcher/silent-launch.vbs',
+        'launcher/win-launcher.cjs',
+        'launcher/create-shortcut.cjs',
       ],
       resolvedPaths: {
         installRoot: APP_INSTALL_ROOT,
@@ -1728,6 +1734,34 @@ async function startServer() {
     }
   );
 
+  // 20b. Bulk Import Purchase Invoices from Excel
+  app.post(
+    '/api/purchases/invoices/import-excel',
+    requirePermission('purchases.invoice.create'),
+    (req: Request, res: Response) => {
+      try {
+        const body = req.body || {};
+        if (!Array.isArray(body.invoices) || body.invoices.length === 0) {
+          return res.status(400).json({
+            ok: false,
+            messageFa: 'فهرست فاکتورهای خرید در فایل اکسل خالی یا نامعتبر است.',
+          });
+        }
+        const activeUser = foundationStore.getActiveUser();
+        const result = foundationStore.importPurchaseInvoicesFromExcel(body, activeUser.id);
+        res.status(201).json({
+          ...result,
+          messageFa: `${result.importedCount} فاکتور خرید با موفقیت وارد شد${result.skippedCount > 0 ? ` (${result.skippedCount} مورد تکراری رد شد)` : ''}.`,
+        });
+      } catch (err: unknown) {
+        res.status(400).json({
+          ok: false,
+          messageFa: err instanceof Error ? err.message : 'خطا در ورود گروهی فاکتورهای خرید از اکسل.',
+        });
+      }
+    }
+  );
+
   // 21. Get Purchase Payments
   app.get(
     '/api/purchases/payments',
@@ -1940,6 +1974,34 @@ async function startServer() {
         res.status(400).json({
           ok: false,
           messageFa: err instanceof Error ? err.message : 'خطا در صدور فاکتور فروش.',
+        });
+      }
+    }
+  );
+
+  // 30b. Bulk Import Sales Invoices from Excel
+  app.post(
+    '/api/sales/invoices/import-excel',
+    requirePermission('sales.invoice.create'),
+    (req: Request, res: Response) => {
+      try {
+        const body = req.body || {};
+        if (!Array.isArray(body.invoices) || body.invoices.length === 0) {
+          return res.status(400).json({
+            ok: false,
+            messageFa: 'فهرست فاکتورهای فروش در فایل اکسل خالی یا نامعتبر است.',
+          });
+        }
+        const activeUser = foundationStore.getActiveUser();
+        const result = foundationStore.importSalesInvoicesFromExcel(body, activeUser.id);
+        res.status(201).json({
+          ...result,
+          messageFa: `${result.importedCount} فاکتور فروش با موفقیت وارد شد${result.skippedCount > 0 ? ` (${result.skippedCount} مورد تکراری رد شد)` : ''}.`,
+        });
+      } catch (err: unknown) {
+        res.status(400).json({
+          ok: false,
+          messageFa: err instanceof Error ? err.message : 'خطا در ورود گروهی فاکتورهای فروش از اکسل.',
         });
       }
     }
@@ -2867,6 +2929,8 @@ async function startServer() {
       const resolvedWarehouseId = Number(payload.warehouseId) || activeWarehouses[0]?.id || 1;
       const defaultItemId = activeItems[0]?.id || 1;
 
+      const amountMultiplier = payload.amountUnit === 'IRR' ? 1 : 10;
+
       const itemsList = Array.isArray(payload.items) && payload.items.length > 0
         ? payload.items
         : [{ title: 'کالا یا خدمات سند', quantity: 1, unitPrice: payload.totalAmount || 0, totalPrice: payload.totalAmount || 0 }];
@@ -2883,7 +2947,7 @@ async function startServer() {
           if (categories.length > 0 && brands.length > 0 && units.length > 0) {
             try {
               const rawPrice = Number(it.unitPrice) || Number(it.unitPriceToman) || 0;
-              const priceIrr = Math.max(0, Math.round((Number.isFinite(rawPrice) ? rawPrice : 0) * 10));
+              const priceIrr = Math.max(0, Math.round((Number.isFinite(rawPrice) ? rawPrice : 0) * amountMultiplier));
               const created = foundationStore.createItem(
                 {
                   titleFa: title.slice(0, 80),
@@ -2940,7 +3004,7 @@ async function startServer() {
               return {
                 itemId: resolveItemId(it),
                 quantity: Number.isFinite(q) && q > 0 ? q : 1,
-                unitPriceForeign: Math.max(0, Math.round((Number.isFinite(p) ? p : 0) * 10)),
+                unitPriceForeign: Math.max(0, Math.round((Number.isFinite(p) ? p : 0) * amountMultiplier)),
                 discountIrr: 0,
                 vatAmountIrr: 0,
                 notesFa: it.title || `ردیف ${idx + 1}`,
@@ -2979,7 +3043,7 @@ async function startServer() {
               return {
                 itemId: resolveItemId(it),
                 quantity: Number.isFinite(q) && q > 0 ? q : 1,
-                unitPriceIrr: Math.max(0, Math.round((Number.isFinite(p) ? p : 0) * 10)),
+                unitPriceIrr: Math.max(0, Math.round((Number.isFinite(p) ? p : 0) * amountMultiplier)),
                 discountIrr: 0,
                 vatAmountIrr: 0,
                 notesFa: it.title || `ردیف ${idx + 1}`,
@@ -2999,7 +3063,7 @@ async function startServer() {
         });
       } else if (actionType === 'REGISTER_EXPENSE') {
         const rawTot = Number(payload.totalAmount) || Number(payload.totalAmountToman) || 0;
-        const totalIrr = Math.max(0, Math.round((Number.isFinite(rawTot) ? rawTot : 0) * 10));
+        const totalIrr = Math.max(0, Math.round((Number.isFinite(rawTot) ? rawTot : 0) * amountMultiplier));
         const tx = foundationStore.createTreasuryTransaction(
           {
             txType: 'EXPENSE',
@@ -3020,7 +3084,7 @@ async function startServer() {
         });
       } else if (actionType === 'REGISTER_PAYMENT' || actionType === 'REGISTER_RECEIPT') {
         const rawTot = Number(payload.totalAmount) || Number(payload.totalAmountToman) || 0;
-        const totalIrr = Math.max(0, Math.round((Number.isFinite(rawTot) ? rawTot : 0) * 10));
+        const totalIrr = Math.max(0, Math.round((Number.isFinite(rawTot) ? rawTot : 0) * amountMultiplier));
         const tx = foundationStore.createTreasuryTransaction(
           {
             txType: actionType === 'REGISTER_PAYMENT' ? 'PAYMENT' : 'RECEIPT',
@@ -4317,11 +4381,27 @@ async function startServer() {
         const activeUser = getRequestUser(req) || foundationStore.getActiveUser();
         const backupPayload = req.body?.backupPayload !== undefined ? req.body.backupPayload : req.body;
         const previewOnly = Boolean(req.body?.previewOnly);
+        const fixTenXScanInflation = Boolean(req.body?.fixTenXScanInflation);
         const result = foundationStore.previewOrRestoreDatabaseBackup(
           backupPayload,
-          { previewOnly },
+          { previewOnly, fixTenXScanInflation },
           activeUser.id
         );
+        if (!previewOnly) {
+          const postRestoreUser =
+            foundationStore.getUserById(activeUser.id) ||
+            foundationStore.getActiveUser();
+          const activeSess = (req as any).userSession as UserSession | undefined;
+          if (activeSess && postRestoreUser) {
+            const roles = foundationStore.getUserRoles(postRestoreUser.id);
+            sessionManager.updateSessionUser(activeSess.sessionId, postRestoreUser, roles);
+          }
+          res.json({
+            ...result,
+            foundationData: sanitizeForLogAndApi(foundationStore.getFoundationData(postRestoreUser)),
+          });
+          return;
+        }
         res.json(result);
       } catch (err: unknown) {
         res.status(400).json({
@@ -5994,12 +6074,28 @@ function translateStatusToEn(faStatus) {
     });
   });
 
+  // Guaranteed JSON error handler for /api/* (e.g. PayloadTooLargeError, malformed JSON) so Express never returns HTML
+  app.use('/api', (err: any, _req: Request, res: Response, _next: NextFunction) => {
+    const status = Number(err?.status || err?.statusCode) || 500;
+    const isTooLarge = err?.type === 'entity.too.large' || status === 413;
+    const isJsonSyntax = err instanceof SyntaxError && status === 400;
+    res.status(status).json({
+      ok: false,
+      errorCode: isTooLarge ? 'PAYLOAD_TOO_LARGE' : isJsonSyntax ? 'INVALID_JSON' : 'API_INTERNAL_ERROR',
+      messageFa: isTooLarge
+        ? 'حجم فایل یا بسته ارسالی بیش از حد مجاز است.'
+        : isJsonSyntax
+          ? 'ساختار JSON ارسال‌شده به سرور معتبر نیست.'
+          : err?.message || 'خطای داخلی سرور در پردازش درخواست.',
+    });
+  });
+
   // ============================================================================
   // 7. VITE DEV MIDDLEWARE OR PRODUCTION STATIC ASSETS
   // ============================================================================
   const useStaticDist =
     (process.env.NODE_ENV === 'production' || process.env.MEHREGAN_STANDALONE === '1') &&
-    fs.existsSync(STATIC_DIST_DIR);
+    fs.existsSync(path.join(STATIC_DIST_DIR, 'index.html'));
 
   if (useStaticDist) {
     app.use(express.static(STATIC_DIST_DIR));
@@ -6013,6 +6109,16 @@ function translateStatusToEn(faStatus) {
         allowedHosts: true,
         hmr: false,
         ws: false,
+        watch: {
+          ignored: [
+            /[\\/]\.mehregan-data([\\/]|$)/,
+            /[\\/]browser-profile([\\/]|$)/,
+            /[\\/]electron-profile([\\/]|$)/,
+            /[\\/]dist-installer([\\/]|$)/,
+            /[\\/]dist([\\/]|$)/,
+            /\.tmp$/i,
+          ],
+        },
       },
       appType: 'spa',
     });

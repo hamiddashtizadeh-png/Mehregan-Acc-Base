@@ -39,7 +39,7 @@ import {
   TableStatus,
 } from '../types/foundation';
 import { printHtmlContent } from '../utils/printUtils';
-import { Card, Button } from './ui';
+import { Card, Button, CollapsibleReportSummary } from './ui';
 import { PriceInput } from './PriceInput';
 
 interface RestaurantCafeManagementViewProps {
@@ -1737,34 +1737,39 @@ export const RestaurantCafeManagementView: React.FC<RestaurantCafeManagementView
       {activeTabSection === 'FINANCIAL_CARDEX' && (
         <Card className="p-6 space-y-6 rounded-3xl border-slate-200 shadow-md">
           {/* Top Summary Stat Cards */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="p-4 rounded-2xl bg-amber-50/80 border border-amber-200 text-amber-950 space-y-1">
-              <span className="text-xs font-bold text-amber-800 block">کل فروش کاردکس رستوران</span>
-              <div className="text-xl font-black">{cardexStats.totalAmountToman.toLocaleString('fa-IR')} تومان</div>
-              <span className="text-[10px] text-amber-700 font-mono block">({cardexStats.totalAmountIrr.toLocaleString('fa-IR')} ریال)</span>
-            </div>
-
-            <div className="p-4 rounded-2xl bg-blue-50/80 border border-blue-200 text-blue-950 space-y-1">
-              <span className="text-xs font-bold text-blue-800 block">تعداد فاکتورهای ثبت‌شده</span>
-              <div className="text-xl font-black">{cardexStats.totalCount} فاکتور</div>
-              <span className="text-[10px] text-blue-700 font-medium block">میانگین: {cardexStats.avgAmountToman.toLocaleString('fa-IR')} تومان</span>
-            </div>
-
-            <div className="p-4 rounded-2xl bg-emerald-50/80 border border-emerald-200 text-emerald-950 space-y-1">
-              <span className="text-xs font-bold text-emerald-800 block">تفکیک تسویه خزانه‌داری</span>
-              <div className="text-sm font-black flex items-center justify-between pt-1">
-                <span>💳 کارتخوان: {cardexStats.posCount}</span>
-                <span>💵 نقدی: {cardexStats.cashCount}</span>
+          <CollapsibleReportSummary
+            label="خلاصه گزارش"
+            subtitleFa="آمار فروش کاردکس، فاکتورها و تفکیک تسویه"
+          >
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="p-4 rounded-2xl bg-amber-50/80 border border-amber-200 text-amber-950 space-y-1">
+                <span className="text-xs font-bold text-amber-800 block">کل فروش کاردکس رستوران</span>
+                <div className="text-xl font-black">{cardexStats.totalAmountToman.toLocaleString('fa-IR')} تومان</div>
+                <span className="text-[10px] text-amber-700 font-mono block">({cardexStats.totalAmountIrr.toLocaleString('fa-IR')} ریال)</span>
               </div>
-              <span className="text-[10px] text-emerald-700 block">تسویه آنی بانک و صندوق</span>
-            </div>
 
-            <div className="p-4 rounded-2xl bg-indigo-50/80 border border-indigo-200 text-indigo-950 space-y-1">
-              <span className="text-xs font-bold text-indigo-800 block">حساب‌های دفتری باز</span>
-              <div className="text-xl font-black">{cardexStats.openCreditCount} فاکتور</div>
-              <span className="text-[10px] text-indigo-700 block">منظور شده به بدهکار مشتریان</span>
+              <div className="p-4 rounded-2xl bg-blue-50/80 border border-blue-200 text-blue-950 space-y-1">
+                <span className="text-xs font-bold text-blue-800 block">تعداد فاکتورهای ثبت‌شده</span>
+                <div className="text-xl font-black">{cardexStats.totalCount} فاکتور</div>
+                <span className="text-[10px] text-blue-700 font-medium block">میانگین: {cardexStats.avgAmountToman.toLocaleString('fa-IR')} تومان</span>
+              </div>
+
+              <div className="p-4 rounded-2xl bg-emerald-50/80 border border-emerald-200 text-emerald-950 space-y-1">
+                <span className="text-xs font-bold text-emerald-800 block">تفکیک تسویه خزانه‌داری</span>
+                <div className="text-sm font-black flex items-center justify-between pt-1">
+                  <span>💳 کارتخوان: {cardexStats.posCount}</span>
+                  <span>💵 نقدی: {cardexStats.cashCount}</span>
+                </div>
+                <span className="text-[10px] text-emerald-700 block">تسویه آنی بانک و صندوق</span>
+              </div>
+
+              <div className="p-4 rounded-2xl bg-indigo-50/80 border border-indigo-200 text-indigo-950 space-y-1">
+                <span className="text-xs font-bold text-indigo-800 block">حساب‌های دفتری باز</span>
+                <div className="text-xl font-black">{cardexStats.openCreditCount} فاکتور</div>
+                <span className="text-[10px] text-indigo-700 block">منظور شده به بدهکار مشتریان</span>
+              </div>
             </div>
-          </div>
+          </CollapsibleReportSummary>
 
           {/* Header Controls & Filters */}
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-slate-200">

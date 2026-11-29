@@ -57,7 +57,14 @@ import { printHtmlContent } from '../utils/printUtils';
 import { QuickMasterModal, QuickAddButton, QuickMasterType } from './QuickMasterModal';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 import { PriceInput } from './PriceInput';
-import { StatCard, Badge } from './ui';
+import { StatCard, Badge, CollapsibleReportSummary } from './ui';
+import {
+  getDisplayCurrencyMode,
+  getCurrencyLabel,
+  irrToDisplayAmount,
+  displayAmountToIrr,
+  formatCounterUnitEquivalent,
+} from '../utils/currencyUtils';
 
 import { ExpensesAndIncomesView } from './ExpensesAndIncomesView';
 
@@ -85,6 +92,8 @@ export const AccountingManagementView: React.FC<AccountingManagementViewProps> =
   foundationData,
   onRefresh,
 }) => {
+  const displayCurrency = getDisplayCurrencyMode(foundationData.settings);
+  const currLabel = getCurrencyLabel(displayCurrency);
   const [activeTab, setActiveTab] = useState<AccountingTab>('DOCUMENTS');
 
   useEffect(() => {
@@ -879,56 +888,61 @@ export const AccountingManagementView: React.FC<AccountingManagementViewProps> =
       )}
 
       {/* METRIC KPI CARDS */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">
-        <StatCard
-          title="تعداد کل اسناد"
-          value={metrics.totalDocsCount.toLocaleString('fa-IR')}
-          unit="سند"
-          icon={<FileText className="w-5 h-5 text-purple-500" />}
-          description={`${metrics.approvedCount.toLocaleString('fa-IR')} تایید شده | ${metrics.permanentCount.toLocaleString('fa-IR')} قطعی`}
-          variant="primary"
-          valueClassName="font-mono font-black text-lg sm:text-xl leading-snug"
-        />
+      <CollapsibleReportSummary
+        label="خلاصه گزارش"
+        subtitleFa="تعداد اسناد، گردش بدهکار و بستانکار، تراز دفاتر"
+      >
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">
+          <StatCard
+            title="تعداد کل اسناد"
+            value={metrics.totalDocsCount.toLocaleString('fa-IR')}
+            unit="سند"
+            icon={<FileText className="w-5 h-5 text-purple-500" />}
+            description={`${metrics.approvedCount.toLocaleString('fa-IR')} تایید شده | ${metrics.permanentCount.toLocaleString('fa-IR')} قطعی`}
+            variant="primary"
+            valueClassName="font-mono font-black text-lg sm:text-xl leading-snug"
+          />
 
-        <StatCard
-          title="گردش کل بدهکار"
-          value={(metrics.totalDebitTurnover / 10).toLocaleString('fa-IR')}
-          unit="تومان"
-          icon={<TrendingUp className="w-5 h-5 text-emerald-500" />}
-          description="جمع کل آرتیکل‌های بدهکار"
-          variant="emerald"
-          valueClassName="font-mono font-black text-base sm:text-lg leading-snug"
-        />
+          <StatCard
+            title="گردش کل بدهکار"
+            value={(metrics.totalDebitTurnover / 10).toLocaleString('fa-IR')}
+            unit="تومان"
+            icon={<TrendingUp className="w-5 h-5 text-emerald-500" />}
+            description="جمع کل آرتیکل‌های بدهکار"
+            variant="emerald"
+            valueClassName="font-mono font-black text-base sm:text-lg leading-snug"
+          />
 
-        <StatCard
-          title="گردش کل بستانکار"
-          value={(metrics.totalCreditTurnover / 10).toLocaleString('fa-IR')}
-          unit="تومان"
-          icon={<TrendingUp className="w-5 h-5 text-blue-500" />}
-          description="جمع کل آرتیکل‌های بستانکار"
-          variant="default"
-          valueClassName="font-mono font-black text-base sm:text-lg leading-snug"
-        />
+          <StatCard
+            title="گردش کل بستانکار"
+            value={(metrics.totalCreditTurnover / 10).toLocaleString('fa-IR')}
+            unit="تومان"
+            icon={<TrendingUp className="w-5 h-5 text-blue-500" />}
+            description="جمع کل آرتیکل‌های بستانکار"
+            variant="default"
+            valueClassName="font-mono font-black text-base sm:text-lg leading-snug"
+          />
 
-        <StatCard
-          title="وضعیت تراز دفاتر"
-          value={metrics.isBalanced ? 'تراز کامل ۱۰۰٪' : 'نامتراز'}
-          icon={<Scale className={`w-5 h-5 ${metrics.isBalanced ? 'text-emerald-500' : 'text-rose-500'}`} />}
-          description={metrics.isBalanced ? 'انطباق کامل بدهکار و بستانکار' : `اختلاف تراز: ${(Math.abs(metrics.totalDebitTurnover - metrics.totalCreditTurnover) / 10).toLocaleString('fa-IR')} تومان`}
-          variant={metrics.isBalanced ? 'emerald' : 'danger'}
-          valueClassName="font-mono font-black text-base sm:text-lg leading-snug"
-        />
+          <StatCard
+            title="وضعیت تراز دفاتر"
+            value={metrics.isBalanced ? 'تراز کامل ۱۰۰٪' : 'نامتراز'}
+            icon={<Scale className={`w-5 h-5 ${metrics.isBalanced ? 'text-emerald-500' : 'text-rose-500'}`} />}
+            description={metrics.isBalanced ? 'انطباق کامل بدهکار و بستانکار' : `اختلاف تراز: ${(Math.abs(metrics.totalDebitTurnover - metrics.totalCreditTurnover) / 10).toLocaleString('fa-IR')} تومان`}
+            variant={metrics.isBalanced ? 'emerald' : 'danger'}
+            valueClassName="font-mono font-black text-base sm:text-lg leading-snug"
+          />
 
-        <StatCard
-          title="اسناد معوق در صف صدور"
-          value={autoCandidates.totalPendingCount.toLocaleString('fa-IR')}
-          unit="رویداد"
-          icon={<Zap className="w-5 h-5 text-amber-500" />}
-          description="رویدادهای تجاری نیازمند سند اتوماتیک"
-          variant={autoCandidates.totalPendingCount > 0 ? 'warning' : 'default'}
-          valueClassName="font-mono font-black text-lg sm:text-xl leading-snug"
-        />
-      </div>
+          <StatCard
+            title="اسناد معوق در صف صدور"
+            value={autoCandidates.totalPendingCount.toLocaleString('fa-IR')}
+            unit="رویداد"
+            icon={<Zap className="w-5 h-5 text-amber-500" />}
+            description="رویدادهای تجاری نیازمند سند اتوماتیک"
+            variant={autoCandidates.totalPendingCount > 0 ? 'warning' : 'default'}
+            valueClassName="font-mono font-black text-lg sm:text-xl leading-snug"
+          />
+        </div>
+      </CollapsibleReportSummary>
 
       {/* WORKSPACE NAVIGATION TABS - CATEGORIZED GROUPS */}
       <div className="bg-white p-3 rounded-2xl border border-slate-200 shadow-2xs space-y-3">
@@ -2745,18 +2759,24 @@ export const AccountingManagementView: React.FC<AccountingManagementViewProps> =
                     {simpleBanks.map((b, idx) => (
                       <div key={b.id} className="flex items-center justify-between gap-3 text-xs">
                         <span className="font-semibold text-slate-700">{b.titleFa}</span>
-                        <input
-                          type="text"
-                          placeholder="مبلغ (ریال)"
-                          value={b.balanceIrr || ''}
-                          onChange={(e) => {
-                            const val = Number(e.target.value.replace(/,/g, '')) || 0;
-                            const copy = [...simpleBanks];
-                            copy[idx].balanceIrr = val;
-                            setSimpleBanks(copy);
-                          }}
-                          className="w-36 p-1.5 bg-white border border-slate-300 rounded-lg text-left font-mono font-bold text-slate-900 outline-none"
-                        />
+                        <div className="space-y-0.5 text-left">
+                          <PriceInput
+                            value={irrToDisplayAmount(b.balanceIrr, displayCurrency)}
+                            onChange={(val) => {
+                              const copy = [...simpleBanks];
+                              copy[idx].balanceIrr = displayAmountToIrr(val, displayCurrency);
+                              setSimpleBanks(copy);
+                            }}
+                            placeholder="0"
+                            unit={currLabel}
+                            className="w-44 p-1.5 bg-white border border-slate-300 rounded-lg text-xs font-mono font-bold text-slate-900"
+                          />
+                          {b.balanceIrr > 0 && (
+                            <p className="text-[10px] text-slate-400 font-mono">
+                              معادل {formatCounterUnitEquivalent(b.balanceIrr, displayCurrency)}
+                            </p>
+                          )}
+                        </div>
                       </div>
                     ))}
                   </div>
@@ -2773,18 +2793,24 @@ export const AccountingManagementView: React.FC<AccountingManagementViewProps> =
                     {simpleCashes.map((c, idx) => (
                       <div key={c.id} className="flex items-center justify-between gap-3 text-xs">
                         <span className="font-semibold text-slate-700">{c.titleFa}</span>
-                        <input
-                          type="text"
-                          placeholder="مبلغ (ریال)"
-                          value={c.balanceIrr || ''}
-                          onChange={(e) => {
-                            const val = Number(e.target.value.replace(/,/g, '')) || 0;
-                            const copy = [...simpleCashes];
-                            copy[idx].balanceIrr = val;
-                            setSimpleCashes(copy);
-                          }}
-                          className="w-36 p-1.5 bg-white border border-slate-300 rounded-lg text-left font-mono font-bold text-slate-900 outline-none"
-                        />
+                        <div className="space-y-0.5 text-left">
+                          <PriceInput
+                            value={irrToDisplayAmount(c.balanceIrr, displayCurrency)}
+                            onChange={(val) => {
+                              const copy = [...simpleCashes];
+                              copy[idx].balanceIrr = displayAmountToIrr(val, displayCurrency);
+                              setSimpleCashes(copy);
+                            }}
+                            placeholder="0"
+                            unit={currLabel}
+                            className="w-44 p-1.5 bg-white border border-slate-300 rounded-lg text-xs font-mono font-bold text-slate-900"
+                          />
+                          {c.balanceIrr > 0 && (
+                            <p className="text-[10px] text-slate-400 font-mono">
+                              معادل {formatCounterUnitEquivalent(c.balanceIrr, displayCurrency)}
+                            </p>
+                          )}
+                        </div>
                       </div>
                     ))}
                   </div>
@@ -2874,18 +2900,24 @@ export const AccountingManagementView: React.FC<AccountingManagementViewProps> =
                           <option value="CREDITOR">🟢 بستانکار است (ما به او بدهکاریم)</option>
                         </select>
 
-                        <input
-                          type="text"
-                          placeholder="مبلغ مانده (ریال)"
-                          value={sp.amountIrr || ''}
-                          onChange={(e) => {
-                            const val = Number(e.target.value.replace(/,/g, '')) || 0;
-                            const copy = [...simpleParties];
-                            copy[idx].amountIrr = val;
-                            setSimpleParties(copy);
-                          }}
-                          className="w-40 p-2 bg-white border border-slate-300 rounded-lg text-left font-mono font-bold text-slate-900 outline-none"
-                        />
+                        <div className="space-y-0.5">
+                          <PriceInput
+                            value={irrToDisplayAmount(sp.amountIrr, displayCurrency)}
+                            onChange={(val) => {
+                              const copy = [...simpleParties];
+                              copy[idx].amountIrr = displayAmountToIrr(val, displayCurrency);
+                              setSimpleParties(copy);
+                            }}
+                            placeholder={`مبلغ مانده (${currLabel})`}
+                            unit={currLabel}
+                            className="w-44 p-2 bg-white border border-slate-300 rounded-lg text-xs font-mono font-bold text-slate-900"
+                          />
+                          {sp.amountIrr > 0 && (
+                            <p className="text-[10px] text-slate-400 font-mono">
+                              معادل {formatCounterUnitEquivalent(sp.amountIrr, displayCurrency)}
+                            </p>
+                          )}
+                        </div>
 
                         <button
                           type="button"
@@ -3016,18 +3048,25 @@ export const AccountingManagementView: React.FC<AccountingManagementViewProps> =
                           />
                         </div>
 
-                        <div className="flex items-center gap-1">
-                          <span className="text-slate-500">فی بهای تمام‌شده (ریال):</span>
-                          <PriceInput
-                            value={si.unitCostIrr}
-                            onChange={(val) => {
-                              const copy = [...simpleInventory];
-                              copy[idx].unitCostIrr = val;
-                              setSimpleInventory(copy);
-                            }}
-                            className="w-36 p-2 text-xs"
-                            unit="ریال"
-                          />
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-slate-500">فی بهای تمام‌شده ({currLabel}):</span>
+                          <div className="space-y-0.5">
+                            <PriceInput
+                              value={irrToDisplayAmount(si.unitCostIrr, displayCurrency)}
+                              onChange={(val) => {
+                                const copy = [...simpleInventory];
+                                copy[idx].unitCostIrr = displayAmountToIrr(val, displayCurrency);
+                                setSimpleInventory(copy);
+                              }}
+                              className="w-40 p-2 text-xs"
+                              unit={currLabel}
+                            />
+                            {si.unitCostIrr > 0 && (
+                              <p className="text-[10px] text-slate-400 font-mono">
+                                معادل {formatCounterUnitEquivalent(si.unitCostIrr, displayCurrency)}
+                              </p>
+                            )}
+                          </div>
                         </div>
 
                         <button
@@ -4820,6 +4859,7 @@ export const AccountingManagementView: React.FC<AccountingManagementViewProps> =
           onClose={() => setQuickMasterType(null)}
           type={quickMasterType}
           defaultPartyRole={quickMasterRole}
+          displayCurrency={displayCurrency}
           onSuccess={async (result) => {
             if (result.type === 'PARTY') {
               setSimpleParties((prev) => [

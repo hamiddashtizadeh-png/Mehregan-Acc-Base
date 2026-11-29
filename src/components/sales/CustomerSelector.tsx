@@ -3,6 +3,12 @@ import { User, Phone, Plus, Check, ChevronDown, AlertCircle, Sparkles } from 'lu
 import { PartyRecord } from '../../types/foundation';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
+import {
+  DisplayCurrencyMode,
+  getCurrencyLabel,
+  getCurrencyShortLabel,
+  irrToDisplayAmount,
+} from '../../utils/currencyUtils';
 
 export interface CustomerSelectorProps {
   customers: PartyRecord[];
@@ -10,6 +16,7 @@ export interface CustomerSelectorProps {
   onSelectCustomer: (customerId: number) => void;
   walkInCustomer: PartyRecord | null;
   onQuickAddCustomer: () => void;
+  displayCurrency?: DisplayCurrencyMode;
   className?: string;
 }
 
@@ -19,10 +26,13 @@ export const CustomerSelector: React.FC<CustomerSelectorProps> = ({
   onSelectCustomer,
   walkInCustomer,
   onQuickAddCustomer,
+  displayCurrency = 'IRT',
   className = '',
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const currLabel = getCurrencyLabel(displayCurrency);
+  const currShort = getCurrencyShortLabel(displayCurrency);
 
   const currentCustomer = customers.find((c) => c.id === selectedCustomerId) || walkInCustomer || customers[0];
 
@@ -37,8 +47,10 @@ export const CustomerSelector: React.FC<CustomerSelectorProps> = ({
   });
 
   const netBalanceIrr = Number(currentCustomer?.transactionsSummary?.netBalanceIrr || 0);
-  const netBalanceToman = Math.round(netBalanceIrr / 10);
-  const creditLimitToman = currentCustomer?.creditLimitIrr ? Math.round(currentCustomer.creditLimitIrr / 10) : 0;
+  const netBalanceDisplay = irrToDisplayAmount(netBalanceIrr, displayCurrency);
+  const creditLimitDisplay = currentCustomer?.creditLimitIrr
+    ? irrToDisplayAmount(currentCustomer.creditLimitIrr, displayCurrency)
+    : 0;
   const goldBalanceGrams = currentCustomer?.goldBalanceGrams ?? currentCustomer?.transactionsSummary?.netGoldBalanceGrams;
 
   return (
@@ -118,7 +130,7 @@ export const CustomerSelector: React.FC<CustomerSelectorProps> = ({
                     size="sm"
                     className="tabular-nums font-mono text-[10px] px-2 py-0.5"
                   >
-                    بدهکار: {Math.abs(netBalanceToman).toLocaleString('fa-IR')} تومان
+                    بدهکار: {Math.abs(netBalanceDisplay).toLocaleString('fa-IR')} {currLabel}
                   </Badge>
                 ) : netBalanceIrr > 0 ? (
                   <Badge
@@ -126,7 +138,7 @@ export const CustomerSelector: React.FC<CustomerSelectorProps> = ({
                     size="sm"
                     className="tabular-nums font-mono text-[10px] px-2 py-0.5"
                   >
-                    بستانکار: {netBalanceToman.toLocaleString('fa-IR')} تومان
+                    بستانکار: {netBalanceDisplay.toLocaleString('fa-IR')} {currLabel}
                   </Badge>
                 ) : (
                   <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 rounded-md">
@@ -135,9 +147,9 @@ export const CustomerSelector: React.FC<CustomerSelectorProps> = ({
                 )}
 
                 {/* Credit Limit Badge (if defined) */}
-                {creditLimitToman > 0 && (
+                {creditLimitDisplay > 0 && (
                   <span className="text-[10px] font-mono font-medium text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 px-1.5 py-0.5 rounded-md">
-                    سقف اعتبار: {creditLimitToman.toLocaleString('fa-IR')} ت
+                    سقف اعتبار: {creditLimitDisplay.toLocaleString('fa-IR')} {currShort}
                   </span>
                 )}
 
@@ -181,8 +193,8 @@ export const CustomerSelector: React.FC<CustomerSelectorProps> = ({
                   filteredCustomers.map((cust) => {
                     const isSelected = cust.id === selectedCustomerId;
                     const bIrr = Number(cust.transactionsSummary?.netBalanceIrr || 0);
-                    const bToman = Math.round(bIrr / 10);
-                    const cLimit = cust.creditLimitIrr ? Math.round(cust.creditLimitIrr / 10) : 0;
+                    const bDisplay = irrToDisplayAmount(bIrr, displayCurrency);
+                    const cLimit = cust.creditLimitIrr ? irrToDisplayAmount(cust.creditLimitIrr, displayCurrency) : 0;
                     return (
                       <button
                         key={cust.id}
@@ -214,7 +226,7 @@ export const CustomerSelector: React.FC<CustomerSelectorProps> = ({
                             {cust.mobile && <span>· {cust.mobile}</span>}
                             {cLimit > 0 && (
                               <span className="text-amber-600 dark:text-amber-400">
-                                · سقف: {cLimit.toLocaleString('fa-IR')} ت
+                                · سقف: {cLimit.toLocaleString('fa-IR')} {currShort}
                               </span>
                             )}
                           </div>
@@ -229,8 +241,8 @@ export const CustomerSelector: React.FC<CustomerSelectorProps> = ({
                               }`}
                             >
                               {bIrr < 0
-                                ? `بدهکار: ${Math.abs(bToman).toLocaleString('fa-IR')} ت`
-                                : `بستانکار: ${bToman.toLocaleString('fa-IR')} ت`}
+                                ? `بدهکار: ${Math.abs(bDisplay).toLocaleString('fa-IR')} ${currShort}`
+                                : `بستانکار: ${bDisplay.toLocaleString('fa-IR')} ${currShort}`}
                             </span>
                           ) : (
                             <span className="text-[10px] text-slate-400 px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800">

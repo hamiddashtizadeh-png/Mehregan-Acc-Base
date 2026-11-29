@@ -5689,12 +5689,12 @@ export class FoundationStore {
       const q = filterObj.search.trim().toLowerCase();
       result = result.filter(
         (p) =>
-          p.fullName.toLowerCase().includes(q) ||
+          (p.fullName || '').toLowerCase().includes(q) ||
           (p.companyTitle && p.companyTitle.toLowerCase().includes(q)) ||
-          p.partyCode.toLowerCase().includes(q) ||
-          p.mobile.includes(q) ||
+          (p.partyCode || '').toLowerCase().includes(q) ||
+          (p.mobile || '').includes(q) ||
           (p.nationalId && p.nationalId.includes(q)) ||
-          p.city.toLowerCase().includes(q) ||
+          (p.city || '').toLowerCase().includes(q) ||
           (p.installerSkills && p.installerSkills.toLowerCase().includes(q))
       );
     }
@@ -6586,9 +6586,9 @@ export class FoundationStore {
         if (filter?.isLowStock && !item.isLowStock) return false;
         if (filter?.search) {
           const s = filter.search.toLowerCase().trim();
-          const matchCode = item.itemCode.toLowerCase().includes(s);
-          const matchModel = item.model.toLowerCase().includes(s);
-          const matchTitle = item.titleFa.toLowerCase().includes(s);
+          const matchCode = (item.itemCode || '').toLowerCase().includes(s);
+          const matchModel = (item.model || '').toLowerCase().includes(s);
+          const matchTitle = (item.titleFa || '').toLowerCase().includes(s);
           const matchBarcode = item.barcode ? item.barcode.toLowerCase().includes(s) : false;
           if (!matchCode && !matchModel && !matchTitle && !matchBarcode) return false;
         }
@@ -7983,7 +7983,12 @@ export class FoundationStore {
       totalInventoryValuationIrr: allocated.totalInventoryValuationIrr,
       paidAmountIrr,
       remainingDebtIrr: totalPayableToSupplier - paidAmountIrr,
-      status: 'CONFIRMED',
+      status:
+        totalPayableToSupplier > 0 && paidAmountIrr >= totalPayableToSupplier
+          ? 'PAID'
+          : paidAmountIrr > 0
+          ? 'PARTIALLY_PAID'
+          : 'CONFIRMED',
       inventoryDocId: invDoc.id,
       inventoryDocNumber: invDoc.docNumber,
       notesFa: data.notesFa || null,
@@ -8014,6 +8019,252 @@ export class FoundationStore {
     });
 
     return invoiceRecord;
+  }
+
+  public importPurchaseInvoicesFromExcel(
+    data: {
+      invoices: Array<{
+        invoiceNumber?: string;
+        supplierInvoiceNumber?: string;
+        supplierName: string;
+        supplierPhone?: string;
+        warehouseName?: string;
+        dateJalali?: string;
+        dueDateJalali?: string;
+        currency?: ForeignCurrencyCode;
+        exchangeRateToIrr?: number;
+        costAllocationMethod?: CostAllocationMethod;
+        landedCosts?: Partial<PurchaseLandedCosts>;
+        paidAmountIrr?: number;
+        notesFa?: string;
+        lines: Array<{
+          itemCode?: string;
+          itemTitleFa: string;
+          quantity: number;
+          unitPriceForeign: number;
+          discountIrr?: number;
+          vatAmountIrr?: number;
+          serialNumbers?: string[];
+          notesFa?: string;
+        }>;
+      }>;
+      skipDuplicates?: boolean;
+      recordTreasuryPayments?: boolean;
+      sourceBankAccountId?: number;
+    },
+    actorUserId: number = 1
+  ): {
+    ok: boolean;
+    importedCount: number;
+    skippedCount: number;
+    errors: string[];
+    invoices: PurchaseInvoiceRecord[];
+  } {
+    const rawInvoices = Array.isArray(data?.invoices) ? data.invoices : [];
+    if (rawInvoices.length === 0) {
+      throw new Error('هیچ فاکتور خریدی برای ورود در فایل اکسل یافت نشد.');
+    }
+
+    const skipDuplicates = data?.skipDuplicates !== false;
+    const recordTreasuryPayments = Boolean(data?.recordTreasuryPayments);
+    const normalizeKey = (v?: string | null) =>
+      String(v || '')
+        .replace(/ي/g, 'ی')
+        .replace(/ك/g, 'ک')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .toLowerCase();
+
+    const defaultCatId = this.dbState.itemCategories[0]?.id || 1;
+    const defaultBrandId = this.dbState.itemBrands[0]?.id || 1;
+    const defaultUnitId = this.dbState.itemUnits[0]?.id || 1;
+    const defaultWh =
+      this.dbState.warehouses.find((w) => w.status === 'ACTIVE') || this.dbState.warehouses[0];
+
+    const importedInvoices: PurchaseInvoiceRecord[] = [];
+    const errors: string[] = [];
+    let skippedCount = 0;
+
+    for (let idx = 0; idx < rawInvoices.length; idx++) {
+      const inv = rawInvoices[idx];
+      try {
+        const extNumber = String(inv.invoiceNumber || '').trim();
+        const supInvNum = String(inv.supplierInvoiceNumber || extNumber || '').trim();
+
+        const supName = String(inv.supplierName || '').trim() || 'تأمین‌کننده انتقالی';
+        const supKey = normalizeKey(supName);
+        let supplier = (this.dbState.parties || []).find(
+          (p) => normalizeKey(p.fullName) === supKey || (extNumber && p.partyCode === extNumber)
+        );
+        if (!supplier) {
+          supplier = this.createParty(
+            {
+              fullName: supName,
+              mobile: String(inv.supplierPhone || '').trim() || `0900${String(1000000 + this.dbState.parties.length).slice(-7)}`,
+              primaryType: 'SUPPLIER',
+              roles: ['SUPPLIER'],
+            },
+            actorUserId,
+            true
+          );
+        } else if (supplier.status !== 'ACTIVE') {
+          supplier.status = 'ACTIVE';
+        }
+
+        if (skipDuplicates && (extNumber || supInvNum)) {
+          const isDup = (this.dbState.purchaseInvoices || []).some(
+            (existing) =>
+              (extNumber && (existing.invoiceNumber === extNumber || (existing as any).externalInvoiceNumber === extNumber)) ||
+              (supInvNum && existing.supplierInvoiceNumber === supInvNum && existing.supplierId === supplier!.id)
+          );
+          if (isDup) {
+            skippedCount += 1;
+            continue;
+          }
+        }
+
+        const whKey = normalizeKey(inv.warehouseName);
+        const warehouse =
+          (whKey
+            ? this.dbState.warehouses.find(
+                (w) => normalizeKey(w.titleFa) === whKey || normalizeKey(w.warehouseCode) === whKey
+              )
+            : null) || defaultWh;
+        if (!warehouse) {
+          throw new Error('انبار معتبری در سیستم برای ورود فاکتور خرید یافت نشد.');
+        }
+
+        const rawLines = Array.isArray(inv.lines) ? inv.lines : [];
+        if (rawLines.length === 0) {
+          throw new Error(`فاکتور ردیف ${idx + 1} فاقد قلم کالا است.`);
+        }
+
+        const currency: ForeignCurrencyCode =
+          inv.currency === 'USD' || inv.currency === 'AED' || inv.currency === 'EUR' ? inv.currency : 'IRR';
+        const exchangeRate = Number(inv.exchangeRateToIrr) > 0 ? Number(inv.exchangeRateToIrr) : 1;
+
+        const mappedLines = rawLines.map((ln) => {
+          const titleClean = String(ln.itemTitleFa || '').trim() || 'کالای انتقالی اکسل';
+          const codeClean = String(ln.itemCode || '').trim();
+          const titleKey = normalizeKey(titleClean);
+          const codeKey = normalizeKey(codeClean);
+
+          let item = (this.dbState.items || []).find(
+            (it) =>
+              (codeKey && normalizeKey(it.itemCode) === codeKey) ||
+              normalizeKey(it.titleFa) === titleKey ||
+              normalizeKey(it.model) === titleKey
+          );
+
+          const qty = Math.max(1, Number(ln.quantity) || 1);
+          const unitPriceForeign = Math.max(0, Number(ln.unitPriceForeign) || 0);
+          const approxIrr = Math.round(unitPriceForeign * (currency === 'IRR' ? 1 : exchangeRate));
+
+          if (!item) {
+            item = this.createItem(
+              {
+                titleFa: titleClean,
+                model: codeClean || titleClean.slice(0, 32),
+                categoryId: defaultCatId,
+                brandId: defaultBrandId,
+                unitId: defaultUnitId,
+                defaultWarehouseId: warehouse.id,
+                purchasePriceIrr: approxIrr,
+                salePriceIrr: Math.round(approxIrr * 1.15),
+              },
+              actorUserId
+            );
+          }
+
+          return {
+            itemId: item.id,
+            quantity: qty,
+            unitPriceForeign,
+            discountIrr: Math.max(0, Math.round(Number(ln.discountIrr) || 0)),
+            vatAmountIrr: Math.max(0, Math.round(Number(ln.vatAmountIrr) || 0)),
+            serialNumbers: Array.isArray(ln.serialNumbers) ? ln.serialNumbers.filter(Boolean) : undefined,
+            notesFa: ln.notesFa ? String(ln.notesFa).trim() : undefined,
+          };
+        });
+
+        const desiredPaidIrr = Math.max(0, Math.round(Number(inv.paidAmountIrr) || 0));
+        const originNote = extNumber ? `انتقال اکسل (شماره فاکتور مبدأ: ${extNumber})` : 'انتقال اکسل';
+        const combinedNotes = [inv.notesFa, originNote].filter(Boolean).join(' | ');
+
+        const created = this.createPurchaseInvoice(
+          {
+            supplierInvoiceNumber: supInvNum || undefined,
+            supplierId: supplier.id,
+            targetWarehouseId: warehouse.id,
+            dateJalali: String(inv.dateJalali || '').trim() || '1405/09/01',
+            dueDateJalali: String(inv.dueDateJalali || '').trim() || String(inv.dateJalali || '').trim() || '1405/10/01',
+            currency,
+            exchangeRateToIrr: exchangeRate,
+            costAllocationMethod: inv.costAllocationMethod || 'BY_VALUE',
+            landedCosts: inv.landedCosts,
+            lines: mappedLines,
+            notesFa: combinedNotes,
+            ...(recordTreasuryPayments && desiredPaidIrr > 0
+              ? {
+                  paidAmountIrr: desiredPaidIrr,
+                  sourceBankAccountId: data.sourceBankAccountId || this.dbState.bankAccounts[0]?.id || 1,
+                }
+              : {}),
+          } as any,
+          actorUserId
+        );
+
+        if (extNumber) {
+          (created as any).externalInvoiceNumber = extNumber;
+        }
+
+        if (!recordTreasuryPayments && desiredPaidIrr > 0) {
+          const paid = Math.min(created.totalInvoicePayableToSupplierIrr, desiredPaidIrr);
+          created.paidAmountIrr = paid;
+          created.remainingDebtIrr = Math.max(0, created.totalInvoicePayableToSupplierIrr - paid);
+          created.status =
+            created.remainingDebtIrr === 0 && created.totalInvoicePayableToSupplierIrr > 0
+              ? 'PAID'
+              : paid > 0
+              ? 'PARTIALLY_PAID'
+              : 'CONFIRMED';
+
+          const supRef = this.dbState.parties.find((p) => p.id === supplier!.id);
+          if (supRef) {
+            const pTxId =
+              this.dbState.partyTransactions.length > 0
+                ? Math.max(...this.dbState.partyTransactions.map((t) => t.id)) + 1
+                : 1;
+            this.dbState.partyTransactions.push({
+              id: pTxId,
+              partyId: supRef.id,
+              recordType: 'PAYMENT',
+              referenceNumber: `IMP-PAY-${created.invoiceNumber}`,
+              titleFa: `تسویه قبلی فاکتور انتقالی ${created.invoiceNumber} (${supRef.fullName})`,
+              amountIrr: paid,
+              dateJalali: created.dateJalali,
+              status: 'COMPLETED',
+              notesFa: `ثبت مبلغ پرداخت‌شده قبلی هنگام انتقال اکسل (${originNote}) بدون تغییر موجودی بانک`,
+              createdAt: new Date().toISOString(),
+            });
+            supRef.transactionsSummary = this.calculatePartyTransactionsSummary(supRef.id);
+          }
+          this.saveDbState();
+        }
+
+        importedInvoices.push(created);
+      } catch (err: unknown) {
+        errors.push(`فاکتور خرید ردیف ${idx + 1} (${inv?.invoiceNumber || inv?.supplierName || 'نامشخص'}): ${err instanceof Error ? err.message : 'خطای نامشخص'}`);
+      }
+    }
+
+    return {
+      ok: true,
+      importedCount: importedInvoices.length,
+      skippedCount,
+      errors,
+      invoices: importedInvoices,
+    };
   }
 
   public getPurchasePayments(supplierId?: number, invoiceId?: number): PurchasePaymentRecord[] {
@@ -8863,6 +9114,247 @@ export class FoundationStore {
     });
 
     return record;
+  }
+
+  public importSalesInvoicesFromExcel(
+    data: {
+      invoices: Array<{
+        invoiceNumber?: string;
+        saleType?: SalesInvoiceType;
+        customerName: string;
+        customerPhone?: string;
+        warehouseName?: string;
+        dateJalali?: string;
+        dueDateJalali?: string;
+        paidAmountIrr?: number;
+        paymentMethod?: SalesPaymentMethod;
+        notesFa?: string;
+        lines: Array<{
+          itemCode?: string;
+          itemTitleFa: string;
+          quantity: number;
+          unitPriceIrr: number;
+          discountIrr?: number;
+          vatAmountIrr?: number;
+          notesFa?: string;
+        }>;
+      }>;
+      skipDuplicates?: boolean;
+      skipInventoryMovement?: boolean;
+      recordTreasuryPayments?: boolean;
+      targetBankAccountId?: number;
+    },
+    actorUserId: number = 1
+  ): {
+    ok: boolean;
+    importedCount: number;
+    skippedCount: number;
+    errors: string[];
+    invoices: SalesInvoiceRecord[];
+  } {
+    const rawInvoices = Array.isArray(data?.invoices) ? data.invoices : [];
+    if (rawInvoices.length === 0) {
+      throw new Error('هیچ فاکتور فروشی برای ورود در فایل اکسل یافت نشد.');
+    }
+
+    const skipDuplicates = data?.skipDuplicates !== false;
+    const skipInventoryMovement = Boolean(data?.skipInventoryMovement);
+    const recordTreasuryPayments = Boolean(data?.recordTreasuryPayments);
+
+    const normalizeKey = (v?: string | null) =>
+      String(v || '')
+        .replace(/ي/g, 'ی')
+        .replace(/ك/g, 'ک')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .toLowerCase();
+
+    const defaultCatId = this.dbState.itemCategories[0]?.id || 1;
+    const defaultBrandId = this.dbState.itemBrands[0]?.id || 1;
+    const defaultUnitId = this.dbState.itemUnits[0]?.id || 1;
+    const defaultWh =
+      this.dbState.warehouses.find((w) => w.status === 'ACTIVE') || this.dbState.warehouses[0];
+
+    const importedInvoices: SalesInvoiceRecord[] = [];
+    const errors: string[] = [];
+    let skippedCount = 0;
+
+    for (let idx = 0; idx < rawInvoices.length; idx++) {
+      const inv = rawInvoices[idx];
+      try {
+        const extNumber = String(inv.invoiceNumber || '').trim();
+        if (skipDuplicates && extNumber) {
+          const isDup = (this.dbState.salesInvoices || []).some(
+            (existing) =>
+              existing.invoiceNumber === extNumber ||
+              (existing as any).externalInvoiceNumber === extNumber
+          );
+          if (isDup) {
+            skippedCount += 1;
+            continue;
+          }
+        }
+
+        const custName = String(inv.customerName || '').trim() || 'مشتری انتقالی';
+        const custKey = normalizeKey(custName);
+        let customer = (this.dbState.parties || []).find(
+          (p) => normalizeKey(p.fullName) === custKey || (extNumber && p.partyCode === extNumber)
+        );
+        if (!customer) {
+          customer = this.createParty(
+            {
+              fullName: custName,
+              mobile: String(inv.customerPhone || '').trim() || `0900${String(1000000 + this.dbState.parties.length).slice(-7)}`,
+              primaryType: 'CUSTOMER',
+              roles: ['CUSTOMER'],
+            },
+            actorUserId,
+            true
+          );
+        } else if (customer.status !== 'ACTIVE') {
+          customer.status = 'ACTIVE';
+        }
+
+        const whKey = normalizeKey(inv.warehouseName);
+        const warehouse =
+          (whKey
+            ? this.dbState.warehouses.find(
+                (w) => normalizeKey(w.titleFa) === whKey || normalizeKey(w.warehouseCode) === whKey
+              )
+            : null) || defaultWh;
+        if (!warehouse) {
+          throw new Error('انبار معتبری در سیستم برای ورود فاکتور فروش یافت نشد.');
+        }
+
+        const rawLines = Array.isArray(inv.lines) ? inv.lines : [];
+        if (rawLines.length === 0) {
+          throw new Error(`فاکتور فروش ردیف ${idx + 1} فاقد قلم کالا است.`);
+        }
+
+        const mappedLines = rawLines.map((ln) => {
+          const titleClean = String(ln.itemTitleFa || '').trim() || 'کالای انتقالی اکسل';
+          const codeClean = String(ln.itemCode || '').trim();
+          const titleKey = normalizeKey(titleClean);
+          const codeKey = normalizeKey(codeClean);
+
+          let item = (this.dbState.items || []).find(
+            (it) =>
+              (codeKey && normalizeKey(it.itemCode) === codeKey) ||
+              normalizeKey(it.titleFa) === titleKey ||
+              normalizeKey(it.model) === titleKey
+          );
+
+          const qty = Math.max(1, Number(ln.quantity) || 1);
+          const unitPriceIrr = Math.max(0, Math.round(Number(ln.unitPriceIrr) || 0));
+
+          if (!item) {
+            item = this.createItem(
+              {
+                titleFa: titleClean,
+                model: codeClean || titleClean.slice(0, 32),
+                categoryId: defaultCatId,
+                brandId: defaultBrandId,
+                unitId: defaultUnitId,
+                defaultWarehouseId: warehouse.id,
+                purchasePriceIrr: Math.round(unitPriceIrr * 0.85),
+                salePriceIrr: unitPriceIrr,
+              },
+              actorUserId
+            );
+          }
+
+          return {
+            itemId: item.id,
+            quantity: qty,
+            unitPriceIrr,
+            discountIrr: Math.max(0, Math.round(Number(ln.discountIrr) || 0)),
+            vatAmountIrr: Math.max(0, Math.round(Number(ln.vatAmountIrr) || 0)),
+            notesFa: ln.notesFa ? String(ln.notesFa).trim() : undefined,
+            skipInventoryMovement: skipInventoryMovement || undefined,
+          };
+        });
+
+        const desiredPaidIrr = Math.max(0, Math.round(Number(inv.paidAmountIrr) || 0));
+        const originNote = extNumber ? `انتقال اکسل (شماره فاکتور مبدأ: ${extNumber})` : 'انتقال اکسل';
+        const combinedNotes = [inv.notesFa, originNote].filter(Boolean).join(' | ');
+        const payMethod: SalesPaymentMethod = inv.paymentMethod || 'POS';
+
+        const created = this.createSalesInvoice(
+          {
+            saleType: inv.saleType || 'STANDARD_SALE',
+            customerId: customer.id,
+            sourceWarehouseId: warehouse.id,
+            dateJalali: String(inv.dateJalali || '').trim() || '1405/09/01',
+            dueDateJalali: String(inv.dueDateJalali || '').trim() || String(inv.dateJalali || '').trim() || '1405/10/01',
+            lines: mappedLines,
+            paidAmountIrr: recordTreasuryPayments ? desiredPaidIrr : 0,
+            paymentDetails:
+              recordTreasuryPayments && desiredPaidIrr > 0
+                ? {
+                    paymentMethod: payMethod,
+                    posTerminalOrBank: 'انتقال اکسل',
+                  }
+                : undefined,
+            notesFa: combinedNotes,
+            skipInventoryMovement,
+            ...(recordTreasuryPayments && data.targetBankAccountId
+              ? { targetBankAccountId: data.targetBankAccountId }
+              : {}),
+          } as any,
+          actorUserId
+        );
+
+        if (extNumber) {
+          (created as any).externalInvoiceNumber = extNumber;
+        }
+
+        if (!recordTreasuryPayments && desiredPaidIrr > 0) {
+          const paid = Math.min(created.totalInvoiceAmountIrr, desiredPaidIrr);
+          created.paidAmountIrr = paid;
+          created.remainingBalanceIrr = Math.max(0, created.totalInvoiceAmountIrr - paid);
+          created.status =
+            created.remainingBalanceIrr === 0 && created.totalInvoiceAmountIrr > 0
+              ? 'PAID'
+              : paid > 0
+              ? 'PARTIALLY_PAID'
+              : 'CONFIRMED';
+
+          const custRef = this.dbState.parties.find((p) => p.id === customer!.id);
+          if (custRef) {
+            const pTxId =
+              this.dbState.partyTransactions.length > 0
+                ? Math.max(...this.dbState.partyTransactions.map((t) => t.id)) + 1
+                : 1;
+            this.dbState.partyTransactions.push({
+              id: pTxId,
+              partyId: custRef.id,
+              recordType: 'RECEIPT',
+              referenceNumber: `IMP-REC-${created.invoiceNumber}`,
+              titleFa: `دریافت قبلی فاکتور انتقالی ${created.invoiceNumber} (${custRef.fullName})`,
+              amountIrr: paid,
+              dateJalali: created.dateJalali,
+              status: 'COMPLETED',
+              notesFa: `ثبت مبلغ دریافت‌شده قبلی هنگام انتقال اکسل (${originNote}) بدون تغییر موجودی بانک`,
+              createdAt: new Date().toISOString(),
+            });
+            custRef.transactionsSummary = this.calculatePartyTransactionsSummary(custRef.id);
+          }
+          this.saveDbState();
+        }
+
+        importedInvoices.push(created);
+      } catch (err: unknown) {
+        errors.push(`فاکتور فروش ردیف ${idx + 1} (${inv?.invoiceNumber || inv?.customerName || 'نامشخص'}): ${err instanceof Error ? err.message : 'خطای نامشخص'}`);
+      }
+    }
+
+    return {
+      ok: true,
+      importedCount: importedInvoices.length,
+      skippedCount,
+      errors,
+      invoices: importedInvoices,
+    };
   }
 
   public convertSalesProformaToInvoice(
@@ -9766,7 +10258,7 @@ export class FoundationStore {
 
     this.dbState.treasuryTransactions.push(record);
 
-    if (data.partyId) {
+    if (data.partyId && !data.skipPartyTx) {
       const party = this.dbState.parties.find((p) => p.id === data.partyId);
       if (party) {
         if (!party.transactionsSummary) {
@@ -14066,13 +14558,14 @@ export class FoundationStore {
 
   public previewOrRestoreDatabaseBackup(
     payload: unknown,
-    options: { previewOnly?: boolean } = {},
+    options: { previewOnly?: boolean; fixTenXScanInflation?: boolean } = {},
     actorUserId: number = 1
   ): {
     ok: boolean;
     preview: boolean;
     messageFa: string;
     safetyBackupFile?: string;
+    fixedTenXCount?: number;
     summary: {
       companyName: string;
       exportedAt: string;
@@ -14086,13 +14579,24 @@ export class FoundationStore {
       cashBoxesCount: number;
       warehousesCount: number;
       usersCount: number;
+      suspiciousTenXInvoicesCount: number;
+      suspiciousTenXInvoiceNumbers: string[];
     };
   } {
-    if (!payload || typeof payload !== 'object') {
+    let normalizedPayload = payload;
+    if (typeof normalizedPayload === 'string') {
+      const cleaned = normalizedPayload.replace(/^\uFEFF/, '').trim();
+      if (!cleaned || cleaned.startsWith('<')) {
+        throw new Error('فایل انتخاب‌شده ساختار JSON معتبر ندارد (محتوای HTML دریافت شد).');
+      }
+      normalizedPayload = JSON.parse(cleaned);
+    }
+
+    if (!normalizedPayload || typeof normalizedPayload !== 'object') {
       throw new Error('فایل پشتیبان انتخاب‌شده معتبر نیست یا ساختار JSON آن خالی است.');
     }
 
-    const rawObj = payload as Record<string, unknown>;
+    const rawObj = normalizedPayload as Record<string, unknown>;
     const candidateData =
       rawObj.format === 'MEHREGAN_ERP_BACKUP' && rawObj.data && typeof rawObj.data === 'object'
         ? (rawObj.data as Record<string, unknown>)
@@ -14109,6 +14613,47 @@ export class FoundationStore {
         'ساختار فایل انتخاب‌شده با فرمت بکاپ سامانه مهرگان مطابقت ندارد (اطلاعات کاربران، تنظیمات یا جداول پایه یافت نشد).'
       );
     }
+
+    // Detect legacy pre-fix 10x OCR-inflated purchase invoices (where notesFa logged the scanned Rial/Toman amount ~1/10th of totalIrr)
+    const toAsciiDigits = (v: string): string => {
+      const fa = '۰۱۲۳۴۵۶۷۸۹';
+      const ar = '٠١٢٣٤٥٦٧٨٩';
+      let out = v;
+      for (let i = 0; i < 10; i++) {
+        out = out.replace(new RegExp(fa[i], 'g'), String(i)).replace(new RegExp(ar[i], 'g'), String(i));
+      }
+      return out;
+    };
+
+    const detectTenXInvoices = (stateLike: Record<string, unknown>): Set<number> => {
+      const flaggedIds = new Set<number>();
+      const invs = Array.isArray(stateLike.purchaseInvoices) ? (stateLike.purchaseInvoices as any[]) : [];
+      for (const inv of invs) {
+        const notes = typeof inv?.notesFa === 'string' ? toAsciiDigits(inv.notesFa) : '';
+        const totalIrr = Number(inv?.totalInvoicePayableToSupplierIrr || 0);
+        if (!notes.includes('ثبت هوشمند از روی تصویر فاکتور') || totalIrr <= 0) continue;
+        const matches = [...notes.matchAll(/(\d[\d,]{5,})\s*(تومان|ریال)?/g)];
+        for (const m of matches) {
+          const notedNum = Number(String(m[1]).replace(/,/g, ''));
+          if (Number.isFinite(notedNum) && notedNum > 100_000) {
+            const ratio = totalIrr / notedNum;
+            if (ratio >= 9.5 && ratio <= 10.5) {
+              flaggedIds.add(Number(inv.id));
+              break;
+            }
+          }
+        }
+      }
+      return flaggedIds;
+    };
+
+    const suspiciousIds = detectTenXInvoices(candidateData);
+    const suspiciousNumbers = (Array.isArray(candidateData.purchaseInvoices)
+      ? (candidateData.purchaseInvoices as any[])
+      : []
+    )
+      .filter((inv) => suspiciousIds.has(Number(inv.id)))
+      .map((inv) => String(inv.invoiceNumber || inv.supplierInvoiceNumber || inv.id));
 
     const exportedAt =
       typeof rawObj.exportedAt === 'string' ? rawObj.exportedAt : new Date().toISOString();
@@ -14130,6 +14675,8 @@ export class FoundationStore {
       cashBoxesCount: Array.isArray(candidateData.cashBoxes) ? candidateData.cashBoxes.length : 0,
       warehousesCount: Array.isArray(candidateData.warehouses) ? candidateData.warehouses.length : 0,
       usersCount: Array.isArray(candidateData.users) ? candidateData.users.length : 0,
+      suspiciousTenXInvoicesCount: suspiciousIds.size,
+      suspiciousTenXInvoiceNumbers: suspiciousNumbers,
     };
 
     if (options.previewOnly) {
@@ -14148,13 +14695,184 @@ export class FoundationStore {
     fs.writeFileSync(safetyPath, JSON.stringify(this.dbState, null, 2), 'utf8');
 
     const defaultTemplate = buildDefaultState();
-    const restoredState: FoundationDatabaseState = {
+    const rawRestored = {
       ...defaultTemplate,
       ...(candidateData as Partial<FoundationDatabaseState>),
+      settings: {
+        ...defaultTemplate.settings,
+        ...((candidateData.settings as Partial<SystemSettingsRecord>) || {}),
+      },
     };
+    const arrayKeys: Array<keyof FoundationDatabaseState> = [
+      'users',
+      'roles',
+      'permissions',
+      'rolePermissions',
+      'userRoleAssignments',
+      'userPermissionOverrides',
+      'migrations',
+      'auditLogs',
+      'parties',
+      'partyTransactions',
+      'itemCategories',
+      'itemBrands',
+      'itemUnits',
+      'items',
+      'warehouses',
+      'itemSerials',
+      'inventoryDocuments',
+      'purchaseProformas',
+      'purchaseInvoices',
+      'purchasePayments',
+      'purchaseReturns',
+      'salesProformas',
+      'salesInvoices',
+      'salesReceipts',
+      'salesReturns',
+      'installationJobs',
+      'cashBoxes',
+      'bankAccounts',
+      'cheques',
+      'treasuryTransactions',
+      'installments',
+      'operationalExpenses',
+      'operationalIncomes',
+      'accountsChart',
+      'accountingDocuments',
+      'fiscalYears',
+      'accountingPeriods',
+      'costCenters',
+      'projects',
+      'projectRequisitions',
+      'fixedAssets',
+      'depreciationEntries',
+    ];
+    for (const k of arrayKeys) {
+      if (!Array.isArray((rawRestored as any)[k])) {
+        (rawRestored as any)[k] = Array.isArray((defaultTemplate as any)[k]) ? (defaultTemplate as any)[k] : [];
+      }
+    }
+    const restoredState: FoundationDatabaseState = JSON.parse(JSON.stringify(rawRestored));
+
+    let fixedTenXCount = 0;
+    if (options.fixTenXScanInflation && suspiciousIds.size > 0) {
+      const div10 = (v: unknown) => Math.round(Number(v || 0) / 10);
+      const affectedItemIds = new Map<number, number>(); // itemId -> old unitPriceIrr
+      const affectedInvoiceRefs = new Set<string>();
+      const affectedInvDocIds = new Set<number>();
+
+      for (const inv of restoredState.purchaseInvoices || []) {
+        if (!suspiciousIds.has(Number(inv.id))) continue;
+        fixedTenXCount++;
+        if (inv.invoiceNumber) affectedInvoiceRefs.add(String(inv.invoiceNumber));
+        if (inv.inventoryDocId) affectedInvDocIds.add(Number(inv.inventoryDocId));
+
+        for (const line of inv.lines || []) {
+          const oldUnit = Number(line.unitPriceIrr || 0);
+          if (oldUnit > 0) affectedItemIds.set(Number(line.itemId), oldUnit);
+          line.unitPriceForeign = div10(line.unitPriceForeign);
+          line.unitPriceIrr = div10(line.unitPriceIrr);
+          line.discountIrr = div10(line.discountIrr);
+          line.vatAmountIrr = div10(line.vatAmountIrr);
+          line.netPriceIrr = div10(line.netPriceIrr);
+          line.allocatedLandedCostPerUnitIrr = div10(line.allocatedLandedCostPerUnitIrr);
+          line.finalLandedCostPerUnitIrr = div10(line.finalLandedCostPerUnitIrr);
+          line.totalLandedCostIrr = div10(line.totalLandedCostIrr);
+        }
+
+        inv.subtotalNetItemsIrr = div10(inv.subtotalNetItemsIrr);
+        inv.totalDiscountIrr = div10(inv.totalDiscountIrr);
+        inv.totalVatIrr = div10(inv.totalVatIrr);
+        inv.totalInvoicePayableToSupplierIrr = div10(inv.totalInvoicePayableToSupplierIrr);
+        inv.totalInventoryValuationIrr = div10(inv.totalInventoryValuationIrr);
+
+        if (Number(inv.paidAmountIrr || 0) > inv.totalInvoicePayableToSupplierIrr) {
+          inv.paidAmountIrr = div10(inv.paidAmountIrr);
+        }
+        inv.remainingDebtIrr = Math.max(0, inv.totalInvoicePayableToSupplierIrr - Number(inv.paidAmountIrr || 0));
+        inv.status =
+          inv.remainingDebtIrr <= 0
+            ? 'PAID'
+            : Number(inv.paidAmountIrr || 0) > 0
+              ? 'PARTIALLY_PAID'
+              : 'CONFIRMED';
+      }
+
+      // Normalize matching items whose stored price matches the old 10x unit price
+      for (const itm of restoredState.items || []) {
+        const oldUnit = affectedItemIds.get(Number(itm.id));
+        if (!oldUnit) continue;
+        if (Number(itm.purchasePriceIrr || 0) === oldUnit) {
+          itm.purchasePriceIrr = div10(itm.purchasePriceIrr);
+        }
+        if (Number(itm.salePriceIrr || 0) === oldUnit) {
+          itm.salePriceIrr = div10(itm.salePriceIrr);
+        }
+        if (Number((itm as any).weightedAvgCostIrr || 0) === oldUnit) {
+          (itm as any).weightedAvgCostIrr = div10((itm as any).weightedAvgCostIrr);
+        }
+      }
+
+      // Normalize matching inventory documents & kardex entries
+      for (const doc of restoredState.inventoryDocuments || []) {
+        if (!affectedInvDocIds.has(Number(doc.id))) continue;
+        for (const l of doc.lines || []) {
+          (l as any).unitCostIrr = div10((l as any).unitCostIrr);
+          (l as any).totalCostIrr = div10((l as any).totalCostIrr);
+        }
+      }
+
+      // Normalize matching party PURCHASE_INVOICE transactions
+      for (const tx of restoredState.partyTransactions || []) {
+        if (
+          tx.recordType === 'PURCHASE_INVOICE' &&
+          tx.referenceNumber &&
+          affectedInvoiceRefs.has(String(tx.referenceNumber))
+        ) {
+          tx.amountIrr = div10(tx.amountIrr);
+        }
+      }
+
+      // Normalize matching accounting vouchers
+      for (const accDoc of restoredState.accountingDocuments || []) {
+        if (
+          accDoc.referenceNumber &&
+          affectedInvoiceRefs.has(String(accDoc.referenceNumber))
+        ) {
+          accDoc.totalDebitIrr = div10(accDoc.totalDebitIrr);
+          accDoc.totalCreditIrr = div10(accDoc.totalCreditIrr);
+          for (const line of accDoc.lines || []) {
+            line.debitIrr = div10(line.debitIrr);
+            line.creditIrr = div10(line.creditIrr);
+          }
+        }
+      }
+    }
 
     this.dbState = restoredState;
-    this.saveDbState(restoredState);
+
+    // Always recompute party transaction summaries after restore so stale double-counted summaries are healed
+    for (const p of this.dbState.parties || []) {
+      p.transactionsSummary = this.calculatePartyTransactionsSummary(p.id);
+      (p as any).currentBalanceIrr = p.transactionsSummary.netBalanceIrr;
+    }
+
+    this.saveDbState(this.dbState);
+
+    const verifiedSummary = {
+      ...summary,
+      companyName: String(this.dbState.settings?.companyName || summary.companyName),
+      partiesCount: (this.dbState.parties || []).length,
+      itemsCount: (this.dbState.items || []).length,
+      salesInvoicesCount: (this.dbState.salesInvoices || []).length,
+      purchaseInvoicesCount: (this.dbState.purchaseInvoices || []).length,
+      accountingDocumentsCount: (this.dbState.accountingDocuments || []).length,
+      treasuryTransactionsCount: (this.dbState.treasuryTransactions || []).length,
+      bankAccountsCount: (this.dbState.bankAccounts || []).length,
+      cashBoxesCount: (this.dbState.cashBoxes || []).length,
+      warehousesCount: (this.dbState.warehouses || []).length,
+      usersCount: (this.dbState.users || []).length,
+    };
 
     this.recordAuditLog({
       action: 'DATABASE_BACKUP_RESTORED',
@@ -14162,16 +14880,17 @@ export class FoundationStore {
       targetEntity: 'database',
       targetId: 'RESTORE',
       status: 'SUCCESS',
-      detailsFa: `بازگردانی کامل دیتابیس از فایل پشتیبان (${summary.companyName} — ${summary.salesInvoicesCount} فروش، ${summary.purchaseInvoicesCount} خرید). نسخه ایمنی قبلی در ${safetyFilename} ذخیره شد.`,
+      detailsFa: `بازگردانی کامل دیتابیس از فایل پشتیبان (${verifiedSummary.companyName} — ${verifiedSummary.salesInvoicesCount} فروش، ${verifiedSummary.purchaseInvoicesCount} خرید${fixedTenXCount > 0 ? `، تصحیح ${fixedTenXCount} فاکتور ۱۰ برابری اسکن قبلی` : ''}). نسخه ایمنی قبلی در ${safetyFilename} ذخیره شد.`,
       actorUserId,
     });
 
     return {
       ok: true,
       preview: false,
-      summary,
+      summary: verifiedSummary,
+      fixedTenXCount,
       safetyBackupFile: safetyFilename,
-      messageFa: `اطلاعات دیتابیس با موفقیت از فایل پشتیبان بازگردانی شد (${summary.partiesCount} شخص، ${summary.itemsCount} کالا، ${summary.salesInvoicesCount} فاکتور فروش، ${summary.purchaseInvoicesCount} فاکتور خرید).`,
+      messageFa: `اطلاعات دیتابیس با موفقیت از فایل پشتیبان بازگردانی شد (${verifiedSummary.partiesCount} شخص، ${verifiedSummary.itemsCount} کالا، ${verifiedSummary.salesInvoicesCount} فاکتور فروش، ${verifiedSummary.purchaseInvoicesCount} فاکتور خرید${fixedTenXCount > 0 ? ` و تصحیح ${fixedTenXCount} فاکتور اسکن قبلی` : ''}).`,
     };
   }
 
@@ -14184,12 +14903,24 @@ export class FoundationStore {
     if (invIndex === -1) throw new Error('فاکتور فروش مورد نظر یافت نشد.');
     const invoice = this.dbState.salesInvoices[invIndex];
 
-    // 1. Revert customer balance
+    // 1. Remove matching party transaction & recompute customer balance
+    const linkedReceiptRefs = new Set(
+      (this.dbState.salesReceipts || [])
+        .filter((r) => r.salesInvoiceId === invoiceId)
+        .map((r) => r.receiptNumber)
+    );
+    this.dbState.partyTransactions = (this.dbState.partyTransactions || []).filter(
+      (t) =>
+        !(
+          t.partyId === invoice.customerId &&
+          (t.referenceNumber === invoice.invoiceNumber ||
+            t.referenceNumber === `IMP-REC-${invoice.invoiceNumber}` ||
+            linkedReceiptRefs.has(t.referenceNumber || ''))
+        )
+    );
     const customer = (this.dbState.parties || []).find((p) => p.id === invoice.customerId);
-    if (customer && customer.transactionsSummary) {
-      customer.transactionsSummary.totalSalesCount = Math.max(0, (customer.transactionsSummary.totalSalesCount || 1) - 1);
-      customer.transactionsSummary.totalSalesIrr = Math.max(0, (customer.transactionsSummary.totalSalesIrr || 0) - (invoice.totalInvoiceAmountIrr || 0));
-      customer.transactionsSummary.netBalanceIrr -= (invoice.totalInvoiceAmountIrr || 0);
+    if (customer) {
+      customer.transactionsSummary = this.calculatePartyTransactionsSummary(customer.id);
       (customer as any).currentBalanceIrr = customer.transactionsSummary.netBalanceIrr;
     }
 
@@ -14233,12 +14964,19 @@ export class FoundationStore {
     if (invIndex === -1) throw new Error('فاکتور خرید مورد نظر یافت نشد.');
     const invoice = this.dbState.purchaseInvoices[invIndex];
 
-    // 1. Revert supplier balance
+    // 1. Remove matching party transaction & recompute supplier balance
+    this.dbState.partyTransactions = (this.dbState.partyTransactions || []).filter(
+      (t) =>
+        !(
+          t.partyId === invoice.supplierId &&
+          (t.referenceNumber === invoice.invoiceNumber ||
+            t.referenceNumber === `PAY-INV-${invoice.invoiceNumber}` ||
+            t.referenceNumber === `IMP-PAY-${invoice.invoiceNumber}`)
+        )
+    );
     const supplier = (this.dbState.parties || []).find((p) => p.id === invoice.supplierId);
-    if (supplier && supplier.transactionsSummary) {
-      supplier.transactionsSummary.totalPurchasesCount = Math.max(0, (supplier.transactionsSummary.totalPurchasesCount || 1) - 1);
-      supplier.transactionsSummary.totalPurchasesIrr = Math.max(0, (supplier.transactionsSummary.totalPurchasesIrr || 0) - (invoice.totalInvoicePayableToSupplierIrr || invoice.totalInventoryValuationIrr || 0));
-      supplier.transactionsSummary.netBalanceIrr += (invoice.totalInvoicePayableToSupplierIrr || invoice.totalInventoryValuationIrr || 0);
+    if (supplier) {
+      supplier.transactionsSummary = this.calculatePartyTransactionsSummary(supplier.id);
       (supplier as any).currentBalanceIrr = supplier.transactionsSummary.netBalanceIrr;
     }
 

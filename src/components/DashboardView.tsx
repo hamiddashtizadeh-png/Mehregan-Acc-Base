@@ -60,7 +60,15 @@ import {
   Input,
   StatCard,
   Badge,
+  CollapsibleReportSummary,
 } from './ui';
+import {
+  getDisplayCurrencyMode,
+  getCurrencyLabel,
+  getCurrencyShortLabel,
+  irrToDisplayAmount,
+  formatIrrDisplay,
+} from '../utils/currencyUtils';
 
 interface DashboardViewProps {
   foundationData: FoundationDataResponse;
@@ -117,6 +125,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     enableBarcodeScanQuickPos: true,
   };
   const uiLabels = resolveIndustryUiLabels(industryProfile);
+  const displayCurrency = getDisplayCurrencyMode(foundationData.settings);
+  const currLabel = getCurrencyLabel(displayCurrency);
+  const currShort = getCurrencyShortLabel(displayCurrency);
 
   const [activePerspective, setActivePerspective] = useState<DashboardPerspective>('ALL');
 
@@ -323,7 +334,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         id: 'CHEQUES_IN_HAND',
         titleFa: 'چک‌های صیادی نزد صندوق',
         count: inHandCount,
-        amountToman: Math.round(totalInHandChequesIrr / 10),
+        amountToman: irrToDisplayAmount(totalInHandChequesIrr, displayCurrency),
         descriptionFa: 'نیازمند واگذاری به بانک، تعیین وضعیت یا ثبت وصول در سامانه صیاد',
         urgency: 'HIGH',
         targetTab: 'TREASURY',
@@ -362,7 +373,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         id: 'PENDING_SALES',
         titleFa: 'مطالبات فاکتورهای فروش معوق',
         count: pendingSales.length,
-        amountToman: Math.round(unpaidSalesAmountIrr / 10),
+        amountToman: irrToDisplayAmount(unpaidSalesAmountIrr, displayCurrency),
         descriptionFa: 'فاکتورهای تسویه‌نشده مشتریان جهت پیگیری وصول و تسویه بدهی',
         urgency: 'MEDIUM',
         targetTab: 'SALES',
@@ -396,7 +407,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         id: 'ACCOUNTS_PAYABLE',
         titleFa: 'بدهی به تأمین‌کنندگان کالا',
         count: parties.filter((p) => (p.transactionsSummary?.netBalanceIrr ?? 0) > 0).length || 1,
-        amountToman: Math.round(totalPayablesIrr / 10),
+        amountToman: irrToDisplayAmount(totalPayablesIrr, displayCurrency),
         descriptionFa: 'مانده‌حساب بستانکاری طرف‌حساب‌های خرید و سررسید فاکتورهای تدارکات',
         urgency: 'MEDIUM',
         targetTab: 'TREASURY',
@@ -416,6 +427,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     features.enableInstallationServices,
     totalPayablesIrr,
     parties,
+    displayCurrency,
   ]);
 
   // 2. Dynamic Recent System Activities Feed (آخرین فعالیت‌ها و وقایع سیستم)
@@ -441,7 +453,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         category: 'SALE',
         titleFa: `فاکتور فروش #${inv.invoiceNumber}`,
         counterpartyFa: inv.customerTitleFa,
-        amountToman: Math.round(inv.totalInvoiceAmountIrr / 10),
+        amountToman: irrToDisplayAmount(inv.totalInvoiceAmountIrr, displayCurrency),
         dateFa: inv.dateJalali || 'ثبت شده',
         statusFa:
           inv.status === 'PAID'
@@ -461,8 +473,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         category: 'PURCHASE',
         titleFa: `فاکتور خرید #${pur.invoiceNumber}`,
         counterpartyFa: pur.supplierTitleFa || 'تأمین‌کننده',
-        amountToman: Math.round(
-          (pur.totalInvoicePayableToSupplierIrr || pur.totalInventoryValuationIrr || 0) / 10
+        amountToman: irrToDisplayAmount(
+          pur.totalInvoicePayableToSupplierIrr || pur.totalInventoryValuationIrr || 0,
+          displayCurrency
         ),
         dateFa: pur.dateJalali || 'ثبت شده',
         statusFa: pur.status === 'PAID' ? 'تسویه‌شده' : pur.status === 'PARTIALLY_PAID' ? 'تسویه ناقص' : 'مانده‌حساب',
@@ -480,7 +493,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           chq.bankNameFa || 'بانک'
         } (${chq.chequeNumber})`,
         counterpartyFa: chq.partyNameFa || 'طرف‌حساب',
-        amountToman: Math.round(chq.amountIrr / 10),
+        amountToman: irrToDisplayAmount(chq.amountIrr, displayCurrency),
         dateFa: `سررسید: ${chq.dueDateJalali || '-'}`,
         statusFa:
           chq.status === 'CLEARED'
@@ -501,7 +514,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           category: 'INSTALLATION',
           titleFa: `پروژه نظارتی: ${prj.titleFa}`,
           counterpartyFa: prj.customerTitleFa,
-          amountToman: Math.round(prj.contractAmountIrr / 10),
+          amountToman: irrToDisplayAmount(prj.contractAmountIrr, displayCurrency),
           dateFa: prj.startDateJalali || 'پروژه جاری',
           statusFa:
             prj.status === 'COMPLETED'
@@ -541,6 +554,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     projects,
     foundationData.auditLogs,
     foundationData.executiveBi?.recentAuditEvents,
+    displayCurrency,
   ]);
 
   // Filtered recent sales invoices
@@ -583,10 +597,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       label: s.dateJalali ? s.dateJalali.split('/').slice(1).join('/') : `#${idx + 1}`,
       fullLabel: `${s.customerTitleFa} (${s.invoiceNumber})`,
       amountIrr: s.totalInvoiceAmountIrr,
-      amountToman: Math.round(s.totalInvoiceAmountIrr / 10),
+      amountToman: irrToDisplayAmount(s.totalInvoiceAmountIrr, displayCurrency),
       heightPct: Math.max(12, Math.min(100, Math.round(((s.totalInvoiceAmountIrr || 0) / maxVal) * 100))),
     }));
-  }, [salesInvoices]);
+  }, [salesInvoices, displayCurrency]);
 
   // Donut chart asset distribution
   const totalAssets = totalLiquidityIrr + totalInHandChequesIrr || 1;
@@ -628,9 +642,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <span className="text-[11px] text-slate-400 block font-medium">موجودی نقد و بانک در دسترس:</span>
             <div className="flex items-baseline gap-1 mt-1">
               <span className="text-2xl font-black font-mono tabular-nums tracking-tight text-white">
-                {(totalLiquidityIrr / 10).toLocaleString('fa-IR')}
+                {irrToDisplayAmount(totalLiquidityIrr, displayCurrency).toLocaleString('fa-IR')}
               </span>
-              <span className="text-xs text-slate-300 font-bold">تومان</span>
+              <span className="text-xs text-slate-300 font-bold">{currLabel}</span>
             </div>
           </div>
 
@@ -639,19 +653,19 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <div className="bg-slate-800/60 p-2 rounded-xl">
               <span className="text-[10px] text-slate-400 block">فروش دوره</span>
               <span className="font-mono font-black text-emerald-400 text-xs tabular-nums block mt-0.5">
-                {(totalSalesIrr / 10).toLocaleString('fa-IR')} <span className="text-[9px] font-normal">ت</span>
+                {irrToDisplayAmount(totalSalesIrr, displayCurrency).toLocaleString('fa-IR')} <span className="text-[9px] font-normal">{currShort}</span>
               </span>
             </div>
             <div className="bg-slate-800/60 p-2 rounded-xl">
               <span className="text-[10px] text-slate-400 block">مطالبات مشتری</span>
               <span className="font-mono font-black text-amber-300 text-xs tabular-nums block mt-0.5">
-                {(totalReceivablesIrr / 10).toLocaleString('fa-IR')} <span className="text-[9px] font-normal">ت</span>
+                {irrToDisplayAmount(totalReceivablesIrr, displayCurrency).toLocaleString('fa-IR')} <span className="text-[9px] font-normal">{currShort}</span>
               </span>
             </div>
             <div className="bg-slate-800/60 p-2 rounded-xl">
               <span className="text-[10px] text-slate-400 block">بدهی تأمین</span>
               <span className="font-mono font-black text-rose-300 text-xs tabular-nums block mt-0.5">
-                {(totalPayablesIrr / 10).toLocaleString('fa-IR')} <span className="text-[9px] font-normal">ت</span>
+                {irrToDisplayAmount(totalPayablesIrr, displayCurrency).toLocaleString('fa-IR')} <span className="text-[9px] font-normal">{currShort}</span>
               </span>
             </div>
           </div>
@@ -825,7 +839,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     <p className="text-[11px] text-slate-600 truncate">{item.descriptionFa}</p>
                     {item.amountToman !== undefined && (
                       <p className="text-[11px] font-mono font-black text-slate-800 tabular-nums">
-                        مبلغ: {item.amountToman.toLocaleString('fa-IR')} تومان
+                        مبلغ: {item.amountToman.toLocaleString('fa-IR')} {currLabel}
                       </p>
                     )}
                   </div>
@@ -955,8 +969,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <div className="space-y-1">
             <span className="text-slate-400 block text-[11px]">موجودی نقد و بانک در دسترس</span>
             <span className="font-mono font-black text-white text-sm sm:text-base tabular-nums block">
-              {(totalLiquidityIrr / 10).toLocaleString('fa-IR')}
-              <span className="text-[11px] text-slate-400 font-normal mr-1.5">تومان</span>
+              {irrToDisplayAmount(totalLiquidityIrr, displayCurrency).toLocaleString('fa-IR')}
+              <span className="text-[11px] text-slate-400 font-normal mr-1.5">{currLabel}</span>
             </span>
           </div>
 
@@ -1424,7 +1438,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     {item.amountToman !== undefined && (
                       <p className="text-xs font-mono font-black text-slate-900 tabular-nums pt-0.5">
                         مبلغ درگیر: {item.amountToman.toLocaleString('fa-IR')}{' '}
-                        <span className="text-[10px] font-normal text-slate-500">تومان</span>
+                        <span className="text-[10px] font-normal text-slate-500">{currLabel}</span>
                       </p>
                     )}
                   </div>
@@ -1627,102 +1641,107 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         <div className={`${widgets.quickShortcuts ? 'lg:col-span-3' : 'lg:col-span-4'} space-y-6`}>
           {/* 3. PRIMARY EXECUTIVE KPI METRIC CARDS */}
           {widgets.kpiCards && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-              {/* Card 1: Liquidity */}
-              <StatCard
-                title="کل نقدینگی و خزانه"
-                value={(totalLiquidityIrr / 10).toLocaleString('fa-IR')}
-                unit="تومان"
-                icon={<Landmark className="w-5 h-5" />}
-                color="emerald"
-                secondaryStats={[
-                  { label: 'بانک‌ها', value: `${Math.round((totalBankBalanceIrr / (totalLiquidityIrr || 1)) * 100)}%` },
-                  { label: 'صندوق‌ها', value: `${Math.round((totalCashBalanceIrr / (totalLiquidityIrr || 1)) * 100)}%` },
-                ]}
-                actionLabel="مدیریت حساب‌ها"
-                onClick={() => onNavigateTab('TREASURY')}
-                className={activePerspective === 'TREASURY' || activePerspective === 'ALL' ? '' : 'opacity-60'}
-              />
-
-              {/* Card 2: Total Sales */}
-              <StatCard
-                title={uiLabels.salesTabTitleFa}
-                value={(totalSalesIrr / 10).toLocaleString('fa-IR')}
-                unit="تومان"
-                icon={<ShoppingCart className="w-5 h-5" />}
-                color="blue"
-                subtitle={`${salesInvoices.length.toLocaleString('fa-IR')} فاکتور فروش ثبت‌شده`}
-                actionLabel={uiLabels.quickPosButtonLabelFa}
-                onClick={() => onNavigateTab('SALES')}
-                className={activePerspective === 'SALES' || activePerspective === 'ALL' ? '' : 'opacity-60'}
-              />
-
-              {/* Card 3: Receivables */}
-              <StatCard
-                title="مطالبات از خریداران"
-                value={(totalReceivablesIrr / 10).toLocaleString('fa-IR')}
-                unit="تومان"
-                icon={<Users className="w-5 h-5" />}
-                color="rose"
-                subtitle={`بدهی تأمین‌کننده: ${(totalPayablesIrr / 10).toLocaleString('fa-IR')} تومان`}
-                actionLabel="صورت‌حساب اشخاص"
-                onClick={() => onNavigateTab('PARTIES')}
-                className={activePerspective === 'SALES' || activePerspective === 'ALL' ? '' : 'opacity-60'}
-              />
-
-              {/* Card 4: Installation & Projects OR Purchases & Supply */}
-              {features.enableInstallationServices ? (
+            <CollapsibleReportSummary
+              label="خلاصه گزارش"
+              subtitleFa="کارت‌های شاخص کلیدی نقدینگی، فروش، مطالبات و انبار"
+            >
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                {/* Card 1: Liquidity */}
                 <StatCard
-                  title="پروژه‌های نصب دوربین"
-                  value={(activeProjects.length + activeJobs.length).toLocaleString('fa-IR')}
-                  unit="مورد فعال"
-                  icon={<Wrench className="w-5 h-5" />}
-                  color="cyan"
-                  subtitle="کارتابل نصابان و پیشرفت میدانی"
-                  actionLabel="مدیریت پروژه‌ها"
-                  onClick={() => onNavigateTab('INSTALLATION')}
-                  className={activePerspective === 'PROJECTS' || activePerspective === 'ALL' ? '' : 'opacity-60'}
+                  title="کل نقدینگی و خزانه"
+                  value={irrToDisplayAmount(totalLiquidityIrr, displayCurrency).toLocaleString('fa-IR')}
+                  unit={currLabel}
+                  icon={<Landmark className="w-5 h-5" />}
+                  color="emerald"
+                  secondaryStats={[
+                    { label: 'بانک‌ها', value: `${Math.round((totalBankBalanceIrr / (totalLiquidityIrr || 1)) * 100)}%` },
+                    { label: 'صندوق‌ها', value: `${Math.round((totalCashBalanceIrr / (totalLiquidityIrr || 1)) * 100)}%` },
+                  ]}
+                  actionLabel="مدیریت حساب‌ها"
+                  onClick={() => onNavigateTab('TREASURY')}
+                  className={activePerspective === 'TREASURY' || activePerspective === 'ALL' ? '' : 'opacity-60'}
                 />
-              ) : (
+
+                {/* Card 2: Total Sales */}
                 <StatCard
-                  title={uiLabels.purchasesTabTitleFa}
-                  value={(totalPurchasesIrr / 10).toLocaleString('fa-IR')}
-                  unit="تومان"
-                  icon={<ShoppingBag className="w-5 h-5" />}
-                  color="amber"
-                  subtitle={`${purchaseInvoices.length.toLocaleString('fa-IR')} فاکتور خرید دوره`}
-                  actionLabel="مدیریت خرید و ورود انبار"
-                  onClick={() => onNavigateTab('PURCHASES')}
-                  className={activePerspective === 'PURCHASES' || activePerspective === 'ALL' ? '' : 'opacity-60'}
+                  title={uiLabels.salesTabTitleFa}
+                  value={irrToDisplayAmount(totalSalesIrr, displayCurrency).toLocaleString('fa-IR')}
+                  unit={currLabel}
+                  icon={<ShoppingCart className="w-5 h-5" />}
+                  color="blue"
+                  subtitle={`${salesInvoices.length.toLocaleString('fa-IR')} فاکتور فروش ثبت‌شده`}
+                  actionLabel={uiLabels.quickPosButtonLabelFa}
+                  onClick={() => onNavigateTab('SALES')}
+                  className={activePerspective === 'SALES' || activePerspective === 'ALL' ? '' : 'opacity-60'}
                 />
-              )}
 
-              {/* Card 5: In-hand Cheques */}
-              <StatCard
-                title="چک‌های نزد صندوق"
-                value={(totalInHandChequesIrr / 10).toLocaleString('fa-IR')}
-                unit="تومان"
-                icon={<CreditCard className="w-5 h-5" />}
-                color="purple"
-                subtitle={`${inHandCheques.length.toLocaleString('fa-IR')} فقره چک دریافتنی`}
-                actionLabel="دفتر چک و سررسید"
-                onClick={() => onNavigateTab('TREASURY')}
-                className={activePerspective === 'TREASURY' || activePerspective === 'ALL' ? '' : 'opacity-60'}
-              />
+                {/* Card 3: Receivables */}
+                <StatCard
+                  title="مطالبات از خریداران"
+                  value={irrToDisplayAmount(totalReceivablesIrr, displayCurrency).toLocaleString('fa-IR')}
+                  unit={currLabel}
+                  icon={<Users className="w-5 h-5" />}
+                  color="rose"
+                  subtitle={`بدهی تأمین‌کننده: ${formatIrrDisplay(totalPayablesIrr, displayCurrency)}`}
+                  actionLabel="صورت‌حساب اشخاص"
+                  onClick={() => onNavigateTab('PARTIES')}
+                  className={activePerspective === 'SALES' || activePerspective === 'ALL' ? '' : 'opacity-60'}
+                />
 
-              {/* Card 6: Low Stock Alert */}
-              <StatCard
-                title="اقلام نیازمند سفارش"
-                value={lowStockItems.length.toLocaleString('fa-IR')}
-                unit="کالا"
-                icon={<AlertTriangle className="w-5 h-5" />}
-                color={lowStockItems.length > 0 ? 'amber' : 'slate'}
-                subtitle={lowStockItems.length > 0 ? 'کمتر از نقطه سفارش انبار' : 'موجودی انبار در حد مطلوب'}
-                actionLabel="کاردکس و انبارداری"
-                onClick={() => onNavigateTab('INVENTORY')}
-                className={activePerspective === 'INVENTORY' || activePerspective === 'ALL' ? '' : 'opacity-60'}
-              />
-            </div>
+                {/* Card 4: Installation & Projects OR Purchases & Supply */}
+                {features.enableInstallationServices ? (
+                  <StatCard
+                    title="پروژه‌های نصب دوربین"
+                    value={(activeProjects.length + activeJobs.length).toLocaleString('fa-IR')}
+                    unit="مورد فعال"
+                    icon={<Wrench className="w-5 h-5" />}
+                    color="cyan"
+                    subtitle="کارتابل نصابان و پیشرفت میدانی"
+                    actionLabel="مدیریت پروژه‌ها"
+                    onClick={() => onNavigateTab('INSTALLATION')}
+                    className={activePerspective === 'PROJECTS' || activePerspective === 'ALL' ? '' : 'opacity-60'}
+                  />
+                ) : (
+                  <StatCard
+                    title={uiLabels.purchasesTabTitleFa}
+                    value={irrToDisplayAmount(totalPurchasesIrr, displayCurrency).toLocaleString('fa-IR')}
+                    unit={currLabel}
+                    icon={<ShoppingBag className="w-5 h-5" />}
+                    color="amber"
+                    subtitle={`${purchaseInvoices.length.toLocaleString('fa-IR')} فاکتور خرید دوره`}
+                    actionLabel="مدیریت خرید و ورود انبار"
+                    onClick={() => onNavigateTab('PURCHASES')}
+                    className={activePerspective === 'PURCHASES' || activePerspective === 'ALL' ? '' : 'opacity-60'}
+                  />
+                )}
+
+                {/* Card 5: In-hand Cheques */}
+                <StatCard
+                  title="چک‌های نزد صندوق"
+                  value={irrToDisplayAmount(totalInHandChequesIrr, displayCurrency).toLocaleString('fa-IR')}
+                  unit={currLabel}
+                  icon={<CreditCard className="w-5 h-5" />}
+                  color="purple"
+                  subtitle={`${inHandCheques.length.toLocaleString('fa-IR')} فقره چک دریافتنی`}
+                  actionLabel="دفتر چک و سررسید"
+                  onClick={() => onNavigateTab('TREASURY')}
+                  className={activePerspective === 'TREASURY' || activePerspective === 'ALL' ? '' : 'opacity-60'}
+                />
+
+                {/* Card 6: Low Stock Alert */}
+                <StatCard
+                  title="اقلام نیازمند سفارش"
+                  value={lowStockItems.length.toLocaleString('fa-IR')}
+                  unit="کالا"
+                  icon={<AlertTriangle className="w-5 h-5" />}
+                  color={lowStockItems.length > 0 ? 'amber' : 'slate'}
+                  subtitle={lowStockItems.length > 0 ? 'کمتر از نقطه سفارش انبار' : 'موجودی انبار در حد مطلوب'}
+                  actionLabel="کاردکس و انبارداری"
+                  onClick={() => onNavigateTab('INVENTORY')}
+                  className={activePerspective === 'INVENTORY' || activePerspective === 'ALL' ? '' : 'opacity-60'}
+                />
+              </div>
+            </CollapsibleReportSummary>
           )}
 
           {/* EXECUTIVE BI: Server-Calculated Multi-Dimensional Metrics Panel */}
@@ -1794,11 +1813,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   <div className="p-3 bg-white border border-slate-200/90 rounded-xl space-y-1">
                     <span className="text-[11px] text-slate-500 block">سود ناخالص عملیاتی:</span>
                     <p className="text-base font-black text-emerald-700 font-mono tabular-nums">
-                      {Math.round(executiveBi.totalGrossProfitIrr / 10).toLocaleString('fa-IR')}
-                      <span className="text-[10px] font-normal text-slate-500 mr-1">تومان</span>
+                      {irrToDisplayAmount(executiveBi.totalGrossProfitIrr, displayCurrency).toLocaleString('fa-IR')}
+                      <span className="text-[10px] font-normal text-slate-500 mr-1">{currLabel}</span>
                     </p>
                     <span className="text-[10px] text-slate-400 block font-mono tabular-nums">
-                      درآمد: {Math.round(executiveBi.totalRevenueIrr / 10).toLocaleString('fa-IR')} تومان
+                      درآمد: {formatIrrDisplay(executiveBi.totalRevenueIrr, displayCurrency)}
                     </span>
                   </div>
 
@@ -1806,11 +1825,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   <div className="p-3 bg-white border border-slate-200/90 rounded-xl space-y-1">
                     <span className="text-[11px] text-slate-500 block">سود خالص دوره:</span>
                     <p className={`text-base font-black font-mono tabular-nums ${executiveBi.totalNetProfitIrr >= 0 ? 'text-indigo-700' : 'text-rose-700'}`}>
-                      {Math.round(executiveBi.totalNetProfitIrr / 10).toLocaleString('fa-IR')}
-                      <span className="text-[10px] font-normal text-slate-500 mr-1">تومان</span>
+                      {irrToDisplayAmount(executiveBi.totalNetProfitIrr, displayCurrency).toLocaleString('fa-IR')}
+                      <span className="text-[10px] font-normal text-slate-500 mr-1">{currLabel}</span>
                     </p>
                     <span className="text-[10px] text-slate-400 block font-mono tabular-nums">
-                      هزینه‌ها: {Math.round(executiveBi.totalOperatingExpensesIrr / 10).toLocaleString('fa-IR')} تومان
+                      هزینه‌ها: {formatIrrDisplay(executiveBi.totalOperatingExpensesIrr, displayCurrency)}
                     </span>
                   </div>
 
@@ -1829,8 +1848,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   <div className="p-3 bg-white border border-slate-200/90 rounded-xl space-y-1">
                     <span className="text-[11px] text-slate-500 block">ارزش ریالی موجودی کالا:</span>
                     <p className="text-base font-black text-slate-800 font-mono tabular-nums">
-                      {Math.round(executiveBi.inventoryValuationIrr / 10).toLocaleString('fa-IR')}
-                      <span className="text-[10px] font-normal text-slate-500 mr-1">تومان</span>
+                      {irrToDisplayAmount(executiveBi.inventoryValuationIrr, displayCurrency).toLocaleString('fa-IR')}
+                      <span className="text-[10px] font-normal text-slate-500 mr-1">{currLabel}</span>
                     </p>
                     <div className="flex items-center gap-1 text-[10px]">
                       <span className="text-slate-500">وضعیت نقدینگی:</span>
@@ -1872,7 +1891,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                             {item.titleFa}
                           </p>
                           <p className="text-[10px] text-slate-500 font-mono tabular-nums">
-                            {Math.round(item.revenueIrr / 10).toLocaleString('fa-IR')} تومان
+                            {formatIrrDisplay(item.revenueIrr, displayCurrency)}
                           </p>
                         </div>
                       ))}
@@ -1920,7 +1939,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       {salesChartData.map((d, index) => (
                         <div key={index} className="flex-1 flex flex-col items-center gap-2 group h-full justify-end">
                           <div className="opacity-0 group-hover:opacity-100 transition-opacity bg-slate-900 text-white text-[10px] px-2 py-1 rounded-md shadow-lg font-mono tabular-nums pointer-events-none whitespace-nowrap mb-1">
-                            {d.amountToman ? `${d.amountToman.toLocaleString('fa-IR')} تومان` : '۰ تومان'}
+                            {d.amountToman ? `${d.amountToman.toLocaleString('fa-IR')} ${currLabel}` : `۰ ${currLabel}`}
                           </div>
 
                           <div className="w-full max-w-[48px] bg-slate-100 rounded-t-xl overflow-hidden h-full flex items-end">
@@ -1945,7 +1964,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       <span>میانگین ارزش فاکتورها</span>
                     </div>
                     <span className="font-mono tabular-nums text-slate-700 font-bold">
-                      مجموع ۷ فاکتور اخیر: {salesChartData.reduce((s, x) => s + (x.amountToman || 0), 0).toLocaleString('fa-IR')} تومان
+                      مجموع ۷ فاکتور اخیر: {salesChartData.reduce((s, x) => s + (x.amountToman || 0), 0).toLocaleString('fa-IR')} {currLabel}
                     </span>
                   </div>
                 </Card>
@@ -2004,9 +2023,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       <div className="absolute text-center">
                         <span className="text-[10px] text-slate-400 font-bold block">مجموع نقدینگی</span>
                         <span className="text-sm font-black font-mono text-slate-900 block tabular-nums">
-                          {(totalAssets / 10).toLocaleString('fa-IR')}
+                          {irrToDisplayAmount(totalAssets, displayCurrency).toLocaleString('fa-IR')}
                         </span>
-                        <span className="text-[9px] text-slate-500">تومان</span>
+                        <span className="text-[9px] text-slate-500">{currLabel}</span>
                       </div>
                     </div>
                   </div>
@@ -2018,7 +2037,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         <span className="font-bold text-slate-800">حساب‌های بانکی ({bankAccounts.length})</span>
                       </div>
                       <span className="font-mono font-bold text-teal-800 tabular-nums">
-                        {(totalBankBalanceIrr / 10).toLocaleString('fa-IR')} ت ({bankPct}%)
+                        {irrToDisplayAmount(totalBankBalanceIrr, displayCurrency).toLocaleString('fa-IR')} {currShort} ({bankPct}%)
                       </span>
                     </div>
 
@@ -2028,7 +2047,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         <span className="font-bold text-slate-800">صندوق‌های نقدی ({cashBoxes.length})</span>
                       </div>
                       <span className="font-mono font-bold text-emerald-800 tabular-nums">
-                        {(totalCashBalanceIrr / 10).toLocaleString('fa-IR')} ت ({cashPct}%)
+                        {irrToDisplayAmount(totalCashBalanceIrr, displayCurrency).toLocaleString('fa-IR')} {currShort} ({cashPct}%)
                       </span>
                     </div>
 
@@ -2038,7 +2057,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         <span className="font-bold text-slate-800">چک‌های نزد صندوق ({inHandCheques.length})</span>
                       </div>
                       <span className="font-mono font-bold text-indigo-800 tabular-nums">
-                        {(totalInHandChequesIrr / 10).toLocaleString('fa-IR')} ت ({chequePct}%)
+                        {irrToDisplayAmount(totalInHandChequesIrr, displayCurrency).toLocaleString('fa-IR')} {currShort} ({chequePct}%)
                       </span>
                     </div>
                   </div>
@@ -2125,7 +2144,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         {act.amountToman !== undefined && (
                           <p className="font-mono font-black text-xs text-slate-900 tabular-nums">
                             {act.amountToman.toLocaleString('fa-IR')}{' '}
-                            <span className="text-[10px] font-normal text-slate-500">تومان</span>
+                            <span className="text-[10px] font-normal text-slate-500">{currLabel}</span>
                           </p>
                         )}
                         <span
@@ -2220,7 +2239,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         <TableHead>شماره فاکتور</TableHead>
                         <TableHead>خریدار / مشتری</TableHead>
                         <TableHead className="text-center">تاریخ صدور</TableHead>
-                        <TableHead numeric>مبلغ کل (تومان)</TableHead>
+                        <TableHead numeric>مبلغ کل ({currLabel})</TableHead>
                         <TableHead className="text-center">وضعیت تسویه</TableHead>
                         <TableHead className="text-center">عملیات</TableHead>
                       </TableRow>
@@ -2249,7 +2268,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                               {inv.dateJalali}
                             </TableCell>
                             <TableCell numeric className="text-left font-black text-slate-900">
-                              {(inv.totalInvoiceAmountIrr / 10).toLocaleString('fa-IR')}
+                              {irrToDisplayAmount(inv.totalInvoiceAmountIrr, displayCurrency).toLocaleString('fa-IR')}
                             </TableCell>
                             <TableCell className="text-center">
                               <Badge
@@ -2360,7 +2379,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                             <div className="pt-2 border-t border-slate-200/60 flex items-center justify-between text-[11px]">
                               <span className="text-slate-500">مبلغ قرارداد:</span>
                               <span className="font-mono font-black text-slate-900 tabular-nums">
-                                {(p.contractAmountIrr / 10).toLocaleString('fa-IR')} تومان
+                                {formatIrrDisplay(p.contractAmountIrr, displayCurrency)}
                               </span>
                             </div>
                           </div>
@@ -2420,7 +2439,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                           {salesInvoices.length} <span className="text-xs font-normal text-slate-500">فاکتور</span>
                         </p>
                         <p className="text-[11px] text-slate-500 tabular-nums">
-                          مجموع فروش: {(totalSalesIrr / 10).toLocaleString('fa-IR')} تومان
+                          مجموع فروش: {formatIrrDisplay(totalSalesIrr, displayCurrency)}
                         </p>
                       </div>
 
@@ -2453,7 +2472,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                           <span className="text-xs font-normal text-slate-500">مرکز تسویه</span>
                         </p>
                         <p className="text-[11px] text-slate-500 tabular-nums">
-                          موجودی نقد: {(totalCashBalanceIrr / 10).toLocaleString('fa-IR')} تومان
+                          موجودی نقد: {formatIrrDisplay(totalCashBalanceIrr, displayCurrency)}
                         </p>
                       </div>
                     </div>
@@ -2492,8 +2511,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                           <p className="text-[10px] text-slate-500 font-mono tabular-nums">حساب: {b.accountNumber}</p>
                         </div>
                         <div className="text-left font-mono font-black text-teal-800 text-xs tabular-nums">
-                          {(b.balanceIrr / 10).toLocaleString('fa-IR')}{' '}
-                          <span className="text-[10px] font-normal text-slate-500">تومان</span>
+                          {irrToDisplayAmount(b.balanceIrr, displayCurrency).toLocaleString('fa-IR')}{' '}
+                          <span className="text-[10px] font-normal text-slate-500">{currLabel}</span>
                         </div>
                       </div>
                     ))}
@@ -2508,8 +2527,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                           <p className="text-[10px] text-slate-500">صندوق نقدی فروشگاه</p>
                         </div>
                         <div className="text-left font-mono font-black text-slate-900 text-xs tabular-nums">
-                          {(c.balanceIrr / 10).toLocaleString('fa-IR')}{' '}
-                          <span className="text-[10px] font-normal text-slate-500">تومان</span>
+                          {irrToDisplayAmount(c.balanceIrr, displayCurrency).toLocaleString('fa-IR')}{' '}
+                          <span className="text-[10px] font-normal text-slate-500">{currLabel}</span>
                         </div>
                       </div>
                     ))}

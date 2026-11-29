@@ -22,6 +22,12 @@ import {
 import { Modal, Button, Input, Select, Badge } from '../ui';
 import { PriceInput } from '../PriceInput';
 import { QuickAddButton } from '../QuickMasterModal';
+import {
+  DisplayCurrencyMode,
+  displayAmountToIrr,
+  getCurrencyLabel,
+  irrToDisplayAmount,
+} from '../../utils/currencyUtils';
 
 interface ItemFormModalProps {
   isOpen: boolean;
@@ -58,6 +64,7 @@ interface ItemFormModalProps {
   isSubmitting: boolean;
   onQuickAdd: (type: 'CATEGORY' | 'WAREHOUSE' | 'BRAND' | 'UNIT') => void;
   enableHardwareMacTracking?: boolean;
+  displayCurrency?: DisplayCurrencyMode;
 }
 
 export const ItemFormModal: React.FC<ItemFormModalProps> = ({
@@ -74,8 +81,10 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({
   isSubmitting,
   onQuickAdd,
   enableHardwareMacTracking = true,
+  displayCurrency = 'IRT',
 }) => {
   const [activeSection, setActiveSection] = useState<'BASE' | 'PRICING' | 'TRACKING' | 'SPECS'>('BASE');
+  const currLabel = getCurrencyLabel(displayCurrency);
 
   return (
     <Modal
@@ -312,15 +321,15 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="p-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/30 space-y-2">
                 <label className="block text-xs font-extrabold text-slate-800 dark:text-slate-200">
-                  قیمت خرید پیش‌فرض (تومان):
+                  قیمت خرید پیش‌فرض ({currLabel}):
                 </label>
                 <PriceInput
-                  value={Math.round(formData.purchasePriceIrr / 10)}
+                  value={irrToDisplayAmount(formData.purchasePriceIrr, displayCurrency)}
                   onChange={(val) =>
-                    setFormData((prev: any) => ({ ...prev, purchasePriceIrr: val * 10 }))
+                    setFormData((prev: any) => ({ ...prev, purchasePriceIrr: displayAmountToIrr(val, displayCurrency) }))
                   }
                   className="w-full font-black text-slate-900 dark:text-slate-100"
-                  unit="تومان"
+                  unit={currLabel}
                 />
                 <span className="text-[11px] text-slate-500">
                   معادل {formData.purchasePriceIrr.toLocaleString('fa-IR')} ریال
@@ -329,15 +338,15 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({
 
               <div className="p-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/30 space-y-2">
                 <label className="block text-xs font-extrabold text-slate-800 dark:text-slate-200">
-                  قیمت فروش مصرف‌کننده (تومان):
+                  قیمت فروش مصرف‌کننده ({currLabel}):
                 </label>
                 <PriceInput
-                  value={Math.round(formData.salePriceIrr / 10)}
+                  value={irrToDisplayAmount(formData.salePriceIrr, displayCurrency)}
                   onChange={(val) =>
-                    setFormData((prev: any) => ({ ...prev, salePriceIrr: val * 10 }))
+                    setFormData((prev: any) => ({ ...prev, salePriceIrr: displayAmountToIrr(val, displayCurrency) }))
                   }
                   className="w-full font-black text-emerald-700 dark:text-emerald-400"
-                  unit="تومان"
+                  unit={currLabel}
                 />
                 <span className="text-[11px] text-slate-500">
                   معادل {formData.salePriceIrr.toLocaleString('fa-IR')} ریال

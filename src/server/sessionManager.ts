@@ -154,6 +154,17 @@ class SessionManager {
     return deleted;
   }
 
+  // Update active session user binding (e.g. after database restore)
+  public updateSessionUser(sessionId: string, user: UserRecord, roles: string[]): void {
+    const session = this.sessions.get(sessionId);
+    if (!session) return;
+    session.userId = user.id;
+    session.username = user.username;
+    session.roleCodes = roles;
+    session.installerPartyId = user.installerPartyId ?? null;
+    this.saveToDisk();
+  }
+
   // Terminate all sessions for a specific user (Password change / suspension)
   public destroyAllUserSessions(userId: number): number {
     let destroyed = 0;

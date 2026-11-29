@@ -21,6 +21,12 @@ import {
 import { Modal, Button, Input, Select, Badge } from '../ui';
 import { PriceInput } from '../PriceInput';
 import { QuickAddButton } from '../QuickMasterModal';
+import {
+  DisplayCurrencyMode,
+  displayAmountToIrr,
+  getCurrencyLabel,
+  irrToDisplayAmount,
+} from '../../utils/currencyUtils';
 
 interface InventoryDocModalProps {
   isOpen: boolean;
@@ -46,6 +52,7 @@ interface InventoryDocModalProps {
   isSubmitting: boolean;
   onQuickAdd: (type: 'WAREHOUSE' | 'PARTY') => void;
   enableHardwareMacTracking?: boolean;
+  displayCurrency?: DisplayCurrencyMode;
 }
 
 export const InventoryDocModal: React.FC<InventoryDocModalProps> = ({
@@ -60,8 +67,10 @@ export const InventoryDocModal: React.FC<InventoryDocModalProps> = ({
   isSubmitting,
   onQuickAdd,
   enableHardwareMacTracking = true,
+  displayCurrency = 'IRT',
 }) => {
   const selectedItem = items.find((i) => i.id === Number(docFormData.itemId));
+  const currLabel = getCurrencyLabel(displayCurrency);
 
   // Determine which warehouse is relevant based on docType
   const showSourceWarehouse =
@@ -287,15 +296,15 @@ export const InventoryDocModal: React.FC<InventoryDocModalProps> = ({
 
           <div>
             <label className="block text-xs font-extrabold text-slate-800 dark:text-slate-200 mb-1.5">
-              بهای واحد خرید/ارزیابی (تومان):
+              بهای واحد خرید/ارزیابی ({currLabel}):
             </label>
             <PriceInput
-              value={Math.round(docFormData.unitCostIrr / 10)}
+              value={irrToDisplayAmount(docFormData.unitCostIrr, displayCurrency)}
               onChange={(val) =>
-                setDocFormData((prev: any) => ({ ...prev, unitCostIrr: val * 10 }))
+                setDocFormData((prev: any) => ({ ...prev, unitCostIrr: displayAmountToIrr(val, displayCurrency) }))
               }
               className="w-full font-bold"
-              unit="تومان"
+              unit={currLabel}
             />
           </div>
         </div>

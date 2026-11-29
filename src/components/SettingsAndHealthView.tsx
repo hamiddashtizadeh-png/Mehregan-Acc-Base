@@ -47,6 +47,33 @@ import {
 import { PriceInput } from './PriceInput';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 import { Badge } from './ui';
+import { apiFetch } from '../utils/apiClient';
+
+async function parseJsonResponseSafe<T = Record<string, any>>(res: Response, fallbackMsg: string): Promise<T> {
+  const rawText = await res.text();
+  const trimmed = rawText.replace(/^\uFEFF/, '').trim();
+  if (!trimmed) {
+    if (!res.ok) throw new Error(`${fallbackMsg} (کد خطا: ${res.status})`);
+    return {} as T;
+  }
+  if (trimmed.startsWith('<') || /^<!doctype/i.test(trimmed) || /^<html/i.test(trimmed)) {
+    throw new Error(
+      res.status === 401
+        ? 'نشست کاربری منقضی شده است؛ لطفاً یک بار صفحه را رفرش کرده و مجدداً وارد شوید.'
+        : 'پاسخ سرور در قالب JSON نبود (صفحه HTML دریافت شد). لطفاً از اتصال به سرور اصلی برنامه مطمئن شوید و صفحه را رفرش کنید.'
+    );
+  }
+  let parsed: any;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch {
+    throw new Error(`${fallbackMsg} (ساختار پاسخ سرور معتبر نیست)`);
+  }
+  if (!res.ok || parsed?.ok === false) {
+    throw new Error(parsed?.messageFa || parsed?.error || fallbackMsg);
+  }
+  return parsed as T;
+}
 
 interface SettingsAndHealthViewProps {
   foundationData: FoundationDataResponse;
@@ -299,7 +326,10 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
     cashBoxesCount: number;
     warehousesCount: number;
     usersCount: number;
+    suspiciousTenXInvoicesCount?: number;
+    suspiciousTenXInvoiceNumbers?: string[];
   } | null>(null);
+  const [fixTenXOnRestore, setFixTenXOnRestore] = useState(true);
 
   const [companyName, setCompanyName] = useState(foundationData.settings.companyName);
   const [economicCode, setEconomicCode] = useState(foundationData.settings.economicCode);
@@ -1919,9 +1949,12 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
                     setIsDownloadingBackup(true);
                     setFeedbackMsg(null);
                     try {
-                      const res = await fetch('/api/settings/backup');
-                      const data = await res.json();
-                      if (!res.ok || !data.ok || !data.backup) {
+                      const res = await apiFetch('/api/settings/backup');
+                      const data = await parseJsonResponseSafe<{ ok: boolean; backup?: unknown; messageFa?: string }>(
+                        res,
+                        'خطا در تهیه فایل پشتیبان.'
+                      );
+                      if (!data.backup) {
                         throw new Error(data.messageFa || 'خطا در تهیه فایل پشتیبان.');
                       }
                       const jsonText = JSON.stringify(data.backup, null, 2);
@@ -1996,19 +2029,37 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
                       setIsPreviewingRestore(true);
                       setFeedbackMsg(null);
                       try {
-                        const text = await file.text();
-                        const parsed = JSON.parse(text);
-                        const res = await fetch('/api/settings/restore', {
+                        const rawText = await file.text();
+                        const cleaned = rawText.replace(/^\uFEFF/, '').trim();
+                        if (!cleaned) {
+                          throw new Error('فایل انتخاب‌شده خالی است.');
+                        }
+                        if (cleaned.startsWith('<') || /^<!doctype/i.test(cleaned) || /^<html/i.test(cleaned)) {
+                          throw new Error(
+                            'فایل انتخاب‌شده یک صفحه وب (HTML) است و فایل بکاپ JSON معتبر نیست. لطفاً فایل بکاپ اصلی با پسوند .json را انتخاب کنید.'
+                          );
+                        }
+                        let parsed: unknown;
+                        try {
+                          parsed = JSON.parse(cleaned);
+                        } catch {
+                          throw new Error('ساختار فایل JSON انتخاب‌شده معتبر نیست.');
+                        }
+
+                        const res = await apiFetch('/api/settings/restore', {
                           method: 'POST',
                           headers: { 'Content-Type': 'application/json' },
                           body: JSON.stringify({ backupPayload: parsed, previewOnly: true }),
                         });
-                        const data = await res.json();
-                        if (!res.ok || !data.ok) {
-                          throw new Error(data.messageFa || 'فایل انتخاب‌شده معتبر نیست.');
-                        }
+                        const data = await parseJsonResponseSafe<{
+                          ok: boolean;
+                          summary: NonNullable<typeof restorePreview>;
+                          messageFa: string;
+                        }>(res, 'فایل انتخاب‌شده معتبر نیست.');
+
                         setRestorePayload(parsed);
                         setRestorePreview(data.summary);
+                        setFixTenXOnRestore((data.summary?.suspiciousTenXInvoicesCount || 0) > 0);
                         setFeedbackMsg({ type: 'SUCCESS', textFa: data.messageFa });
                       } catch (err: unknown) {
                         setRestoreFileName('');
@@ -2024,7 +2075,7 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
                 </label>
 
                 {restorePreview && (
-                  <div className="rounded-xl border border-blue-200 dark:border-blue-800 bg-blue-50/60 dark:bg-blue-950/30 p-3.5 text-xs space-y-2">
+                  <div className="rounded-xl border border-blue-200 dark:border-blue-800 bg-blue-50/60 dark:bg-blue-950/30 p-3.5 text-xs space-y-2.5">
                     <div className="flex items-center justify-between font-black text-blue-900 dark:text-blue-200">
                       <span>پیش‌نمایش بکاپ: {restorePreview.companyName}</span>
                       <span className="font-mono text-[10px]">
@@ -2039,8 +2090,25 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
                       <div>اسناد: {restorePreview.accountingDocumentsCount.toLocaleString('fa-IR')}</div>
                       <div>بانک: {restorePreview.bankAccountsCount.toLocaleString('fa-IR')}</div>
                     </div>
+
+                    {(restorePreview.suspiciousTenXInvoicesCount || 0) > 0 && (
+                      <label className="flex items-start gap-2 p-2.5 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 cursor-pointer text-[11px] text-amber-900 dark:text-amber-200">
+                        <input
+                          type="checkbox"
+                          checked={fixTenXOnRestore}
+                          onChange={(e) => setFixTenXOnRestore(e.target.checked)}
+                          className="mt-0.5 rounded text-amber-600 focus:ring-amber-500"
+                        />
+                        <span>
+                          <strong>تصحیح خودکار مغایرت ۱۰ برابری اسکن قبلی:</strong>{' '}
+                          {restorePreview.suspiciousTenXInvoicesCount?.toLocaleString('fa-IR')} فاکتور خرید اسکن‌شده قدیمی (
+                          {restorePreview.suspiciousTenXInvoiceNumbers?.join('، ')}) با خطای ۱۰ برابری ریال/تومان شناسایی شد. با فعال بودن این گزینه، مبالغ فاکتور، قیمت کالاها و حساب تأمین‌کننده هنگام بازگردانی به ریال صحیح (÷۱۰) و مانده اشخاص بازمحاسبه می‌شود.
+                        </span>
+                      </label>
+                    )}
+
                     <p className="text-[10px] text-emerald-700 dark:text-emerald-300 font-bold">
-                      پیش از بازگردانی، یک نسخه ایمنی خودکار از اطلاعات فعلی روی سرور ذخیره می‌شود.
+                      پیش از بازگردانی، یک نسخه ایمنی خودکار از اطلاعات فعلی روی سرور ذخیره و مانده حساب اشخاص بازمحاسبه می‌شود.
                     </p>
                   </div>
                 )}
@@ -2068,18 +2136,33 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
                     setIsExecutingRestore(true);
                     setFeedbackMsg(null);
                     try {
-                      const res = await fetch('/api/settings/restore', {
+                      const res = await apiFetch('/api/settings/restore', {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ backupPayload: restorePayload, previewOnly: false }),
+                        body: JSON.stringify({
+                          backupPayload: restorePayload,
+                          previewOnly: false,
+                          fixTenXScanInflation: fixTenXOnRestore,
+                        }),
                       });
-                      const data = await res.json();
-                      if (!res.ok || !data.ok) {
-                        throw new Error(data.messageFa || 'خطا در بازگردانی اطلاعات.');
-                      }
+                      const data = await parseJsonResponseSafe<{
+                        ok: boolean;
+                        messageFa: string;
+                        foundationData?: FoundationDataResponse;
+                      }>(
+                        res,
+                        'خطا در بازگردانی اطلاعات.'
+                      );
                       setRestoreFileName('');
                       setRestorePayload(null);
                       setRestorePreview(null);
+                      if (data.foundationData) {
+                        window.dispatchEvent(
+                          new CustomEvent('mehregan:foundation-data-replace', {
+                            detail: data.foundationData,
+                          })
+                        );
+                      }
                       setFeedbackMsg({ type: 'SUCCESS', textFa: data.messageFa });
                       await onRefresh();
                     } catch (err: unknown) {
@@ -2139,7 +2222,7 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
               }
 
               try {
-                const res = await fetch('/api/settings/reset-database', {
+                const res = await apiFetch('/api/settings/reset-database', {
                   method: 'POST',
                   headers: { 'Content-Type': 'application/json' },
                   body: JSON.stringify({
@@ -2149,16 +2232,18 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
                     factoryReset: wipeType === 'FACTORY_RESET',
                   }),
                 });
-                const data = await res.json();
-                if (data.ok) {
-                  setFeedbackMsg({ type: 'SUCCESS', textFa: data.messageFa });
-                  form.reset();
-                  await onRefresh();
-                } else {
-                  setFeedbackMsg({ type: 'ERROR', textFa: data.messageFa || 'خطا در پاکسازی دیتابیس' });
-                }
-              } catch {
-                setFeedbackMsg({ type: 'ERROR', textFa: 'خطا در ارسال درخواست پاکسازی' });
+                const data = await parseJsonResponseSafe<{ ok: boolean; messageFa: string }>(
+                  res,
+                  'خطا در پاکسازی دیتابیس'
+                );
+                setFeedbackMsg({ type: 'SUCCESS', textFa: data.messageFa });
+                form.reset();
+                await onRefresh();
+              } catch (err: unknown) {
+                setFeedbackMsg({
+                  type: 'ERROR',
+                  textFa: err instanceof Error ? err.message : 'خطا در ارسال درخواست پاکسازی',
+                });
               }
             }}
             className="space-y-4 text-xs"

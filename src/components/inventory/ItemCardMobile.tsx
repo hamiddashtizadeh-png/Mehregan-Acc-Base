@@ -12,6 +12,12 @@ import {
 } from 'lucide-react';
 import { ItemRecord, ItemCategoryRecord, ItemBrandRecord } from '../../types/foundation';
 import { Button, Badge } from '../ui';
+import {
+  DisplayCurrencyMode,
+  getCurrencyLabel,
+  getCurrencyShortLabel,
+  irrToDisplayAmount,
+} from '../../utils/currencyUtils';
 
 interface ItemCardMobileProps {
   item: ItemRecord;
@@ -21,6 +27,7 @@ interface ItemCardMobileProps {
   onEdit: (item: ItemRecord) => void;
   onToggleStatus: (item: ItemRecord) => void;
   onDelete: (item: ItemRecord) => void;
+  displayCurrency?: DisplayCurrencyMode;
 }
 
 export const ItemCardMobile: React.FC<ItemCardMobileProps> = ({
@@ -31,9 +38,12 @@ export const ItemCardMobile: React.FC<ItemCardMobileProps> = ({
   onEdit,
   onToggleStatus,
   onDelete,
+  displayCurrency = 'IRT',
 }) => {
   const isLowStock = item.isLowStock;
   const totalStock = item.totalStock ?? 0;
+  const currLabel = getCurrencyLabel(displayCurrency);
+  const currShort = getCurrencyShortLabel(displayCurrency);
 
   return (
     <div className="p-4 rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs space-y-3 transition-all hover:border-slate-300 dark:hover:border-slate-700">
@@ -128,11 +138,11 @@ export const ItemCardMobile: React.FC<ItemCardMobileProps> = ({
         <div className="p-2 rounded-xl bg-slate-50 dark:bg-slate-800/40 text-left">
           <span className="text-[10px] text-slate-400 block mb-0.5 text-right">قیمت فروش:</span>
           <div className="text-left font-mono font-black text-sm text-emerald-700 dark:text-emerald-400">
-            {(item.salePriceIrr / 10).toLocaleString('fa-IR')}{' '}
-            <span className="text-[10px] text-slate-500 font-sans font-normal">تومان</span>
+            {irrToDisplayAmount(item.salePriceIrr || 0, displayCurrency).toLocaleString('fa-IR')}{' '}
+            <span className="text-[10px] text-slate-500 font-sans font-normal">{currLabel}</span>
           </div>
           <div className="text-left font-mono text-[10px] text-slate-400 mt-0.5">
-            خرید: {(item.purchasePriceIrr / 10).toLocaleString('fa-IR')} ت
+            خرید: {irrToDisplayAmount(item.purchasePriceIrr || 0, displayCurrency).toLocaleString('fa-IR')} {currShort}
           </div>
         </div>
       </div>

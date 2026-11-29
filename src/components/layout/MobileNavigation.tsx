@@ -29,6 +29,7 @@ import {
   ChevronLeft,
   Bot,
   FileCheck2,
+  BarChart3,
 } from 'lucide-react';
 import { WorkspaceTab } from './types';
 import { FoundationDataResponse, resolveIndustryUiLabels } from '../../types/foundation';
@@ -231,6 +232,14 @@ export const MobileNavigation: React.FC<MobileNavigationProps> = ({
         icon: BookOpen,
         groupFa: 'مالی و خزانه',
         visible: enableDoubleEntryAccounting || activeTab === 'ACCOUNTING',
+      },
+      {
+        id: 'REPORTS_HUB',
+        titleFa: 'مرکز گزارش‌های جامع',
+        subFa: 'فروش، خرید، انبار، اشخاص، خزانه و سود و زیان',
+        icon: BarChart3,
+        groupFa: 'گزارش‌ها و تحلیل‌ها',
+        visible: true,
       },
       {
         id: 'GOLD_DUAL_LEDGER',

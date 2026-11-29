@@ -28,6 +28,7 @@ import {
 import { printHtmlContent } from '../utils/printUtils';
 import { GoldColleagueTradeModal } from './GoldColleagueTradeModal';
 import { PriceInput } from './PriceInput';
+import { CollapsibleReportSummary } from './ui';
 
 interface GoldDualLedgerViewProps {
   foundationData: FoundationDataResponse;
@@ -411,95 +412,100 @@ export const GoldDualLedgerView: React.FC<GoldDualLedgerViewProps> = ({
 
       {/* KPI Cards: Gold Balance vs Rial Balance */}
       {ledgerData && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          {/* Card 1: Gold Balance */}
-          <div className="bg-gradient-to-br from-amber-500/10 via-amber-500/5 to-white p-4 rounded-2xl border border-amber-300 shadow-xs">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-amber-900 flex items-center gap-1.5">
-                <Coins className="w-4 h-4 text-amber-600" />
-                مانده وزنی طلا (گرم ۷۵۰)
-              </span>
-              <span
-                className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                  ledgerData.summary.goldBalanceGrams > 0
-                    ? 'bg-amber-100 text-amber-900 border border-amber-200'
-                    : ledgerData.summary.goldBalanceGrams < 0
-                    ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
-                    : 'bg-slate-100 text-slate-700'
-                }`}
-              >
-                {ledgerData.summary.goldBalanceStatusFa}
-              </span>
+        <CollapsibleReportSummary
+          label="خلاصه گزارش"
+          subtitleFa="مانده وزنی طلا، مانده دفتری ریالی و حجم مبادلات"
+        >
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            {/* Card 1: Gold Balance */}
+            <div className="bg-gradient-to-br from-amber-500/10 via-amber-500/5 to-white p-4 rounded-2xl border border-amber-300 shadow-xs">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-amber-900 flex items-center gap-1.5">
+                  <Coins className="w-4 h-4 text-amber-600" />
+                  مانده وزنی طلا (گرم ۷۵۰)
+                </span>
+                <span
+                  className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                    ledgerData.summary.goldBalanceGrams > 0
+                      ? 'bg-amber-100 text-amber-900 border border-amber-200'
+                      : ledgerData.summary.goldBalanceGrams < 0
+                      ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                      : 'bg-slate-100 text-slate-700'
+                  }`}
+                >
+                  {ledgerData.summary.goldBalanceStatusFa}
+                </span>
+              </div>
+              <p className="text-xl font-black text-amber-950 font-mono mt-2">
+                {ledgerData.summary.goldBalanceGrams.toFixed(3)}{' '}
+                <span className="text-xs font-sans font-normal text-amber-800">گرم طلا ۱۸</span>
+              </p>
+              <p className="text-[10px] text-slate-500 mt-1 font-mono">
+                معادل ریالی با مظنه روز: ~
+                {(
+                  (ledgerData.summary.goldBalanceGrams * 3650000)
+                ).toLocaleString('fa-IR')}{' '}
+                تومان
+              </p>
             </div>
-            <p className="text-xl font-black text-amber-950 font-mono mt-2">
-              {ledgerData.summary.goldBalanceGrams.toFixed(3)}{' '}
-              <span className="text-xs font-sans font-normal text-amber-800">گرم طلا ۱۸</span>
-            </p>
-            <p className="text-[10px] text-slate-500 mt-1 font-mono">
-              معادل ریالی با مظنه روز: ~
-              {(
-                (ledgerData.summary.goldBalanceGrams * 3650000)
-              ).toLocaleString('fa-IR')}{' '}
-              تومان
-            </p>
-          </div>
 
-          {/* Card 2: Monetary Balance */}
-          <div className="bg-gradient-to-br from-emerald-500/10 via-emerald-500/5 to-white p-4 rounded-2xl border border-emerald-300 shadow-xs">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-emerald-900 flex items-center gap-1.5">
-                <CreditCard className="w-4 h-4 text-emerald-600" />
-                مانده حساب دفتری (ریالی)
-              </span>
-              <span
-                className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                  ledgerData.summary.netBalanceIrr > 0
-                    ? 'bg-rose-100 text-rose-800'
-                    : ledgerData.summary.netBalanceIrr < 0
-                    ? 'bg-emerald-100 text-emerald-800'
-                    : 'bg-slate-100 text-slate-700'
-                }`}
-              >
-                {ledgerData.summary.rialBalanceStatusFa}
-              </span>
+            {/* Card 2: Monetary Balance */}
+            <div className="bg-gradient-to-br from-emerald-500/10 via-emerald-500/5 to-white p-4 rounded-2xl border border-emerald-300 shadow-xs">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-emerald-900 flex items-center gap-1.5">
+                  <CreditCard className="w-4 h-4 text-emerald-600" />
+                  مانده حساب دفتری (ریالی)
+                </span>
+                <span
+                  className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                    ledgerData.summary.netBalanceIrr > 0
+                      ? 'bg-rose-100 text-rose-800'
+                      : ledgerData.summary.netBalanceIrr < 0
+                      ? 'bg-emerald-100 text-emerald-800'
+                      : 'bg-slate-100 text-slate-700'
+                  }`}
+                >
+                  {ledgerData.summary.rialBalanceStatusFa}
+                </span>
+              </div>
+              <p className="text-xl font-black text-emerald-950 font-mono mt-2">
+                {ledgerData.summary.netBalanceToman.toLocaleString('fa-IR')}{' '}
+                <span className="text-xs font-sans font-normal text-slate-500">تومان</span>
+              </p>
+              <p className="text-[10px] text-slate-500 mt-1 font-mono">
+                {ledgerData.summary.netBalanceIrr.toLocaleString('fa-IR')} ریال
+              </p>
             </div>
-            <p className="text-xl font-black text-emerald-950 font-mono mt-2">
-              {ledgerData.summary.netBalanceToman.toLocaleString('fa-IR')}{' '}
-              <span className="text-xs font-sans font-normal text-slate-500">تومان</span>
-            </p>
-            <p className="text-[10px] text-slate-500 mt-1 font-mono">
-              {ledgerData.summary.netBalanceIrr.toLocaleString('fa-IR')} ریال
-            </p>
-          </div>
 
-          {/* Card 3: Total Gold Volume */}
-          <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs">
-            <span className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
-              <TrendingUp className="w-4 h-4 text-blue-600" />
-              حجم کل مبادلات وزنی طلا
-            </span>
-            <p className="text-xl font-black text-slate-900 font-mono mt-2">
-              {ledgerData.summary.totalGoldTradedGrams.toFixed(3)}{' '}
-              <span className="text-xs font-sans font-normal text-slate-500">گرم ۷۵۰</span>
-            </p>
-            <p className="text-[10px] text-slate-500 mt-1">
-              مجموع تراکنش‌های وزنی بدون ریال و با ریال
-            </p>
-          </div>
+            {/* Card 3: Total Gold Volume */}
+            <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs">
+              <span className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+                <TrendingUp className="w-4 h-4 text-blue-600" />
+                حجم کل مبادلات وزنی طلا
+              </span>
+              <p className="text-xl font-black text-slate-900 font-mono mt-2">
+                {ledgerData.summary.totalGoldTradedGrams.toFixed(3)}{' '}
+                <span className="text-xs font-sans font-normal text-slate-500">گرم ۷۵۰</span>
+              </p>
+              <p className="text-[10px] text-slate-500 mt-1">
+                مجموع تراکنش‌های وزنی بدون ریال و با ریال
+              </p>
+            </div>
 
-          {/* Card 4: Transactions Count */}
-          <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs">
-            <span className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
-              <FileText className="w-4 h-4 text-purple-600" />
-              تعداد اسناد و مبادلات
-            </span>
-            <p className="text-xl font-black text-slate-900 font-mono mt-2">
-              {ledgerData.ledgerItems.length}{' '}
-              <span className="text-xs font-sans font-normal text-slate-500">سند مالی و وزنی</span>
-            </p>
-            <p className="text-[10px] text-slate-500 mt-1">گردش جامع طلا و ریال</p>
+            {/* Card 4: Transactions Count */}
+            <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs">
+              <span className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+                <FileText className="w-4 h-4 text-purple-600" />
+                تعداد اسناد و مبادلات
+              </span>
+              <p className="text-xl font-black text-slate-900 font-mono mt-2">
+                {ledgerData.ledgerItems.length}{' '}
+                <span className="text-xs font-sans font-normal text-slate-500">سند مالی و وزنی</span>
+              </p>
+              <p className="text-[10px] text-slate-500 mt-1">گردش جامع طلا و ریال</p>
+            </div>
           </div>
-        </div>
+        </CollapsibleReportSummary>
       )}
 
       {/* Detailed Dual Ledger Table */}
