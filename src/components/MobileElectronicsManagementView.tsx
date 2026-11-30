@@ -37,7 +37,7 @@ import {
   MobileDeviceCondition,
 } from '../types/foundation';
 import { printHtmlContent } from '../utils/printUtils';
-import { Card, Button } from './ui';
+import { Card, Button, FeedbackDialog } from './ui';
 import { PriceInput } from './PriceInput';
 
 interface MobileElectronicsManagementViewProps {
@@ -479,31 +479,7 @@ export const MobileElectronicsManagementView: React.FC<MobileElectronicsManageme
       </div>
 
       {/* Feedback Message */}
-      {feedback && (
-        <div
-          className={`p-4 rounded-2xl flex items-center justify-between text-xs font-bold animate-in fade-in shadow-xs ${
-            feedback.type === 'success'
-              ? 'bg-emerald-50 border border-emerald-300 text-emerald-900'
-              : 'bg-rose-50 border border-rose-300 text-rose-900'
-          }`}
-        >
-          <div className="flex items-center gap-2.5">
-            {feedback.type === 'success' ? (
-              <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
-            ) : (
-              <AlertCircle className="w-5 h-5 text-rose-600 shrink-0" />
-            )}
-            <span className="leading-relaxed">{feedback.message}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setFeedback(null)}
-            className="hover:opacity-75 cursor-pointer font-black text-sm px-2"
-          >
-            ✕
-          </button>
-        </div>
-      )}
+      <FeedbackDialog feedback={feedback} onClose={() => setFeedback(null)} />
 
       {/* ========================================================================= */}
       {/* SECTION 1: REPAIR WORKBENCH (کارتابل پذیرش و کارگاه تعمیرات) */}

@@ -26,8 +26,13 @@ import {
   ServiceSparePartLine,
 } from '../types/foundation';
 import { printHtmlContent } from '../utils/printUtils';
-import { Card, Button } from './ui';
+import { getTodayJalali } from '../utils/jalaliDate';
+import { Card, Button, JalaliDatePicker, FeedbackDialog } from './ui';
 import { PriceInput } from './PriceInput';
+import {
+  ServiceItemsChecklistEditor,
+  EditableServiceItemRow,
+} from './services/ServiceItemsChecklistEditor';
 
 interface ServicesContractingViewProps {
   foundationData: FoundationDataResponse;
@@ -41,14 +46,22 @@ export const ServicesContractingView: React.FC<ServicesContractingViewProps> = (
   const [activeSubTab, setActiveSubTab] = useState<'NEW_TICKET' | 'TICKETS_LIST' | 'TECHNICIANS_LIST' | 'ACCOUNTING_MAP'>('NEW_TICKET');
 
   // Form State
-  const [customerId, setCustomerId] = useState<number>(foundationData.parties?.[0]?.id || 1);
-  const [ticketTitle, setTicketTitle] = useState('رفع نویز و قطعی مانیتورینگ سالن کنفرانس');
-  const [ticketDescription, setTicketDescription] = useState('تصویر دوربین شماره ۳ و ۵ دچار نویز و پرش است و نیاز به تعویض فیش و تست کابل شبکه دارد.');
-  const [priority, setPriority] = useState<JobTicketPriority>('URGENT');
-  const [technicianId, setTechnicianId] = useState<number>(3); // مهندس علی میرزایی
-  const [laborFeeIrr, setLaborFeeIrr] = useState<number>(4500000);
-  const [dateJalali, setDateJalali] = useState('1405/01/26');
-  const [dueDateJalali, setDueDateJalali] = useState('1405/01/29');
+  const customerParties = (foundationData.parties || []).filter(
+    (p) => p.roles?.includes('CUSTOMER') || p.primaryType === 'CUSTOMER'
+  );
+  const [customerId, setCustomerId] = useState<number>(
+    customerParties[0]?.id || foundationData.parties?.[0]?.id || 1
+  );
+  const [ticketTitle, setTicketTitle] = useState('');
+  const [ticketDescription, setTicketDescription] = useState('');
+  const [priority, setPriority] = useState<JobTicketPriority>('NORMAL');
+  const [technicianId, setTechnicianId] = useState<number>(3);
+  const [laborFeeIrr, setLaborFeeIrr] = useState<number>(0);
+  const [dateJalali, setDateJalali] = useState(() => getTodayJalali());
+  const [dueDateJalali, setDueDateJalali] = useState(() => getTodayJalali());
+  const [newTicketParts, setNewTicketParts] = useState<EditableServiceItemRow[]>([]);
+  const [saveNewTicketAsTemplate, setSaveNewTicketAsTemplate] = useState(false);
+  const [newTicketTemplateName, setNewTicketTemplateName] = useState('');
 
   // Feedback State
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -61,11 +74,138 @@ export const ServicesContractingView: React.FC<ServicesContractingViewProps> = (
 
   // Add Spare Parts Modal
   const [selectedTicketForParts, setSelectedTicketForParts] = useState<ServiceJobTicketRecord | null>(null);
+  const [partEntryMode, setPartEntryMode] = useState<'CATALOG' | 'MANUAL'>('CATALOG');
   const [selectedPartItemId, setSelectedPartItemId] = useState<number>(foundationData.items?.[0]?.id || 1);
+  const [manualPartTitleFa, setManualPartTitleFa] = useState<string>('');
+  const [manualPartUnitFa, setManualPartUnitFa] = useState<string>('عدد');
+  const [manualPartPriceIrr, setManualPartPriceIrr] = useState<number>(0);
   const [partQuantity, setPartQuantity] = useState<number>(2);
 
   // Inspected Invoice/Accounting Ticket Modal
   const [inspectedTicket, setInspectedTicket] = useState<ServiceJobTicketRecord | null>(null);
+
+  // Edit & Merge state
+  const [selectedTicketIds, setSelectedTicketIds] = useState<number[]>([]);
+  const [editingTicket, setEditingTicket] = useState<ServiceJobTicketRecord | null>(null);
+  const [editTitle, setEditTitle] = useState('');
+  const [editDescription, setEditDescription] = useState('');
+  const [editPriority, setEditPriority] = useState<JobTicketPriority>('NORMAL');
+  const [editTechnicianId, setEditTechnicianId] = useState<number>(0);
+  const [editLaborFee, setEditLaborFee] = useState<number>(0);
+  const [editCustomerId, setEditCustomerId] = useState<number>(1);
+  const [editDate, setEditDate] = useState('');
+  const [editDueDate, setEditDueDate] = useState('');
+  const [editStatus, setEditStatus] = useState<JobTicketStatus>('OPEN');
+  const [editTicketParts, setEditTicketParts] = useState<EditableServiceItemRow[]>([]);
+  const [saveEditTicketTemplate, setSaveEditTicketTemplate] = useState(false);
+  const [editTicketTemplateName, setEditTicketTemplateName] = useState('');
+
+  const handleOpenEdit = (t: ServiceJobTicketRecord) => {
+    setEditingTicket(t);
+    setEditTitle(t.titleFa);
+    setEditDescription(t.descriptionFa);
+    setEditPriority(t.priority);
+    setEditTechnicianId(t.technicianId || technicians[0]?.id || 1);
+    setEditLaborFee(t.laborFeeIrr);
+    setEditCustomerId(t.customerId);
+    setEditDate(t.dateJalali);
+    setEditDueDate(t.dueDateJalali || '');
+    setEditStatus(t.status);
+    setEditTicketParts(
+      (t.spareParts || []).map((p) => ({
+        itemId: Number(p.itemId) || 0,
+        itemTitleFa: p.itemTitleFa,
+        quantity: Number(p.quantity) || 1,
+        unitFa: p.unitFa || 'عدد',
+        unitPriceIrr: Number(p.unitPriceIrr) || 0,
+      }))
+    );
+    setSaveEditTicketTemplate(false);
+    setEditTicketTemplateName('');
+  };
+
+  const handleSaveEditTicket = async () => {
+    if (!editingTicket) return;
+    try {
+      setIsSubmitting(true);
+      const formattedParts = editTicketParts
+        .filter((p) => p.itemTitleFa.trim().length > 0)
+        .map((p) => ({
+          itemId: p.itemId || 0,
+          itemTitleFa: p.itemTitleFa.trim(),
+          quantity: Math.max(0.01, Number(p.quantity) || 1),
+          unitFa: p.unitFa || 'عدد',
+          unitPriceIrr: Math.max(0, Number(p.unitPriceIrr) || 0),
+          totalPriceIrr: Math.max(0.01, Number(p.quantity) || 1) * Math.max(0, Number(p.unitPriceIrr) || 0),
+        }));
+
+      const res = await fetch(`/api/services/tickets/${editingTicket.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          titleFa: editTitle,
+          descriptionFa: editDescription,
+          priority: editPriority,
+          technicianId: editTechnicianId,
+          laborFeeIrr: editLaborFee,
+          customerId: editCustomerId,
+          dateJalali: editDate,
+          dueDateJalali: editDueDate,
+          status: editStatus,
+          spareParts: formattedParts,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        throw new Error(data.messageFa || 'خطا در ویرایش تیکت کار');
+      }
+
+      if (saveEditTicketTemplate && formattedParts.length > 0) {
+        await fetch('/api/services/item-templates', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            titleFa: (editTicketTemplateName || editTitle || editingTicket.titleFa).trim(),
+            items: formattedParts,
+          }),
+        }).catch(() => {});
+      }
+
+      setSuccessMessage(`تیکت کار ${data.ticket.ticketNumber} با موفقیت ویرایش شد.`);
+      setEditingTicket(null);
+      await onRefresh();
+    } catch (err: unknown) {
+      setErrorMessage(err instanceof Error ? err.message : 'خطای ارتباط با سرور');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleMergeTickets = async () => {
+    if (selectedTicketIds.length === 0) {
+      setErrorMessage('لطفاً حداقل یک تیکت را برای ادغام در فاکتور انتخاب کنید.');
+      return;
+    }
+    try {
+      setIsSubmitting(true);
+      const res = await fetch('/api/services/tickets/merge-invoice', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ticketIds: selectedTicketIds }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        throw new Error(data.messageFa || 'خطا در ادغام تیکت‌ها و صدور فاکتور');
+      }
+      setSuccessMessage(`صورت‌حساب ادغامی رسمی شماره ${data.salesInvoice.invoiceNumber} با موفقیت صادر شد.`);
+      setSelectedTicketIds([]);
+      await onRefresh();
+    } catch (err: unknown) {
+      setErrorMessage(err instanceof Error ? err.message : 'خطای ارتباط با سرور');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
 
   const tickets = foundationData.serviceJobTickets || [];
   const technicians = (foundationData.parties || []).filter(
@@ -97,6 +237,21 @@ export const ServicesContractingView: React.FC<ServicesContractingViewProps> = (
       setErrorMessage(null);
       setSuccessMessage(null);
 
+      const formattedParts = newTicketParts
+        .filter((p) => p.itemTitleFa.trim().length > 0)
+        .map((p) => {
+          const qty = Math.max(0.01, Number(p.quantity) || 1);
+          const unitPrice = Math.max(0, Number(p.unitPriceIrr) || 0);
+          return {
+            itemId: p.itemId || 0,
+            itemTitleFa: p.itemTitleFa.trim(),
+            quantity: qty,
+            unitFa: p.unitFa || 'عدد',
+            unitPriceIrr: unitPrice,
+            totalPriceIrr: qty * unitPrice,
+          };
+        });
+
       const res = await fetch('/api/services/tickets', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -109,6 +264,7 @@ export const ServicesContractingView: React.FC<ServicesContractingViewProps> = (
           laborFeeIrr,
           dateJalali,
           dueDateJalali,
+          spareParts: formattedParts,
         }),
       });
 
@@ -117,7 +273,24 @@ export const ServicesContractingView: React.FC<ServicesContractingViewProps> = (
         throw new Error(data.messageFa || 'خطا در ثبت تیکت کار');
       }
 
+      if (saveNewTicketAsTemplate && formattedParts.length > 0) {
+        await fetch('/api/services/item-templates', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            titleFa: (newTicketTemplateName || ticketTitle).trim() || `الگوی ${data.ticket?.ticketNumber}`,
+            items: formattedParts,
+          }),
+        }).catch(() => {});
+      }
+
       setSuccessMessage(`تیکت کار ${data.ticket?.ticketNumber} با موفقیت ثبت و به تکنسین ارجاع گردید.`);
+      setTicketTitle('');
+      setTicketDescription('');
+      setLaborFeeIrr(0);
+      setNewTicketParts([]);
+      setSaveNewTicketAsTemplate(false);
+      setNewTicketTemplateName('');
       await onRefresh();
       setActiveSubTab('TICKETS_LIST');
     } catch (err: unknown) {
@@ -146,15 +319,33 @@ export const ServicesContractingView: React.FC<ServicesContractingViewProps> = (
   const handleAddSparePart = async () => {
     if (!selectedTicketForParts) return;
     try {
-      const item = foundationData.items?.find((i) => i.id === selectedPartItemId);
-      const unitPrice = item?.salePriceIrr || 1000000;
-      const partLine: ServiceSparePartLine = {
-        itemId: selectedPartItemId,
-        itemTitleFa: item?.titleFa || 'قطعه مصرفی',
-        quantity: partQuantity,
-        unitPriceIrr: unitPrice,
-        totalPriceIrr: unitPrice * partQuantity,
-      };
+      let partLine: ServiceSparePartLine;
+      if (partEntryMode === 'MANUAL') {
+        if (!manualPartTitleFa.trim()) {
+          setErrorMessage('لطفاً نام قطعه یا کالای دستی را وارد کنید.');
+          return;
+        }
+        const unitPrice = Math.max(0, Number(manualPartPriceIrr) || 0);
+        partLine = {
+          itemId: 0,
+          itemTitleFa: manualPartTitleFa.trim(),
+          quantity: partQuantity,
+          unitFa: manualPartUnitFa || 'عدد',
+          unitPriceIrr: unitPrice,
+          totalPriceIrr: unitPrice * partQuantity,
+        };
+      } else {
+        const item = foundationData.items?.find((i) => i.id === selectedPartItemId);
+        const unitPrice = item?.salePriceIrr || 1000000;
+        partLine = {
+          itemId: selectedPartItemId,
+          itemTitleFa: item?.titleFa || 'قطعه مصرفی',
+          quantity: partQuantity,
+          unitFa: item?.unitNameFa || 'عدد',
+          unitPriceIrr: unitPrice,
+          totalPriceIrr: unitPrice * partQuantity,
+        };
+      }
 
       const res = await fetch(`/api/services/tickets/${selectedTicketForParts.id}/parts`, {
         method: 'POST',
@@ -164,6 +355,8 @@ export const ServicesContractingView: React.FC<ServicesContractingViewProps> = (
       const data = await res.json();
       if (data.ok) {
         setSelectedTicketForParts(null);
+        setManualPartTitleFa('');
+        setManualPartPriceIrr(0);
         await onRefresh();
       }
     } catch {
@@ -387,25 +580,12 @@ export const ServicesContractingView: React.FC<ServicesContractingViewProps> = (
       </div>
 
       {/* Messages */}
-      {successMessage && (
-        <div className="bg-emerald-50 border border-emerald-300 text-emerald-900 p-4 rounded-2xl flex items-center justify-between text-xs font-bold animate-in fade-in shadow-xs">
-          <div className="flex items-center gap-2.5">
-            <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
-            <span className="leading-relaxed">{successMessage}</span>
-          </div>
-          <button type="button" onClick={() => setSuccessMessage(null)} className="hover:opacity-75 font-black text-sm px-2 cursor-pointer">✕</button>
-        </div>
-      )}
-
-      {errorMessage && (
-        <div className="bg-rose-50 border border-rose-300 text-rose-900 p-4 rounded-2xl flex items-center justify-between text-xs font-bold animate-in fade-in shadow-xs">
-          <div className="flex items-center gap-2.5">
-            <AlertTriangle className="w-5 h-5 text-rose-600 shrink-0" />
-            <span className="leading-relaxed">{errorMessage}</span>
-          </div>
-          <button type="button" onClick={() => setErrorMessage(null)} className="hover:opacity-75 font-black text-sm px-2 cursor-pointer">✕</button>
-        </div>
-      )}
+      <FeedbackDialog
+        successMessage={successMessage}
+        errorMessage={errorMessage}
+        onClearSuccess={() => setSuccessMessage(null)}
+        onClearError={() => setErrorMessage(null)}
+      />
 
       {/* ========================================================================= */}
       {/* SUBTAB 1: NEW JOB TICKET */}
@@ -493,24 +673,34 @@ export const ServicesContractingView: React.FC<ServicesContractingViewProps> = (
 
             <div className="space-y-1">
               <label className="block font-bold text-slate-700">تاریخ پذیرش کار:</label>
-              <input
-                type="text"
+              <JalaliDatePicker
                 value={dateJalali}
-                onChange={(e) => setDateJalali(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-center font-mono"
+                onChange={setDateJalali}
               />
             </div>
 
             <div className="space-y-1">
               <label className="block font-bold text-slate-700">مهلت انجام (تحویل نهایی):</label>
-              <input
-                type="text"
+              <JalaliDatePicker
                 value={dueDateJalali}
-                onChange={(e) => setDueDateJalali(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-center font-mono"
+                onChange={setDueDateJalali}
               />
             </div>
           </div>
+
+          <ServiceItemsChecklistEditor
+            items={newTicketParts}
+            onChange={setNewTicketParts}
+            catalogItems={foundationData.items || []}
+            templates={foundationData.serviceItemTemplates || []}
+            defaultTemplateName={ticketTitle}
+            saveAsTemplateChecked={saveNewTicketAsTemplate}
+            onToggleSaveAsTemplate={setSaveNewTicketAsTemplate}
+            templateNameInput={newTicketTemplateName}
+            onChangeTemplateName={setNewTicketTemplateName}
+            onTemplatesChanged={onRefresh}
+            titleFa="لیست اقلام و قطعات مصرفی سفارش (ورود دستی یا انتخاب الگو)"
+          />
 
           <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-100">
             <Button
@@ -560,10 +750,45 @@ export const ServicesContractingView: React.FC<ServicesContractingViewProps> = (
             </div>
           </div>
 
+          {/* Bulk Merge Banner */}
+          {selectedTicketIds.length > 0 && (
+            <div className="bg-indigo-50 border border-indigo-300 p-3 rounded-2xl flex items-center justify-between text-xs font-bold text-indigo-950 mb-4 animate-in fade-in">
+              <div className="flex items-center gap-2">
+                <span className="w-6 h-6 rounded-full bg-indigo-600 text-white flex items-center justify-center font-black">
+                  {selectedTicketIds.length}
+                </span>
+                <span>تیکت سفارش خدمات انتخاب شده. آیا می‌خواهید همه آن‌ها را در یک **فاکتور فروش ادغامی رسمی** ترکیب کنید؟</span>
+              </div>
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={handleMergeTickets}
+                disabled={isSubmitting}
+                leftIcon={<FileText className="w-4 h-4" />}
+              >
+                ادغام و صدور فاکتور فروش یکپارچه
+              </Button>
+            </div>
+          )}
+
           <div className="overflow-x-auto">
             <table className="w-full text-right text-xs">
               <thead>
                 <tr className="bg-slate-100 text-slate-800 border-b border-slate-200 font-black">
+                  <th className="py-3 px-3 w-10 text-center">
+                    <input
+                      type="checkbox"
+                      checked={selectedTicketIds.length > 0 && selectedTicketIds.length === filteredTickets.length}
+                      onChange={(e) => {
+                        if (e.target.checked) {
+                          setSelectedTicketIds(filteredTickets.map(t => t.id));
+                        } else {
+                          setSelectedTicketIds([]);
+                        }
+                      }}
+                      className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 w-4 h-4 cursor-pointer"
+                    />
+                  </th>
                   <th className="py-3 px-3">شماره تیکت</th>
                   <th className="py-3 px-3">کارفرما / آدرس</th>
                   <th className="py-3 px-3">عنوان کار</th>
@@ -577,6 +802,20 @@ export const ServicesContractingView: React.FC<ServicesContractingViewProps> = (
               <tbody className="divide-y divide-slate-100 font-medium">
                 {filteredTickets.map((t) => (
                   <tr key={t.id} className="hover:bg-indigo-50/40 transition-colors">
+                    <td className="py-3 px-3 text-center">
+                      <input
+                        type="checkbox"
+                        checked={selectedTicketIds.includes(t.id)}
+                        onChange={(e) => {
+                          if (e.target.checked) {
+                            setSelectedTicketIds([...selectedTicketIds, t.id]);
+                          } else {
+                            setSelectedTicketIds(selectedTicketIds.filter(id => id !== t.id));
+                          }
+                        }}
+                        className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 w-4 h-4 cursor-pointer"
+                      />
+                    </td>
                     <td className="py-3 px-3 font-black text-indigo-900">{t.ticketNumber}</td>
                     <td className="py-3 px-3">
                       <div className="font-bold text-slate-800">{t.customerNameFa}</div>
@@ -645,6 +884,15 @@ export const ServicesContractingView: React.FC<ServicesContractingViewProps> = (
                           قطعه
                         </Button>
 
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => handleOpenEdit(t)}
+                          title="ویرایش اطلاعات تیکت"
+                        >
+                          ویرایش
+                        </Button>
+
                         {t.status !== 'COMPLETED' ? (
                           <Button
                             size="sm"
@@ -677,6 +925,152 @@ export const ServicesContractingView: React.FC<ServicesContractingViewProps> = (
               </tbody>
             </table>
           </div>
+
+          {/* Edit Ticket Modal */}
+          {editingTicket && (
+            <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+              <div className="bg-white rounded-3xl shadow-2xl max-w-3xl w-full max-h-[92vh] overflow-y-auto p-6 space-y-4 border border-slate-200 animate-in zoom-in-95">
+                <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+                  <h3 className="text-sm font-black text-slate-900 flex items-center gap-2">
+                    <Wrench className="w-4 h-4 text-indigo-600" />
+                    <span>ویرایش تیکت سفارش خدمات: {editingTicket.ticketNumber}</span>
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => setEditingTicket(null)}
+                    className="text-slate-400 hover:text-slate-700 font-bold text-base cursor-pointer"
+                  >
+                    ✕
+                  </button>
+                </div>
+
+                <div className="space-y-3 text-xs">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="space-y-1">
+                      <label className="font-bold text-slate-700">کارفرما:</label>
+                      <select
+                        value={editCustomerId}
+                        onChange={(e) => setEditCustomerId(Number(e.target.value))}
+                        className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-medium"
+                      >
+                        {foundationData.parties?.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.fullName}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="font-bold text-slate-700">تکنسین مسئول:</label>
+                      <select
+                        value={editTechnicianId}
+                        onChange={(e) => setEditTechnicianId(Number(e.target.value))}
+                        className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-medium"
+                      >
+                        {technicians.map((tech) => (
+                          <option key={tech.id} value={tech.id}>
+                            {tech.fullName}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="font-bold text-slate-700">عنوان خدمات / درخواست:</label>
+                    <input
+                      type="text"
+                      value={editTitle}
+                      onChange={(e) => setEditTitle(e.target.value)}
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-medium"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="font-bold text-slate-700">شرح کامل و عیب‌یابی:</label>
+                    <textarea
+                      rows={3}
+                      value={editDescription}
+                      onChange={(e) => setEditDescription(e.target.value)}
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-medium"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div className="space-y-1">
+                      <label className="font-bold text-slate-700">اولویت:</label>
+                      <select
+                        value={editPriority}
+                        onChange={(e) => setEditPriority(e.target.value as JobTicketPriority)}
+                        className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-medium"
+                      >
+                        <option value="NORMAL">عادی</option>
+                        <option value="URGENT">فوری</option>
+                        <option value="EMERGENCY">اضطراری</option>
+                      </select>
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="font-bold text-slate-700">وضعیت:</label>
+                      <select
+                        value={editStatus}
+                        onChange={(e) => setEditStatus(e.target.value as JobTicketStatus)}
+                        className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-medium"
+                      >
+                        <option value="OPEN">پذیرش شده</option>
+                        <option value="ASSIGNED">ارجاع به مجری</option>
+                        <option value="IN_PROGRESS">در حال اجرا</option>
+                        <option value="PARTS_CONSUMED">قطعات مصرف شد</option>
+                        <option value="COMPLETED">تکمیل شده</option>
+                      </select>
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="font-bold text-slate-700">مبلغ اجرت (ریال):</label>
+                      <PriceInput
+                        value={editLaborFee}
+                        onChange={setEditLaborFee}
+                        className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-mono font-bold"
+                      />
+                    </div>
+                  </div>
+
+                  <ServiceItemsChecklistEditor
+                    items={editTicketParts}
+                    onChange={setEditTicketParts}
+                    catalogItems={foundationData.items || []}
+                    templates={foundationData.serviceItemTemplates || []}
+                    defaultTemplateName={editTitle}
+                    saveAsTemplateChecked={saveEditTicketTemplate}
+                    onToggleSaveAsTemplate={setSaveEditTicketTemplate}
+                    templateNameInput={editTicketTemplateName}
+                    onChangeTemplateName={setEditTicketTemplateName}
+                    onTemplatesChanged={onRefresh}
+                    titleFa="ویرایش لیست اقلام و قطعات سفارش (دستی یا الگو)"
+                  />
+                </div>
+
+                <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => setEditingTicket(null)}
+                  >
+                    انصراف
+                  </Button>
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    onClick={handleSaveEditTicket}
+                    disabled={isSubmitting}
+                  >
+                    ذخیره تغییرات
+                  </Button>
+                </div>
+              </div>
+            </div>
+          )}
         </Card>
       )}
 
@@ -825,21 +1219,80 @@ export const ServicesContractingView: React.FC<ServicesContractingViewProps> = (
               </button>
             </div>
 
+            <div className="flex items-center gap-2 bg-slate-100 p-1 rounded-xl text-xs font-bold">
+              <button
+                type="button"
+                onClick={() => setPartEntryMode('CATALOG')}
+                className={`flex-1 py-1.5 rounded-lg cursor-pointer transition-colors ${
+                  partEntryMode === 'CATALOG'
+                    ? 'bg-white text-indigo-800 shadow-xs'
+                    : 'text-slate-600'
+                }`}
+              >
+                انتخاب از انبار
+              </button>
+              <button
+                type="button"
+                onClick={() => setPartEntryMode('MANUAL')}
+                className={`flex-1 py-1.5 rounded-lg cursor-pointer transition-colors ${
+                  partEntryMode === 'MANUAL'
+                    ? 'bg-white text-indigo-800 shadow-xs'
+                    : 'text-slate-600'
+                }`}
+              >
+                ورود دستی نام قطعه
+              </button>
+            </div>
+
             <div className="space-y-3 text-xs">
-              <div className="space-y-1">
-                <label className="font-bold text-slate-700">انتخاب کالا / قطعه از انبار:</label>
-                <select
-                  value={selectedPartItemId}
-                  onChange={(e) => setSelectedPartItemId(Number(e.target.value))}
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-medium"
-                >
-                  {foundationData.items?.map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {item.titleFa} - {(item.salePriceIrr || 0).toLocaleString('fa-IR')} ریال
-                    </option>
-                  ))}
-                </select>
-              </div>
+              {partEntryMode === 'CATALOG' ? (
+                <div className="space-y-1">
+                  <label className="font-bold text-slate-700">انتخاب کالا / قطعه از انبار:</label>
+                  <select
+                    value={selectedPartItemId}
+                    onChange={(e) => setSelectedPartItemId(Number(e.target.value))}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-medium"
+                  >
+                    {foundationData.items?.map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.titleFa} - {(item.salePriceIrr || 0).toLocaleString('fa-IR')} ریال
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ) : (
+                <>
+                  <div className="space-y-1">
+                    <label className="font-bold text-slate-700">نام قطعه / اقلام مصرفی (دستی):</label>
+                    <input
+                      type="text"
+                      value={manualPartTitleFa}
+                      onChange={(e) => setManualPartTitleFa(e.target.value)}
+                      placeholder="مثلاً: سیم‌کشی داکت نمره ۲، فیش BNC..."
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-medium"
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="space-y-1">
+                      <label className="font-bold text-slate-700">واحد:</label>
+                      <input
+                        type="text"
+                        value={manualPartUnitFa}
+                        onChange={(e) => setManualPartUnitFa(e.target.value)}
+                        className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-medium"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="font-bold text-slate-700">قیمت واحد (ریال):</label>
+                      <PriceInput
+                        value={manualPartPriceIrr}
+                        onChange={setManualPartPriceIrr}
+                        className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-mono font-bold"
+                      />
+                    </div>
+                  </div>
+                </>
+              )}
 
               <div className="space-y-1">
                 <label className="font-bold text-slate-700">تعداد مصرف شده در محل:</label>

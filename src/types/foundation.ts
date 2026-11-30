@@ -392,6 +392,7 @@ export interface FoundationDataResponse {
   wholesaleOrders?: WholesaleOrderRecord[];
   wholesaleDispatches?: WholesaleDispatchRecord[];
   serviceJobTickets?: ServiceJobTicketRecord[];
+  serviceItemTemplates?: ServiceItemListTemplate[];
   mobileDevices?: MobileDeviceRecord[];
   mobileRepairTickets?: MobileRepairTicketRecord[];
   inventoryTransfers?: InventoryTransferRecord[];
@@ -446,6 +447,7 @@ export type PartyTransactionType =
   | 'RECEIPT'
   | 'OPENING_DEBIT'
   | 'OPENING_CREDIT'
+  | 'INSTALLATION_CREDIT'
   | 'INSTALLMENT_PLAN'
   | 'CCTV_PROJECT'
   | 'GOLD_COLLEAGUE_SALE'
@@ -935,6 +937,10 @@ export interface SalesInvoiceLine {
   notesFa?: string;
   isService?: boolean;
   skipInventoryMovement?: boolean;
+  installerId?: number | null;
+  installerTitleFa?: string | null;
+  installerWageIrr?: number;
+  additionalExpensesIrr?: number;
 }
 
 export interface SalesInvoiceRecord {
@@ -1050,6 +1056,7 @@ export interface InstallationJobRecord {
   scheduledDateJalali: string;
   completedDateJalali?: string | null;
   status: InstallationJobStatus;
+  items?: ServiceSparePartLine[];
   notesFa?: string | null;
   actorUserId: number;
   createdAt: string;
@@ -1839,8 +1846,25 @@ export interface ServiceSparePartLine {
   itemId: number;
   itemTitleFa: string;
   quantity: number;
+  unitFa?: string;
   unitPriceIrr: number;
   totalPriceIrr: number;
+}
+
+export interface ServiceItemTemplateLine {
+  itemId?: number | null;
+  itemTitleFa: string;
+  quantity: number;
+  unitFa?: string;
+  unitPriceIrr?: number;
+}
+
+export interface ServiceItemListTemplate {
+  id: number;
+  titleFa: string;
+  items: ServiceItemTemplateLine[];
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface ServiceJobTicketRecord {

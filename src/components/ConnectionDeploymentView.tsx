@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { ConnectionMode, FoundationDataResponse, TlsMode } from '../types/foundation';
 import { CloudflareDiagnosticPanel } from './CloudflareDiagnosticPanel';
+import { FeedbackDialog } from './ui';
 
 interface ConnectionDeploymentViewProps {
   foundationData: FoundationDataResponse;
@@ -302,31 +303,7 @@ export const ConnectionDeploymentView: React.FC<ConnectionDeploymentViewProps> =
   return (
     <div className="space-y-6">
       {/* Alert / Feedback */}
-      {feedbackMsg && (
-        <div
-          className={`rounded-xl border p-4 text-xs flex items-center justify-between ${
-            feedbackMsg.type === 'SUCCESS'
-              ? 'border-emerald-300 bg-emerald-50 text-emerald-950'
-              : 'border-red-300 bg-red-50 text-red-950'
-          }`}
-        >
-          <div className="flex items-center gap-2 font-medium">
-            {feedbackMsg.type === 'SUCCESS' ? (
-              <CheckCircle2 className="h-4 w-4 text-emerald-700 shrink-0" />
-            ) : (
-              <AlertTriangle className="h-4 w-4 text-red-700 shrink-0" />
-            )}
-            <span>{feedbackMsg.textFa}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setFeedbackMsg(null)}
-            className="underline hover:no-underline"
-          >
-            بستن
-          </button>
-        </div>
-      )}
+      <FeedbackDialog feedback={feedbackMsg} onClose={() => setFeedbackMsg(null)} />
 
       {/* Destination Comparison Bar: Current Active vs New Staged */}
       <div className="rounded-xl border border-slate-200 bg-white p-6 space-y-4">

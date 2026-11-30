@@ -46,7 +46,7 @@ import {
 } from '../types/foundation';
 import { PriceInput } from './PriceInput';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
-import { Badge } from './ui';
+import { Badge, FeedbackDialog } from './ui';
 import { apiFetch } from '../utils/apiClient';
 
 async function parseJsonResponseSafe<T = Record<string, any>>(res: Response, fallbackMsg: string): Promise<T> {
@@ -698,31 +698,7 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
   return (
     <div className="space-y-6">
       {/* Global Feedback Banner */}
-      {feedbackMsg && (
-        <div
-          className={`rounded-xl border p-4 text-xs flex items-center justify-between transition-all ${
-            feedbackMsg.type === 'SUCCESS'
-              ? 'border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-950 dark:text-emerald-200'
-              : 'border-red-300 dark:border-red-800 bg-red-50 dark:bg-red-950/40 text-red-950 dark:text-red-200'
-          }`}
-        >
-          <div className="flex items-center gap-2 font-medium">
-            {feedbackMsg.type === 'SUCCESS' ? (
-              <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-            ) : (
-              <AlertTriangle className="h-4 w-4 text-red-600 dark:text-red-400 shrink-0" />
-            )}
-            <span>{feedbackMsg.textFa}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setFeedbackMsg(null)}
-            className="underline hover:no-underline font-bold"
-          >
-            بستن
-          </button>
-        </div>
-      )}
+      <FeedbackDialog feedback={feedbackMsg} onClose={() => setFeedbackMsg(null)} />
 
       {/* Tab Navigation Segmented Bar */}
       <div className="bg-slate-100 dark:bg-slate-800/80 p-1.5 rounded-2xl border border-slate-200 dark:border-slate-700/80 shadow-xs w-full overflow-x-auto scrollbar-thin">

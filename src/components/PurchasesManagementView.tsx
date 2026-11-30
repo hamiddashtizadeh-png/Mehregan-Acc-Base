@@ -68,6 +68,7 @@ import {
   Button,
   Card,
   Input,
+  FeedbackDialog,
   Select,
   Badge,
   QuantityStepper,
@@ -139,6 +140,7 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
   const [quickMasterRole, setQuickMasterRole] = useState<'CUSTOMER' | 'SUPPLIER' | 'INSTALLER' | 'OTHER'>('SUPPLIER');
 
   // Editing mode for purchase invoice
+  const [editingInvoiceId, setEditingInvoiceId] = useState<number | null>(null);
   const [editingInvoiceNumber, setEditingInvoiceNumber] = useState<string | null>(null);
 
   // Notifications / Alert State
@@ -372,8 +374,9 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
     }
   };
 
-  // Populate Invoice for Edit / Re-use
+  // Populate Invoice for Edit
   const handleEditInvoice = (inv: PurchaseInvoiceRecord) => {
+    setEditingInvoiceId(inv.id);
     setEditingInvoiceNumber(inv.invoiceNumber);
     setFormSupplierId(inv.supplierId);
     setFormWarehouseId(inv.targetWarehouseId);
@@ -409,10 +412,11 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
       );
     }
     setActiveTab('CREATE_INVOICE');
-    setActionSuccess(`اطلاعات فاکتور خرید [${inv.invoiceNumber}] در فرم بارگذاری شد.`);
+    setActionSuccess(`اطلاعات فاکتور خرید [${inv.invoiceNumber}] برای ویرایش بارگذاری شد.`);
   };
 
   const handleCancelEdit = () => {
+    setEditingInvoiceId(null);
     setEditingInvoiceNumber(null);
     setFormSupplierInvNum('');
     setFormNotes('');
@@ -473,8 +477,12 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
         notesFa: formNotes,
       };
 
-      const res = await fetch('/api/purchases/invoices', {
-        method: 'POST',
+      const isEditMode = Boolean(editingInvoiceId);
+      const url = isEditMode
+        ? `/api/purchases/invoices/${editingInvoiceId}`
+        : '/api/purchases/invoices';
+      const res = await fetch(url, {
+        method: isEditMode ? 'PUT' : 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
@@ -485,8 +493,11 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
       }
 
       setActionSuccess(
-        `فاکتور خرید [${data.invoice.invoiceNumber}] و رسید انبار [${data.invoice.inventoryDocNumber}] با بهای تمام‌شده مستند ثبت گردید.`
+        isEditMode
+          ? `فاکتور خرید [${data.invoice.invoiceNumber}] و رسید انبار [${data.invoice.inventoryDocNumber}] با موفقیت ویرایش شدند.`
+          : `فاکتور خرید [${data.invoice.invoiceNumber}] و رسید انبار [${data.invoice.inventoryDocNumber}] با بهای تمام‌شده مستند ثبت گردید.`
       );
+      setEditingInvoiceId(null);
       setEditingInvoiceNumber(null);
       onRefresh();
       setActiveTab('INVOICES');
@@ -1191,39 +1202,12 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
       </Card>
 
       {/* Global Alerts */}
-      {actionSuccess && (
-        <div className="rounded-2xl border border-emerald-300 bg-emerald-50 dark:bg-emerald-950/50 p-4 text-xs font-bold text-emerald-900 dark:text-emerald-200 flex items-center justify-between shadow-2xs">
-          <div className="flex items-center gap-2">
-            <CheckCircle2 className="h-5 w-5 text-emerald-600 shrink-0" />
-            <span>{actionSuccess}</span>
-          </div>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => setActionSuccess(null)}
-            className="text-emerald-700 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 h-7 w-7 p-0"
-          >
-            <X className="h-4 w-4" />
-          </Button>
-        </div>
-      )}
-
-      {actionError && (
-        <div className="rounded-2xl border border-rose-300 bg-rose-50 dark:bg-rose-950/50 p-4 text-xs font-bold text-rose-900 dark:text-rose-200 flex items-center justify-between shadow-2xs">
-          <div className="flex items-center gap-2">
-            <AlertCircle className="h-5 w-5 text-rose-600 shrink-0" />
-            <span>{actionError}</span>
-          </div>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => setActionError(null)}
-            className="text-rose-700 hover:bg-rose-100 dark:hover:bg-rose-900/50 h-7 w-7 p-0"
-          >
-            <X className="h-4 w-4" />
-          </Button>
-        </div>
-      )}
+      <FeedbackDialog
+        successMessage={actionSuccess}
+        errorMessage={actionError}
+        onClearSuccess={() => setActionSuccess(null)}
+        onClearError={() => setActionError(null)}
+      />
 
       {/* Navigation Sub-Tabs */}
       <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/90 dark:border-slate-800 p-2 shadow-xs flex items-center gap-1.5 overflow-x-auto scrollbar-none">
@@ -1459,7 +1443,7 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
                               size="sm"
                               onClick={() => handleEditInvoice(inv)}
                               className="p-1 h-7 text-xs font-bold text-amber-600"
-                              title="ویرایش و الگوبرداری از این فاکتور"
+                              title="ویرایش فاکتور خرید"
                             >
                               <Edit2 className="h-3.5 w-3.5" />
                             </Button>

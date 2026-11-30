@@ -29,7 +29,7 @@ import {
 import { exportToExcel, exportToPdf } from '../utils/exportUtils';
 import { QuickMasterModal, QuickAddButton, QuickMasterType } from './QuickMasterModal';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
-import { CollapsibleReportSummary } from './ui';
+import { CollapsibleReportSummary, FeedbackDialog } from './ui';
 
 interface ExpensesAndIncomesViewProps {
   expenses: OperationalExpenseRecord[];
@@ -346,22 +346,7 @@ export function ExpensesAndIncomesView({
         </div>
       </div>
 
-      {feedback && (
-        <div
-          className={`p-4 rounded-xl border flex items-center gap-3 text-xs font-bold ${
-            feedback.type === 'success'
-              ? 'bg-emerald-50 text-emerald-900 border-emerald-200'
-              : 'bg-rose-50 text-rose-900 border-rose-200'
-          }`}
-        >
-          {feedback.type === 'success' ? (
-            <CheckCircle className="w-4 h-4 text-emerald-600 shrink-0" />
-          ) : (
-            <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
-          )}
-          <span>{feedback.message}</span>
-        </div>
-      )}
+      <FeedbackDialog feedback={feedback} onClose={() => setFeedback(null)} />
 
       {/* Metrics Row */}
       <CollapsibleReportSummary

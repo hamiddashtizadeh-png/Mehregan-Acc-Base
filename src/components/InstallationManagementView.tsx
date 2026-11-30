@@ -31,6 +31,8 @@ import {
   Trash2,
   Globe,
 } from 'lucide-react';
+import { JalaliDatePicker } from './ui';
+import { getTodayJalali } from '../utils/jalaliDate';
 import {
   FoundationDataResponse,
   InstallationJobRecord,
@@ -47,12 +49,16 @@ import { QuickMasterModal, QuickAddButton, QuickMasterType } from './QuickMaster
 import { PriceInput } from './PriceInput';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 import { InstallerRemoteAndSheetHub } from './InstallerRemoteAndSheetHub';
-import { CollapsibleReportSummary } from './ui';
+import { CollapsibleReportSummary, FeedbackDialog } from './ui';
 import {
   getRequisitionPresets,
   learnRequisitionItems,
   RequisitionPreset,
 } from '../utils/requisitionPresets';
+import {
+  ServiceItemsChecklistEditor,
+  EditableServiceItemRow,
+} from './services/ServiceItemsChecklistEditor';
 
 interface InstallationManagementViewProps {
   foundationData: FoundationDataResponse;
@@ -127,12 +133,12 @@ export const InstallationManagementView: React.FC<InstallationManagementViewProp
   // New Project Form State
   const [newPrjForm, setNewPrjForm] = useState({
     titleFa: '',
-    customerId: parties[0]?.id || 1,
+    customerId: parties.find((p) => p.roles?.includes('CUSTOMER') || p.primaryType === 'CUSTOMER')?.id || parties[0]?.id || 1,
     installerId: '',
     salesInvoiceId: '',
     contractAmountIrr: 450000000,
     locationAddressFa: '',
-    startDateJalali: '1405/01/25',
+    startDateJalali: getTodayJalali(),
     targetCompletionDateJalali: '1405/03/15',
     notesFa: '',
   });
@@ -226,22 +232,56 @@ export const InstallationManagementView: React.FC<InstallationManagementViewProp
   // New Job Modal State
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [titleFa, setTitleFa] = useState('');
-  const [customerId, setCustomerId] = useState<number>(parties[0]?.id || 1);
+  const [customerId, setCustomerId] = useState<number>(
+    parties.find((p) => p.roles?.includes('CUSTOMER') || p.primaryType === 'CUSTOMER')?.id || parties[0]?.id || 1
+  );
   const [salesInvoiceId, setSalesInvoiceId] = useState<string>('');
   const [installerId, setInstallerId] = useState<string>('');
-  const [serviceFeeIrr, setServiceFeeIrr] = useState<number>(30000000);
-  const [additionalExpensesIrr, setAdditionalExpensesIrr] = useState<number>(10000000);
   const [locationAddressFa, setLocationAddressFa] = useState('');
-  const [scheduledDateJalali, setScheduledDateJalali] = useState('1405/01/25');
+  const [scheduledDateJalali, setScheduledDateJalali] = useState(() => getTodayJalali());
   const [notesFa, setNotesFa] = useState('');
+  const [newJobItems, setNewJobItems] = useState<EditableServiceItemRow[]>([
+    { itemId: 0, itemTitleFa: '', quantity: 1, unitFa: 'مورد', unitPriceIrr: 0 },
+  ]);
+  const [saveNewJobTemplate, setSaveNewJobTemplate] = useState(false);
+  const [newJobTemplateName, setNewJobTemplateName] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  // Edit & Merge Installation Jobs State
+  const [selectedJobIds, setSelectedJobIds] = useState<number[]>([]);
+  const [editingJob, setEditingJob] = useState<InstallationJobRecord | null>(null);
+  const [editJobForm, setEditJobForm] = useState<{
+    titleFa: string;
+    customerId: number;
+    installerId: string;
+    serviceFeeIrr: number;
+    additionalExpensesIrr: number;
+    locationAddressFa: string;
+    scheduledDateJalali: string;
+    status: InstallationJobStatus;
+    notesFa: string;
+    items: EditableServiceItemRow[];
+  }>({
+    titleFa: '',
+    customerId: 1,
+    installerId: '',
+    serviceFeeIrr: 0,
+    additionalExpensesIrr: 0,
+    locationAddressFa: '',
+    scheduledDateJalali: getTodayJalali(),
+    status: 'PENDING_ASSIGNMENT',
+    notesFa: '',
+    items: [],
+  });
+  const [saveEditJobTemplate, setSaveEditJobTemplate] = useState(false);
+  const [editJobTemplateName, setEditJobTemplateName] = useState('');
 
   // Status Change / Assign Modal State
   const [selectedJob, setSelectedJob] = useState<InstallationJobRecord | null>(null);
   const [updateStatus, setUpdateStatus] = useState<InstallationJobStatus>('COMPLETED');
   const [updateInstallerId, setUpdateInstallerId] = useState<string>('');
   const [updatePaidAmountIrr, setUpdatePaidAmountIrr] = useState<number>(0);
-  const [updateCompletedDate, setUpdateCompletedDate] = useState('1405/01/25');
+  const [updateCompletedDate, setUpdateCompletedDate] = useState(() => getTodayJalali());
   const [updateNotes, setUpdateNotes] = useState('');
   const [isUpdating, setIsUpdating] = useState(false);
 
@@ -699,6 +739,27 @@ export const InstallationManagementView: React.FC<InstallationManagementViewProp
     setFeedback(null);
 
     try {
+      const formattedItems = newJobItems
+        .filter((it) => it.itemTitleFa.trim().length > 0)
+        .map((it) => {
+          const qty = Math.max(0.01, Number(it.quantity) || 1);
+          const unitPrice = Math.max(0, Number(it.unitPriceIrr) || 0);
+          return {
+            itemId: it.itemId || 0,
+            itemTitleFa: it.itemTitleFa.trim(),
+            quantity: qty,
+            unitFa: it.unitFa || 'مورد',
+            unitPriceIrr: unitPrice,
+            totalPriceIrr: qty * unitPrice,
+          };
+        });
+
+      if (formattedItems.length === 0) {
+        setFeedback({ type: 'error', message: 'لطفاً حداقل یک ردیف هزینه نصب یا تجهیزات متفرقه وارد کنید.' });
+        setIsSubmitting(false);
+        return;
+      }
+
       const res = await fetch('/api/installation/jobs', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -707,21 +768,41 @@ export const InstallationManagementView: React.FC<InstallationManagementViewProp
           customerId,
           salesInvoiceId: salesInvoiceId ? Number(salesInvoiceId) : undefined,
           installerId: installerId ? Number(installerId) : undefined,
-          serviceFeeIrr: Number(serviceFeeIrr) || 0,
-          additionalExpensesIrr: Number(additionalExpensesIrr) || 0,
           locationAddressFa: locationAddressFa.trim(),
           scheduledDateJalali,
           notesFa: notesFa.trim() || undefined,
+          items: formattedItems,
         }),
       });
 
       const json = await res.json();
       if (json.ok) {
-        setFeedback({ type: 'success', message: json.messageFa || 'پرونده نصب با موفقیت ثبت شد.' });
+        if (saveNewJobTemplate && formattedItems.length > 0) {
+          await fetch('/api/services/item-templates', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              titleFa: (newJobTemplateName || titleFa).trim() || `الگوی ${json.job?.jobCode || 'خدمات'}`,
+              items: formattedItems,
+            }),
+          }).catch(() => {});
+        }
+        setFeedback({
+          type: 'success',
+          message:
+            json.messageFa ||
+            (salesInvoiceId
+              ? 'پرونده خدمات ثبت شد و اقلام به فاکتور فروش اصلی و حساب نصاب اضافه گردید.'
+              : 'پرونده خدمات نصب با موفقیت ثبت و مبلغ به حساب نصاب منظور گردید.'),
+        });
         setIsCreateModalOpen(false);
         setTitleFa('');
         setLocationAddressFa('');
         setNotesFa('');
+        setSalesInvoiceId('');
+        setNewJobItems([{ itemId: 0, itemTitleFa: '', quantity: 1, unitFa: 'مورد', unitPriceIrr: 0 }]);
+        setSaveNewJobTemplate(false);
+        setNewJobTemplateName('');
         if (json.job) {
           setLocalJobs((prev) => [json.job, ...prev.filter((j) => j.id !== json.job.id)]);
         }
@@ -771,6 +852,129 @@ export const InstallationManagementView: React.FC<InstallationManagementViewProp
       }
     } catch {
       setFeedback({ type: 'error', message: 'خطا در شبکه یا سرور.' });
+    } finally {
+      setIsUpdating(false);
+    }
+  };
+
+  const handleOpenEditJob = (job: InstallationJobRecord) => {
+    setEditingJob(job);
+    setEditJobForm({
+      titleFa: job.titleFa,
+      customerId: job.customerId,
+      installerId: job.installerId ? String(job.installerId) : '',
+      serviceFeeIrr: job.serviceFeeIrr,
+      additionalExpensesIrr: job.additionalExpensesIrr,
+      locationAddressFa: job.locationAddressFa,
+      scheduledDateJalali: job.scheduledDateJalali,
+      status: job.status,
+      notesFa: job.notesFa || '',
+      items: (job.items || []).map((it) => ({
+        itemId: Number(it.itemId) || 0,
+        itemTitleFa: it.itemTitleFa,
+        quantity: Number(it.quantity) || 1,
+        unitFa: it.unitFa || 'عدد',
+        unitPriceIrr: Number(it.unitPriceIrr) || 0,
+      })),
+    });
+    setSaveEditJobTemplate(false);
+    setEditJobTemplateName('');
+  };
+
+  const handleSaveEditJob = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingJob) return;
+    setIsUpdating(true);
+    setFeedback(null);
+    try {
+      const formattedItems = editJobForm.items
+        .filter((it) => it.itemTitleFa.trim().length > 0)
+        .map((it) => {
+          const qty = Math.max(0.01, Number(it.quantity) || 1);
+          const unitPrice = Math.max(0, Number(it.unitPriceIrr) || 0);
+          return {
+            itemId: it.itemId || 0,
+            itemTitleFa: it.itemTitleFa.trim(),
+            quantity: qty,
+            unitFa: it.unitFa || 'عدد',
+            unitPriceIrr: unitPrice,
+            totalPriceIrr: qty * unitPrice,
+          };
+        });
+
+      const res = await fetch(`/api/installation/jobs/${editingJob.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          titleFa: editJobForm.titleFa,
+          customerId: editJobForm.customerId,
+          installerId: editJobForm.installerId ? Number(editJobForm.installerId) : null,
+          serviceFeeIrr: editJobForm.serviceFeeIrr,
+          additionalExpensesIrr: editJobForm.additionalExpensesIrr,
+          locationAddressFa: editJobForm.locationAddressFa,
+          scheduledDateJalali: editJobForm.scheduledDateJalali,
+          status: editJobForm.status,
+          notesFa: editJobForm.notesFa,
+          items: formattedItems,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok) {
+        throw new Error(json.messageFa || 'خطا در ویرایش سفارش خدمات.');
+      }
+
+      if (saveEditJobTemplate && formattedItems.length > 0) {
+        await fetch('/api/services/item-templates', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            titleFa: (editJobTemplateName || editJobForm.titleFa).trim() || `الگوی ${editingJob.jobCode}`,
+            items: formattedItems,
+          }),
+        }).catch(() => {});
+      }
+
+      setFeedback({ type: 'success', message: json.messageFa || 'سفارش خدمات با موفقیت ویرایش شد.' });
+      setEditingJob(null);
+      if (json.job) {
+        setLocalJobs((prev) => prev.map((j) => (j.id === json.job.id ? json.job : j)));
+      }
+      onRefresh();
+      fetchJobsDirect();
+    } catch (err: unknown) {
+      setFeedback({ type: 'error', message: err instanceof Error ? err.message : 'خطا در ویرایش سفارش خدمات.' });
+    } finally {
+      setIsUpdating(false);
+    }
+  };
+
+  const handleMergeSelectedJobsToInvoice = async (jobIdsToMerge?: number[]) => {
+    const ids = jobIdsToMerge || selectedJobIds;
+    if (ids.length === 0) {
+      setFeedback({ type: 'error', message: 'لطفاً حداقل یک سفارش خدمات را انتخاب کنید.' });
+      return;
+    }
+    setIsUpdating(true);
+    setFeedback(null);
+    try {
+      const res = await fetch('/api/installation/jobs/merge-invoice', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ jobIds: ids }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok) {
+        throw new Error(json.messageFa || 'خطا در ادغام و صدور فاکتور فروش.');
+      }
+      setFeedback({
+        type: 'success',
+        message: json.messageFa || `فاکتور فروش شماره ${json.salesInvoice?.invoiceNumber} با موفقیت صادر شد.`,
+      });
+      setSelectedJobIds([]);
+      onRefresh();
+      fetchJobsDirect();
+    } catch (err: unknown) {
+      setFeedback({ type: 'error', message: err instanceof Error ? err.message : 'خطا در ادغام و صدور فاکتور.' });
     } finally {
       setIsUpdating(false);
     }
@@ -902,24 +1106,7 @@ export const InstallationManagementView: React.FC<InstallationManagementViewProp
       </div>
 
       {/* Feedback Banner */}
-      {feedback && (
-        <div
-          className={`p-4 rounded-2xl border text-xs font-bold flex items-center justify-between gap-2 shadow-xs ${
-            feedback.type === 'success'
-              ? 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800 text-emerald-950 dark:text-emerald-200'
-              : 'bg-rose-50 dark:bg-rose-950/30 border-rose-200 dark:border-rose-800 text-rose-950 dark:text-rose-200'
-          }`}
-        >
-          <span>{feedback.message}</span>
-          <button
-            type="button"
-            onClick={() => setFeedback(null)}
-            className="text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 p-1"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-      )}
+      <FeedbackDialog feedback={feedback} onClose={() => setFeedback(null)} />
 
       {/* Installer User Restricted Access Notice */}
       {isInstallerUser && (
@@ -1604,12 +1791,47 @@ export const InstallationManagementView: React.FC<InstallationManagementViewProp
             </div>
           </div>
 
+          {/* Bulk Merge Banner for Installation Jobs */}
+          {selectedJobIds.length > 0 && (
+            <div className="bg-indigo-50 border border-indigo-300 p-3 rounded-xl flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-indigo-950">
+              <div className="flex items-center gap-2">
+                <span className="w-6 h-6 rounded-full bg-indigo-600 text-white flex items-center justify-center font-black">
+                  {selectedJobIds.length}
+                </span>
+                <span>سفارش خدمات انتخاب شده است. می‌توانید همه آن‌ها را در یک فاکتور فروش یکپارچه ادغام کنید:</span>
+              </div>
+              <button
+                type="button"
+                disabled={isUpdating}
+                onClick={() => handleMergeSelectedJobsToInvoice()}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs shadow-xs cursor-pointer disabled:opacity-50"
+              >
+                <FileText className="w-4 h-4" />
+                <span>ادغام و صدور فاکتور فروش</span>
+              </button>
+            </div>
+          )}
+
           {/* Jobs Table */}
           <div className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full text-right text-xs">
                 <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
                   <tr>
+                    <th className="px-3 py-3 w-10 text-center">
+                      <input
+                        type="checkbox"
+                        checked={selectedJobIds.length > 0 && selectedJobIds.length === filteredJobs.length}
+                        onChange={(e) => {
+                          if (e.target.checked) {
+                            setSelectedJobIds(filteredJobs.map((j) => j.id));
+                          } else {
+                            setSelectedJobIds([]);
+                          }
+                        }}
+                        className="rounded border-slate-300 text-indigo-600 w-4 h-4 cursor-pointer"
+                      />
+                    </th>
                     <th className="px-4 py-3">کد پروژه</th>
                     <th className="px-4 py-3">عنوان خدمات نصب</th>
                     <th className="px-4 py-3">مشتری سفارش‌دهنده</th>
@@ -1624,19 +1846,38 @@ export const InstallationManagementView: React.FC<InstallationManagementViewProp
                 <tbody className="divide-y divide-slate-100">
                   {filteredJobs.length === 0 ? (
                     <tr>
-                      <td colSpan={9} className="px-4 py-8 text-center text-slate-400">
+                      <td colSpan={10} className="px-4 py-8 text-center text-slate-400">
                         هیچ پرونده خدمات نصبی یافت نشد.
                       </td>
                     </tr>
                   ) : (
                     filteredJobs.map((j) => (
                       <tr key={j.id} className="hover:bg-slate-50/80 transition-colors">
+                        <td className="px-3 py-3 text-center">
+                          <input
+                            type="checkbox"
+                            checked={selectedJobIds.includes(j.id)}
+                            onChange={(e) => {
+                              if (e.target.checked) {
+                                setSelectedJobIds((prev) => [...prev, j.id]);
+                              } else {
+                                setSelectedJobIds((prev) => prev.filter((id) => id !== j.id));
+                              }
+                            }}
+                            className="rounded border-slate-300 text-indigo-600 w-4 h-4 cursor-pointer"
+                          />
+                        </td>
                         <td className="px-4 py-3 font-mono font-bold text-slate-900">{j.jobCode}</td>
                         <td className="px-4 py-3 max-w-xs">
                           <div className="font-semibold text-slate-900">{j.titleFa}</div>
                           <div className="text-[11px] text-slate-500 truncate mt-0.5" title={j.locationAddressFa}>
                             📍 {j.locationAddressFa}
                           </div>
+                          {j.items && j.items.length > 0 && (
+                            <div className="text-[10px] font-bold text-indigo-700 mt-0.5">
+                              📦 {j.items.length.toLocaleString('fa-IR')} قلم کالا/تجهیزات پیوست‌شده
+                            </div>
+                          )}
                         </td>
                         <td className="px-4 py-3 font-medium text-slate-800">{j.customerTitleFa}</td>
                         <td className="px-4 py-3 font-mono text-slate-600">
@@ -1668,7 +1909,26 @@ export const InstallationManagementView: React.FC<InstallationManagementViewProp
                         <td className="px-4 py-3 font-mono text-slate-600">{j.scheduledDateJalali}</td>
                         <td className="px-4 py-3">{getStatusBadge(j.status)}</td>
                         <td className="px-4 py-3">
-                          <div className="flex items-center justify-center gap-1.5">
+                          <div className="flex items-center justify-center gap-1.5 flex-wrap">
+                            <button
+                              type="button"
+                              onClick={() => handleOpenEditJob(j)}
+                              className="px-2 py-1 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 font-semibold hover:bg-indigo-100 transition-colors text-[11px] cursor-pointer"
+                            >
+                              ویرایش
+                            </button>
+
+                            {!j.salesInvoiceId && j.status !== 'CANCELLED' && (
+                              <button
+                                type="button"
+                                onClick={() => handleMergeSelectedJobsToInvoice([j.id])}
+                                className="px-2 py-1 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 font-semibold hover:bg-emerald-100 transition-colors text-[11px] cursor-pointer"
+                                title="صدور فاکتور فروش از این سفارش"
+                              >
+                                صدور فاکتور
+                              </button>
+                            )}
+
                             <button
                               type="button"
                               onClick={() => {
@@ -1678,9 +1938,9 @@ export const InstallationManagementView: React.FC<InstallationManagementViewProp
                                 setUpdatePaidAmountIrr(j.paidAmountIrr);
                                 setUpdateNotes(j.notesFa || '');
                               }}
-                              className="px-2.5 py-1 rounded bg-slate-100 text-slate-700 font-semibold hover:bg-slate-200 transition-colors text-[11px]"
+                              className="px-2.5 py-1 rounded bg-slate-100 text-slate-700 font-semibold hover:bg-slate-200 transition-colors text-[11px] cursor-pointer"
                             >
-                              تغییر وضعیت / نصاب
+                              وضعیت / نصاب
                             </button>
 
                             <button
@@ -2040,14 +2300,10 @@ export const InstallationManagementView: React.FC<InstallationManagementViewProp
                   </div>
 
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      تاریخ شروع قرارداد (شمسی)
-                    </label>
-                    <input
-                      type="text"
+                    <JalaliDatePicker
+                      label="تاریخ شروع قرارداد (شمسی)"
                       value={newPrjForm.startDateJalali}
-                      onChange={(e) => setNewPrjForm({ ...newPrjForm, startDateJalali: e.target.value })}
-                      className="w-full px-3 py-2 text-xs font-mono bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:border-indigo-500"
+                      onChange={(val) => setNewPrjForm({ ...newPrjForm, startDateJalali: val })}
                     />
                   </div>
                 </div>
@@ -2416,7 +2672,7 @@ export const InstallationManagementView: React.FC<InstallationManagementViewProp
       )}
       {isCreateModalOpen && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-3xl lg:max-w-4xl overflow-hidden my-8 animate-in fade-in zoom-in duration-150">
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-3xl lg:max-w-4xl max-h-[92vh] overflow-y-auto my-4 animate-in fade-in zoom-in duration-150">
             <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50">
               <div className="flex items-center gap-2 text-slate-900 font-bold">
                 <Wrench className="h-5 w-5 text-indigo-600" />
@@ -2480,7 +2736,7 @@ export const InstallationManagementView: React.FC<InstallationManagementViewProp
 
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                    فاکتور فروش مرتبط (اختیاری)
+                    فاکتور فروش اصلی (اختیاری - با انتخاب، اقلام به فاکتور اضافه می‌شود)
                   </label>
                   <select
                     value={salesInvoiceId}
@@ -2488,11 +2744,13 @@ export const InstallationManagementView: React.FC<InstallationManagementViewProp
                     className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:border-indigo-500 font-medium"
                   >
                     <option value="">-- بدون فاکتور (سفارش نصب مستقل) --</option>
-                    {salesInvoices.map((inv) => (
-                      <option key={inv.id} value={inv.id}>
-                        فاکتور {inv.invoiceNumber} - {inv.customerTitleFa}
-                      </option>
-                    ))}
+                    {salesInvoices
+                      .filter((inv) => inv.status !== 'CANCELLED')
+                      .map((inv) => (
+                        <option key={inv.id} value={inv.id}>
+                          فاکتور {inv.invoiceNumber} - {inv.customerTitleFa}
+                        </option>
+                      ))}
                   </select>
                 </div>
               </div>
@@ -2534,41 +2792,36 @@ export const InstallationManagementView: React.FC<InstallationManagementViewProp
                   <label className="block text-xs font-semibold text-slate-700 mb-1.5">
                     تاریخ برنامه‌ریزی نصب (شمسی)
                   </label>
-                  <input
-                    type="text"
+                  <JalaliDatePicker
                     value={scheduledDateJalali}
-                    onChange={(e) => setScheduledDateJalali(e.target.value)}
-                    placeholder="1405/01/25"
-                    className="w-full px-3.5 py-2 text-xs font-mono bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:border-indigo-500"
+                    onChange={setScheduledDateJalali}
                   />
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 bg-slate-50 p-4 rounded-xl border border-slate-200">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    اجرت پایه نصب (ریال)
-                  </label>
-                  <PriceInput
-                    value={serviceFeeIrr}
-                    onChange={(val) => setServiceFeeIrr(val)}
-                    className="w-full text-xs font-mono font-bold"
-                    unit="ریال"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    هزینه‌های جانبی (کابل/داکت/داربست)
-                  </label>
-                  <PriceInput
-                    value={additionalExpensesIrr}
-                    onChange={(val) => setAdditionalExpensesIrr(val)}
-                    className="w-full text-xs font-mono font-bold"
-                    unit="ریال"
-                  />
-                </div>
-              </div>
+              <ServiceItemsChecklistEditor
+                items={newJobItems}
+                onChange={setNewJobItems}
+                catalogItems={foundationData.items || []}
+                templates={foundationData.serviceItemTemplates || []}
+                defaultTemplateName={titleFa}
+                saveAsTemplateChecked={saveNewJobTemplate}
+                onToggleSaveAsTemplate={setSaveNewJobTemplate}
+                templateNameInput={newJobTemplateName}
+                onChangeTemplateName={setNewJobTemplateName}
+                onTemplatesChanged={onRefresh}
+                titleFa="اقلام هزینه‌های نصب و تجهیزات متفرقه (فاکتور ساده خدمات)"
+                invoiceMode={true}
+                invoiceFooterHintFa={
+                  installerId && salesInvoiceId
+                    ? 'جمع کل مستقیماً به حساب بستانکاری نصاب منظور شده و اقلام به فاکتور اصلی اضافه می‌شود.'
+                    : installerId
+                    ? 'جمع کل مستقیماً به حساب بستانکاری نصاب منظور می‌شود.'
+                    : salesInvoiceId
+                    ? 'اقلام و جمع کل مستقیماً به فاکتور فروش اصلی اضافه می‌شود.'
+                    : 'پس از انتخاب نصاب یا ادغام با فاکتور فروش، جمع کل در حساب نصاب و فاکتور مشتری لحاظ می‌شود.'
+                }
+              />
 
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1.5">
@@ -2609,6 +2862,168 @@ export const InstallationManagementView: React.FC<InstallationManagementViewProp
                   className="px-5 py-2 text-xs font-bold text-white bg-indigo-600 rounded-lg hover:bg-indigo-700 disabled:opacity-50 transition-colors shadow-xs"
                 >
                   {isSubmitting ? 'در حال ثبت...' : 'ثبت قطعی سفارش نصب'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* EDIT JOB MODAL */}
+      {editingJob && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-3xl overflow-hidden max-h-[92vh] overflow-y-auto">
+            <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50">
+              <div className="flex items-center gap-2 text-slate-900 font-bold text-sm">
+                <Wrench className="h-5 w-5 text-indigo-600" />
+                <span>ویرایش سفارش خدمات [{editingJob.jobCode}]</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingJob(null)}
+                className="text-slate-400 hover:text-slate-700"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <form onSubmit={handleSaveEditJob} className="p-6 space-y-4 text-xs">
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">عنوان سفارش خدمات</label>
+                <input
+                  type="text"
+                  required
+                  value={editJobForm.titleFa}
+                  onChange={(e) => setEditJobForm({ ...editJobForm, titleFa: e.target.value })}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-slate-50"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">مشتری سفارش‌دهنده</label>
+                  <select
+                    value={editJobForm.customerId}
+                    onChange={(e) => setEditJobForm({ ...editJobForm, customerId: Number(e.target.value) })}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-slate-50"
+                  >
+                    {customers.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.fullName}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">نصاب / تکنسین مسئول</label>
+                  <select
+                    value={editJobForm.installerId}
+                    onChange={(e) => setEditJobForm({ ...editJobForm, installerId: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-slate-50"
+                  >
+                    <option value="">-- تعیین نشده --</option>
+                    {installers.map((inst) => (
+                      <option key={inst.id} value={inst.id}>
+                        {inst.fullName}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">اجرت پایه خدمات (ریال)</label>
+                  <PriceInput
+                    value={editJobForm.serviceFeeIrr}
+                    onChange={(val) => setEditJobForm({ ...editJobForm, serviceFeeIrr: val })}
+                    unit="ریال"
+                    className="w-full font-mono font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">هزینه‌های جانبی (ریال)</label>
+                  <PriceInput
+                    value={editJobForm.additionalExpensesIrr}
+                    onChange={(val) => setEditJobForm({ ...editJobForm, additionalExpensesIrr: val })}
+                    unit="ریال"
+                    className="w-full font-mono font-bold"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">تاریخ برنامه‌ریزی (شمسی)</label>
+                  <JalaliDatePicker
+                    value={editJobForm.scheduledDateJalali}
+                    onChange={(val) => setEditJobForm({ ...editJobForm, scheduledDateJalali: val })}
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">وضعیت سفارش</label>
+                  <select
+                    value={editJobForm.status}
+                    onChange={(e) => setEditJobForm({ ...editJobForm, status: e.target.value as InstallationJobStatus })}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-slate-50"
+                  >
+                    <option value="PENDING_ASSIGNMENT">در انتظار تخصیص نصاب</option>
+                    <option value="ASSIGNED">تخصیص‌یافته</option>
+                    <option value="IN_PROGRESS">در حال اجرا</option>
+                    <option value="COMPLETED">تکمیل شده</option>
+                    <option value="CANCELLED">لغو شده</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">آدرس محل اجرا</label>
+                <textarea
+                  rows={2}
+                  value={editJobForm.locationAddressFa}
+                  onChange={(e) => setEditJobForm({ ...editJobForm, locationAddressFa: e.target.value })}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-slate-50"
+                />
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">توضیحات تکمیلی</label>
+                <input
+                  type="text"
+                  value={editJobForm.notesFa}
+                  onChange={(e) => setEditJobForm({ ...editJobForm, notesFa: e.target.value })}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-slate-50"
+                />
+              </div>
+
+              <ServiceItemsChecklistEditor
+                items={editJobForm.items}
+                onChange={(nextItems) => setEditJobForm({ ...editJobForm, items: nextItems })}
+                catalogItems={foundationData.items || []}
+                templates={foundationData.serviceItemTemplates || []}
+                defaultTemplateName={editJobForm.titleFa}
+                saveAsTemplateChecked={saveEditJobTemplate}
+                onToggleSaveAsTemplate={setSaveEditJobTemplate}
+                templateNameInput={editJobTemplateName}
+                onChangeTemplateName={setEditJobTemplateName}
+                onTemplatesChanged={onRefresh}
+                titleFa="ویرایش لیست اقلام و تجهیزات سفارش (ورود دستی یا الگو)"
+              />
+
+              <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => setEditingJob(null)}
+                  className="px-4 py-2 font-semibold text-slate-600 bg-slate-100 rounded-lg hover:bg-slate-200"
+                >
+                  انصراف
+                </button>
+                <button
+                  type="submit"
+                  disabled={isUpdating}
+                  className="px-5 py-2 font-bold text-white bg-indigo-600 rounded-lg hover:bg-indigo-700 disabled:opacity-50"
+                >
+                  {isUpdating ? 'در حال ذخیره...' : 'ذخیره تغییرات'}
                 </button>
               </div>
             </form>
@@ -2876,6 +3291,36 @@ export const InstallationManagementView: React.FC<InstallationManagementViewProp
                 </div>
               </div>
 
+              {printJob.items && printJob.items.length > 0 && (
+                <div className="border rounded-lg p-3 space-y-2">
+                  <div className="font-bold text-slate-900 border-b pb-1">لیست اقلام و تجهیزات پیوست‌شده:</div>
+                  <table className="w-full text-right border-collapse text-[11px]">
+                    <thead>
+                      <tr className="bg-slate-100 border-b">
+                        <th className="py-1.5 px-2 text-center">ردیف</th>
+                        <th className="py-1.5 px-2">شرح کالا / قطعه</th>
+                        <th className="py-1.5 px-2 text-center">تعداد</th>
+                        <th className="py-1.5 px-2 text-center">واحد</th>
+                        <th className="py-1.5 px-2 text-left">مبلغ کل (ریال)</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {printJob.items.map((it, idx) => (
+                        <tr key={idx} className="border-b last:border-b-0">
+                          <td className="py-1.5 px-2 text-center font-mono">{idx + 1}</td>
+                          <td className="py-1.5 px-2 font-semibold">{it.itemTitleFa}</td>
+                          <td className="py-1.5 px-2 text-center font-mono">{it.quantity}</td>
+                          <td className="py-1.5 px-2 text-center">{it.unitFa || 'عدد'}</td>
+                          <td className="py-1.5 px-2 text-left font-mono">
+                            {(it.totalPriceIrr || 0).toLocaleString('fa-IR')}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+
               <div className="grid grid-cols-2 gap-8 pt-8 text-center text-[11px]">
                 <div className="space-y-12">
                   <p className="font-bold text-slate-800">امضاء و تایید تکنسین نصب:</p>
@@ -2904,6 +3349,7 @@ export const InstallationManagementView: React.FC<InstallationManagementViewProp
                 setInstallerId(String(result.id));
               } else {
                 setCustomerId(result.id);
+                setNewPrjForm((prev) => ({ ...prev, customerId: result.id }));
               }
             }
             if (onRefresh) await onRefresh();

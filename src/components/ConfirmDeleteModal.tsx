@@ -43,18 +43,19 @@ export const ConfirmDeleteModal: React.FC<ConfirmDeleteModalProps> = ({
       size="sm"
       closeOnEsc={!isLoading}
       closeOnOverlayClick={!isLoading}
+      className="!rounded-3xl overflow-hidden"
       headerClassName={
         isDestructive
-          ? 'bg-rose-50/90 dark:bg-rose-950/30 border-rose-100 dark:border-rose-900/50'
-          : 'bg-slate-50 dark:bg-slate-900 border-slate-100 dark:border-slate-800'
+          ? 'bg-gradient-to-r from-rose-50/90 via-red-50/70 to-rose-50/90 dark:from-rose-950/40 dark:to-rose-950/20 border-rose-100 dark:border-rose-900/50'
+          : 'bg-gradient-to-r from-cyan-50/80 to-slate-50 dark:from-slate-900 dark:to-slate-900 border-slate-100 dark:border-slate-800'
       }
       title={
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-3">
           <div
-            className={`p-2 rounded-xl ${
+            className={`p-2.5 rounded-2xl border shadow-2xs ${
               isDestructive
-                ? 'bg-rose-100 dark:bg-rose-900/50 text-rose-600 dark:text-rose-400'
-                : 'bg-blue-100 dark:bg-blue-900/50 text-blue-600 dark:text-blue-400'
+                ? 'bg-rose-100 dark:bg-rose-900/50 text-rose-600 dark:text-rose-400 border-rose-200 dark:border-rose-800'
+                : 'bg-cyan-100 dark:bg-cyan-900/50 text-cyan-600 dark:text-cyan-400 border-cyan-200 dark:border-cyan-800'
             }`}
           >
             {isDestructive ? (
@@ -63,7 +64,7 @@ export const ConfirmDeleteModal: React.FC<ConfirmDeleteModalProps> = ({
               <AlertTriangle className="w-5 h-5" />
             )}
           </div>
-          <span className="font-extrabold text-sm text-slate-900 dark:text-slate-100">{title}</span>
+          <span className="font-black text-sm text-slate-900 dark:text-slate-100">{title}</span>
         </div>
       }
       footer={

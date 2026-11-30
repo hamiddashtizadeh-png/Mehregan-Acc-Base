@@ -283,11 +283,15 @@ export const MobileNavigation: React.FC<MobileNavigationProps> = ({
       },
       {
         id: 'SERVICES_CONTRACTING',
-        titleFa: 'خدمات فنی و پیمانکاری',
-        subFa: 'تیکت‌های خدمات و قطعات',
+        titleFa: 'سفارشات خدمات و تیکت کار',
+        subFa: 'ثبت، ویرایش و ادغام سفارش خدمات در فاکتور',
         icon: Wrench,
         groupFa: 'صنایع تخصصی',
-        visible: profileCode === 'SERVICES_CONTRACTING' || activeTab === 'SERVICES_CONTRACTING',
+        visible:
+          features.enableInstallationServices ||
+          profileCode === 'SERVICES_CONTRACTING' ||
+          profileCode === 'CCTV_SECURITY' ||
+          activeTab === 'SERVICES_CONTRACTING',
       },
       {
         id: 'SETTINGS_HEALTH',

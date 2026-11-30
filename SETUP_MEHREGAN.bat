@@ -1,5 +1,5 @@
 @echo off
-title Mehregan ERP - First-Time Setup & Desktop Shortcut
+title Mehregan ERP - First-Time Setup ^& Desktop Shortcut
 color 0B
 
 set "APP_ROOT=%~dp0"
@@ -11,18 +11,31 @@ echo   Mehregan ERP Suite - One-Time Setup ^& Browser-Independent Desktop Shortc
 echo ==============================================================================
 echo.
 
-rem 1. Locate Node.js
+rem 1. Locate Node.js across all standard Windows install paths
 set "NODE_BIN="
-where node >nul 2>&1
-if %errorlevel% equ 0 set "NODE_BIN=node"
-if "%NODE_BIN%"=="" if exist "%APP_ROOT%\runtime\node.exe" set "NODE_BIN=%APP_ROOT%\runtime\node.exe"
+if exist "%APP_ROOT%\runtime\node.exe" set "NODE_BIN=%APP_ROOT%\runtime\node.exe"
+if "%NODE_BIN%"=="" (
+    where node >nul 2>&1
+    if %errorlevel% equ 0 set "NODE_BIN=node"
+)
 if "%NODE_BIN%"=="" if exist "C:\Program Files\nodejs\node.exe" (
     set "NODE_BIN=C:\Program Files\nodejs\node.exe"
     set "PATH=C:\Program Files\nodejs;%PATH%"
 )
+if "%NODE_BIN%"=="" if exist "C:\Program Files (x86)\nodejs\node.exe" (
+    set "NODE_BIN=C:\Program Files (x86)\nodejs\node.exe"
+    set "PATH=C:\Program Files (x86)\nodejs;%PATH%"
+)
 if "%NODE_BIN%"=="" if exist "%LOCALAPPDATA%\Programs\node\node.exe" (
     set "NODE_BIN=%LOCALAPPDATA%\Programs\node\node.exe"
     set "PATH=%LOCALAPPDATA%\Programs\node;%PATH%"
+)
+if "%NODE_BIN%"=="" if defined NVM_SYMLINK if exist "%NVM_SYMLINK%\node.exe" (
+    set "NODE_BIN=%NVM_SYMLINK%\node.exe"
+    set "PATH=%NVM_SYMLINK%;%PATH%"
+)
+if "%NODE_BIN%"=="" if exist "%USERPROFILE%\scoop\shims\node.exe" (
+    set "NODE_BIN=%USERPROFILE%\scoop\shims\node.exe"
 )
 
 if "%NODE_BIN%"=="" (
@@ -52,7 +65,7 @@ if not exist "%APP_ROOT%\node_modules\electron\dist\electron.exe" (
     echo [3/5] Installing standalone Electron desktop engine ^(browser-independent^)...
     call npm install --no-save --no-audit --no-fund electron
     if %errorlevel% neq 0 (
-        echo [WARN] Could not download Electron right now; fallback app-window mode will be used.
+        echo [WARN] Could not download Electron right now; fallback isolated App-Window mode will be used.
     ) else (
         echo [3/5] Electron desktop engine installed successfully.
     )
@@ -69,7 +82,7 @@ if %errorlevel% neq 0 (
     exit /b 1
 )
 
-rem 5. Create Persian Desktop Shortcut (.lnk) safely via UTF-16LE PowerShell
+rem 5. Create Persian Desktop Shortcut (.lnk) pointing directly to PowerShell launcher
 echo [5/5] Creating Desktop shortcut icon...
 "%NODE_BIN%" "%APP_ROOT%\launcher\create-shortcut.cjs"
 if %errorlevel% neq 0 (
@@ -78,8 +91,13 @@ if %errorlevel% neq 0 (
 
 echo.
 echo ==============================================================================
-echo   Setup completed! Desktop shortcut created and Mehregan ERP is launching...
+echo   Setup completed! Launching Mehregan ERP...
 echo ==============================================================================
-wscript.exe "%APP_ROOT%\launcher\silent-launch.vbs"
+"%NODE_BIN%" "%APP_ROOT%\launcher\win-launcher.cjs" --console
+if %errorlevel% neq 0 (
+    echo [ERROR] Launch failed. Check .mehregan-data\launcher.log and .mehregan-data\server.log.
+    pause
+    exit /b 1
+)
 timeout /t 2 >nul
 exit /b 0

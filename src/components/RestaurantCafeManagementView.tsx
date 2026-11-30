@@ -39,7 +39,8 @@ import {
   TableStatus,
 } from '../types/foundation';
 import { printHtmlContent } from '../utils/printUtils';
-import { Card, Button, CollapsibleReportSummary } from './ui';
+import { Card, Button, CollapsibleReportSummary, FeedbackDialog } from './ui';
+import { appDialog } from '../contexts/NotificationDialogContext';
 import { PriceInput } from './PriceInput';
 
 interface RestaurantCafeManagementViewProps {
@@ -836,7 +837,7 @@ export const RestaurantCafeManagementView: React.FC<RestaurantCafeManagementView
       setDeletingTable(null);
       await onRefresh();
     } catch (err: unknown) {
-      alert(err instanceof Error ? err.message : 'خطا در حذف میز.');
+      appDialog.error(err instanceof Error ? err.message : 'خطا در حذف میز.');
     } finally {
       setIsDeletingTableLoading(false);
     }
@@ -953,7 +954,7 @@ export const RestaurantCafeManagementView: React.FC<RestaurantCafeManagementView
 
   const handleSaveMenuItem = () => {
     if (!menuFormTitle.trim()) {
-      alert('لطفاً عنوان غذا یا نوشیدنی را وارد کنید.');
+      appDialog.warning('لطفاً عنوان غذا یا نوشیدنی را وارد کنید.');
       return;
     }
 
@@ -1010,14 +1011,23 @@ export const RestaurantCafeManagementView: React.FC<RestaurantCafeManagementView
     setEditingMenuItem(null);
   };
 
-  const handleDeleteMenuItem = (itemId: number) => {
-    if (confirm('آیا از حذف این آیتم از منو اطمینان دارید؟')) {
+  const handleDeleteMenuItem = async (itemId: number) => {
+    const confirmed = await appDialog.confirm('آیا از حذف این آیتم از منو اطمینان دارید؟', {
+      title: 'حذف آیتم از منو',
+      isDestructive: true,
+      confirmText: 'حذف آیتم',
+    });
+    if (confirmed) {
       setMenuItems((prev) => prev.filter((i) => i.id !== itemId));
     }
   };
 
-  const handleResetToDefaultMenu = () => {
-    if (confirm('آیا مایلید منو به حالت پیش‌فرض اولیه بازگردانی شود؟')) {
+  const handleResetToDefaultMenu = async () => {
+    const confirmed = await appDialog.confirm('آیا مایلید منو به حالت پیش‌فرض اولیه بازگردانی شود؟', {
+      title: 'بازگردانی منوی پیش‌فرض',
+      confirmText: 'بله، بازگردانی شود',
+    });
+    if (confirmed) {
       setMenuItems(DEFAULT_MENU_ITEMS);
       localStorage.removeItem('mehregan_restaurant_menu_custom');
     }
@@ -1428,31 +1438,7 @@ export const RestaurantCafeManagementView: React.FC<RestaurantCafeManagementView
       </div>
 
       {/* Messages */}
-      {orderFeedback && (
-        <div
-          className={`p-4 rounded-2xl flex items-center justify-between text-xs font-bold animate-in fade-in shadow-xs ${
-            orderFeedback.type === 'success'
-              ? 'bg-emerald-50 border border-emerald-300 text-emerald-900'
-              : 'bg-rose-50 border border-rose-300 text-rose-900'
-          }`}
-        >
-          <div className="flex items-center gap-2.5">
-            {orderFeedback.type === 'success' ? (
-              <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
-            ) : (
-              <AlertCircle className="w-5 h-5 text-rose-600 shrink-0" />
-            )}
-            <span className="leading-relaxed">{orderFeedback.message}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setOrderFeedback(null)}
-            className="hover:opacity-75 cursor-pointer font-black text-sm px-2"
-          >
-            ✕
-          </button>
-        </div>
-      )}
+      <FeedbackDialog feedback={orderFeedback} onClose={() => setOrderFeedback(null)} />
 
       {/* ========================================================================= */}
       {/* SECTION 1: POS TOUCH ORDER & VISUAL MENU (کاردکس تصویری غذا و نوشیدنی) */}
@@ -2197,7 +2183,7 @@ export const RestaurantCafeManagementView: React.FC<RestaurantCafeManagementView
                           type="button"
                           onClick={() => {
                             if (table.status === 'OCCUPIED') {
-                              alert('میز در وضعیت اشغال است و امکان حذف آن وجود ندارد. لطفاً ابتدا میز را تخلیه و تسویه نمایید.');
+                              appDialog.warning('میز در وضعیت اشغال است و امکان حذف آن وجود ندارد. لطفاً ابتدا میز را تخلیه و تسویه نمایید.');
                               return;
                             }
                             setDeletingTable(table);

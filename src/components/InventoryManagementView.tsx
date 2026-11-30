@@ -63,6 +63,7 @@ import {
   CardTitle,
   CardDescription,
   CardContent,
+  FeedbackDialog,
   Table,
   TableHeader,
   TableBody,
@@ -344,9 +345,15 @@ export function InventoryManagementView({ foundationData, onRefresh }: Inventory
 
   useEffect(() => {
     setItems(foundationData.items || []);
-    setCategories(foundationData.itemCategories || []);
-    setBrands(foundationData.itemBrands || []);
-    setUnits(foundationData.itemUnits || []);
+    if (Array.isArray(foundationData.itemCategories) && foundationData.itemCategories.length > 0) {
+      setCategories(foundationData.itemCategories);
+    }
+    if (Array.isArray(foundationData.itemBrands) && foundationData.itemBrands.length > 0) {
+      setBrands(foundationData.itemBrands);
+    }
+    if (Array.isArray(foundationData.itemUnits) && foundationData.itemUnits.length > 0) {
+      setUnits(foundationData.itemUnits);
+    }
     setWarehouses(foundationData.warehouses || []);
     setTransfers(foundationData.inventoryTransfers || []);
   }, [
@@ -779,31 +786,7 @@ export function InventoryManagementView({ foundationData, onRefresh }: Inventory
       {/* --------------------------------------------------------------------- */}
       {/* FEEDBACK ALERT                                                        */}
       {/* --------------------------------------------------------------------- */}
-      {feedback && (
-        <div
-          className={`p-4 rounded-2xl border flex items-center justify-between gap-3 shadow-xs animate-in fade-in duration-200 ${
-            feedback.type === 'success'
-              ? 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200'
-              : 'bg-rose-50 dark:bg-rose-950/30 border-rose-200 dark:border-rose-800 text-rose-900 dark:text-rose-200'
-          }`}
-        >
-          <div className="flex items-center gap-2.5 text-xs font-bold">
-            {feedback.type === 'success' ? (
-              <CheckCircle2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-            ) : (
-              <AlertCircle className="w-5 h-5 text-rose-600 dark:text-rose-400 shrink-0" />
-            )}
-            <span>{feedback.message}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setFeedback(null)}
-            className="text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 p-1 rounded-lg"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-      )}
+      <FeedbackDialog feedback={feedback} onClose={() => setFeedback(null)} />
 
       {/* --------------------------------------------------------------------- */}
       {/* 1. TOP STATISTICAL DASHBOARD (کارت‌های آماری - مخفی پیش‌فرض)            */}

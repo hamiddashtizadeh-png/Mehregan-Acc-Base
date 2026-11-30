@@ -23,7 +23,7 @@ import {
   WholesaleDispatchRecord,
   PriceTierCode,
 } from '../types/foundation';
-import { Card, Button } from './ui';
+import { Card, Button, FeedbackDialog } from './ui';
 import { PriceInput } from './PriceInput';
 
 interface WholesaleDistributionViewProps {
@@ -352,29 +352,12 @@ export const WholesaleDistributionView: React.FC<WholesaleDistributionViewProps>
       </div>
 
       {/* Messages */}
-      {successMessage && (
-        <div className="bg-emerald-50 border border-emerald-300 text-emerald-800 p-4 rounded-xl flex items-center justify-between text-xs font-bold animate-in fade-in">
-          <div className="flex items-center gap-2">
-            <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
-            <span>{successMessage}</span>
-          </div>
-          <button type="button" onClick={() => setSuccessMessage(null)} className="text-emerald-600 hover:text-emerald-900">
-            ✕
-          </button>
-        </div>
-      )}
-
-      {errorMessage && (
-        <div className="bg-rose-50 border border-rose-300 text-rose-800 p-4 rounded-xl flex items-center justify-between text-xs font-bold animate-in fade-in">
-          <div className="flex items-center gap-2">
-            <AlertTriangle className="w-5 h-5 text-rose-600 shrink-0" />
-            <span>{errorMessage}</span>
-          </div>
-          <button type="button" onClick={() => setErrorMessage(null)} className="text-rose-600 hover:text-rose-900">
-            ✕
-          </button>
-        </div>
-      )}
+      <FeedbackDialog
+        successMessage={successMessage}
+        errorMessage={errorMessage}
+        onClearSuccess={() => setSuccessMessage(null)}
+        onClearError={() => setErrorMessage(null)}
+      />
 
       {/* ========================================================================= */}
       {/* SUBTAB 1: NEW WHOLESALE ORDER */}

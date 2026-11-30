@@ -7,6 +7,7 @@ import {
   AlertTriangle,
 } from 'lucide-react';
 import { FoundationDataResponse, RbacEvaluationResult } from '../types/foundation';
+import { FeedbackDialog } from './ui';
 
 interface RbacConsoleViewProps {
   foundationData: FoundationDataResponse;
@@ -102,31 +103,7 @@ export const RbacConsoleView: React.FC<RbacConsoleViewProps> = ({
 
   return (
     <div className="space-y-6">
-      {statusMsg && (
-        <div
-          className={`rounded-xl border p-4 text-xs flex items-center justify-between ${
-            statusMsg.type === 'SUCCESS'
-              ? 'border-emerald-300 bg-emerald-50 text-emerald-950'
-              : 'border-red-300 bg-red-50 text-red-950'
-          }`}
-        >
-          <div className="flex items-center gap-2 font-medium">
-            {statusMsg.type === 'SUCCESS' ? (
-              <CheckCircle2 className="h-4 w-4 text-emerald-700 shrink-0" />
-            ) : (
-              <AlertTriangle className="h-4 w-4 text-red-700 shrink-0" />
-            )}
-            <span>{statusMsg.textFa}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setStatusMsg(null)}
-            className="underline hover:no-underline"
-          >
-            بستن
-          </button>
-        </div>
-      )}
+      <FeedbackDialog feedback={statusMsg} onClose={() => setStatusMsg(null)} />
 
       {/* Simulator Section */}
       <div className="rounded-xl border border-slate-200 bg-white p-6">

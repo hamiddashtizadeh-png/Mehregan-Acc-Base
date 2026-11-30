@@ -10,6 +10,7 @@ import {
   Building2,
 } from 'lucide-react';
 import { FoundationDataResponse, PartyRecord } from '../../types/foundation';
+import { FeedbackDialog } from '../ui';
 
 interface MobileCashReceiveModalProps {
   isOpen: boolean;
@@ -116,22 +117,7 @@ export const MobileCashReceiveModal: React.FC<MobileCashReceiveModalProps> = ({
           </button>
         </div>
 
-        {feedback && (
-          <div
-            className={`p-3 rounded-2xl text-xs font-bold flex items-center gap-2 ${
-              feedback.type === 'success'
-                ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-                : 'bg-rose-50 text-rose-800 border border-rose-200'
-            }`}
-          >
-            {feedback.type === 'success' ? (
-              <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-            ) : (
-              <AlertCircle className="w-4 h-4 text-rose-600" />
-            )}
-            <span>{feedback.message}</span>
-          </div>
-        )}
+        <FeedbackDialog feedback={feedback} onClose={() => setFeedback(null)} />
 
         <form onSubmit={handleSubmit} className="space-y-4">
           {/* Party Selector (Big green button mirroring Screenshot 6) */}

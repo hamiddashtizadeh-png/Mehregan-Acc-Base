@@ -35,6 +35,7 @@ import {
   PaymentReceiptPreviewPayload
 } from '../utils/agentEngine';
 import { diagnoseError } from '../utils/assistantKnowledge';
+import { appDialog } from '../contexts/NotificationDialogContext';
 
 interface ClarificationInlineFormProps {
   missingField?: string;
@@ -225,7 +226,7 @@ export const SmartAgentWidget: React.FC<SmartAgentWidgetProps> = ({
       (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
 
     if (!SpeechRecognition) {
-      alert('مرورگر شما از قابلیت تشخیص گفتار صوتی پشتیبانی نمی‌کند. لطفاً متن را تایپ نمایید.');
+      appDialog.warning('مرورگر شما از قابلیت تشخیص گفتار صوتی پشتیبانی نمی‌کند. لطفاً متن را تایپ نمایید.');
       return;
     }
 

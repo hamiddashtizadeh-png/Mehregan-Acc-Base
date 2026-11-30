@@ -4,26 +4,29 @@ import {
   Boxes,
   ShoppingCart,
   ShoppingBag,
-  Package,
-  Users,
+  Warehouse,
+  UsersRound,
   Landmark,
-  BookOpen,
+  BookOpenCheck,
   Scale,
   Wrench,
   UtensilsCrossed,
   Truck,
   Smartphone,
-  Sliders,
-  Shield,
-  FileText,
-  Database,
+  Settings2,
+  ShieldCheck,
+  ScrollText,
+  ServerCog,
   ChevronRight,
   ChevronLeft,
   LogOut,
   FileCheck2,
-  BarChart3,
+  PieChart,
   ChevronDown,
   ChevronUp,
+  ClipboardList,
+  UserCog,
+  LucideIcon,
 } from 'lucide-react';
 import { WorkspaceTab, NavItemConfig } from './types';
 import { FoundationDataResponse, resolveIndustryUiLabels } from '../../types/foundation';
@@ -43,6 +46,223 @@ interface SidebarProps {
   onToggleCollapse: () => void;
 }
 
+interface NavVisualStyle {
+  idleIconWrap: string;
+  activeIconWrap: string;
+  activeButton: string;
+}
+
+const DEFAULT_ICON_STYLE: NavVisualStyle = {
+  idleIconWrap: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300',
+  activeIconWrap: 'bg-slate-800 text-white dark:bg-slate-100 dark:text-slate-900',
+  activeButton:
+    'bg-white dark:bg-slate-900 text-slate-950 dark:text-white border-slate-300/90 dark:border-slate-700 shadow-xs',
+};
+
+const NAV_ITEM_VISUALS: Partial<Record<WorkspaceTab, NavVisualStyle>> = {
+  DASHBOARD: {
+    idleIconWrap: 'bg-sky-100 text-sky-600 dark:bg-sky-900/50 dark:text-sky-300',
+    activeIconWrap: 'bg-sky-600 text-white dark:bg-sky-500 dark:text-white',
+    activeButton:
+      'bg-white dark:bg-slate-900 text-sky-950 dark:text-white border-sky-300 dark:border-sky-700 shadow-xs',
+  },
+  INSTALLATION: {
+    idleIconWrap: 'bg-cyan-100 text-cyan-600 dark:bg-cyan-900/50 dark:text-cyan-300',
+    activeIconWrap: 'bg-cyan-600 text-white dark:bg-cyan-500 dark:text-white',
+    activeButton:
+      'bg-white dark:bg-slate-900 text-cyan-950 dark:text-white border-cyan-300 dark:border-cyan-700 shadow-xs',
+  },
+  SALES: {
+    idleIconWrap: 'bg-emerald-100 text-emerald-600 dark:bg-emerald-900/50 dark:text-emerald-300',
+    activeIconWrap: 'bg-emerald-600 text-white dark:bg-emerald-500 dark:text-white',
+    activeButton:
+      'bg-white dark:bg-slate-900 text-emerald-950 dark:text-white border-emerald-300 dark:border-emerald-700 shadow-xs',
+  },
+  MEHREGAN_DEDICATED_INVOICE: {
+    idleIconWrap: 'bg-teal-100 text-teal-600 dark:bg-teal-900/50 dark:text-teal-300',
+    activeIconWrap: 'bg-teal-600 text-white dark:bg-teal-500 dark:text-white',
+    activeButton:
+      'bg-white dark:bg-slate-900 text-teal-950 dark:text-white border-teal-300 dark:border-teal-700 shadow-xs',
+  },
+  PURCHASES: {
+    idleIconWrap: 'bg-green-100 text-green-600 dark:bg-green-900/50 dark:text-green-300',
+    activeIconWrap: 'bg-green-600 text-white dark:bg-green-500 dark:text-white',
+    activeButton:
+      'bg-white dark:bg-slate-900 text-green-950 dark:text-white border-green-300 dark:border-green-700 shadow-xs',
+  },
+  INVENTORY: {
+    idleIconWrap: 'bg-emerald-100 text-teal-700 dark:bg-teal-900/50 dark:text-teal-300',
+    activeIconWrap: 'bg-teal-600 text-white dark:bg-teal-500 dark:text-white',
+    activeButton:
+      'bg-white dark:bg-slate-900 text-teal-950 dark:text-white border-teal-300 dark:border-teal-700 shadow-xs',
+  },
+  PARTIES: {
+    idleIconWrap: 'bg-lime-100 text-emerald-700 dark:bg-lime-900/40 dark:text-lime-300',
+    activeIconWrap: 'bg-emerald-700 text-white dark:bg-emerald-500 dark:text-white',
+    activeButton:
+      'bg-white dark:bg-slate-900 text-emerald-950 dark:text-white border-emerald-300 dark:border-emerald-700 shadow-xs',
+  },
+  TREASURY: {
+    idleIconWrap: 'bg-amber-100 text-amber-600 dark:bg-amber-900/50 dark:text-amber-300',
+    activeIconWrap: 'bg-amber-600 text-white dark:bg-amber-500 dark:text-white',
+    activeButton:
+      'bg-white dark:bg-slate-900 text-amber-950 dark:text-white border-amber-300 dark:border-amber-700 shadow-xs',
+  },
+  ACCOUNTING: {
+    idleIconWrap: 'bg-orange-100 text-orange-600 dark:bg-orange-900/50 dark:text-orange-300',
+    activeIconWrap: 'bg-orange-600 text-white dark:bg-orange-500 dark:text-white',
+    activeButton:
+      'bg-white dark:bg-slate-900 text-orange-950 dark:text-white border-orange-300 dark:border-orange-700 shadow-xs',
+  },
+  GOLD_DUAL_LEDGER: {
+    idleIconWrap: 'bg-yellow-100 text-yellow-700 dark:bg-yellow-900/50 dark:text-yellow-300',
+    activeIconWrap: 'bg-yellow-600 text-white dark:bg-yellow-500 dark:text-white',
+    activeButton:
+      'bg-white dark:bg-slate-900 text-yellow-950 dark:text-white border-yellow-300 dark:border-yellow-700 shadow-xs',
+  },
+  SERVICES_CONTRACTING: {
+    idleIconWrap: 'bg-indigo-100 text-indigo-600 dark:bg-indigo-900/50 dark:text-indigo-300',
+    activeIconWrap: 'bg-indigo-600 text-white dark:bg-indigo-500 dark:text-white',
+    activeButton:
+      'bg-white dark:bg-slate-900 text-indigo-950 dark:text-white border-indigo-300 dark:border-indigo-700 shadow-xs',
+  },
+  RESTAURANT_CAFE: {
+    idleIconWrap: 'bg-orange-100 text-orange-600 dark:bg-orange-900/50 dark:text-orange-300',
+    activeIconWrap: 'bg-orange-600 text-white dark:bg-orange-500 dark:text-white',
+    activeButton:
+      'bg-white dark:bg-slate-900 text-orange-950 dark:text-white border-orange-300 dark:border-orange-700 shadow-xs',
+  },
+  WHOLESALE_DISTRIBUTION: {
+    idleIconWrap: 'bg-teal-100 text-teal-600 dark:bg-teal-900/50 dark:text-teal-300',
+    activeIconWrap: 'bg-teal-600 text-white dark:bg-teal-500 dark:text-white',
+    activeButton:
+      'bg-white dark:bg-slate-900 text-teal-950 dark:text-white border-teal-300 dark:border-teal-700 shadow-xs',
+  },
+  MOBILE_ELECTRONICS: {
+    idleIconWrap: 'bg-blue-100 text-blue-600 dark:bg-blue-900/50 dark:text-blue-300',
+    activeIconWrap: 'bg-blue-600 text-white dark:bg-blue-500 dark:text-white',
+    activeButton:
+      'bg-white dark:bg-slate-900 text-blue-950 dark:text-white border-blue-300 dark:border-blue-700 shadow-xs',
+  },
+  BUSINESS_FEATURES_HUB: {
+    idleIconWrap: 'bg-fuchsia-100 text-fuchsia-600 dark:bg-fuchsia-900/50 dark:text-fuchsia-300',
+    activeIconWrap: 'bg-fuchsia-600 text-white dark:bg-fuchsia-500 dark:text-white',
+    activeButton:
+      'bg-white dark:bg-slate-900 text-fuchsia-950 dark:text-white border-fuchsia-300 dark:border-fuchsia-700 shadow-xs',
+  },
+  SETTINGS_HEALTH: {
+    idleIconWrap: 'bg-blue-100 text-blue-600 dark:bg-blue-900/50 dark:text-blue-300',
+    activeIconWrap: 'bg-blue-600 text-white dark:bg-blue-500 dark:text-white',
+    activeButton:
+      'bg-white dark:bg-slate-900 text-blue-950 dark:text-white border-blue-300 dark:border-blue-700 shadow-xs',
+  },
+  USERS: {
+    idleIconWrap: 'bg-cyan-100 text-cyan-600 dark:bg-cyan-900/50 dark:text-cyan-300',
+    activeIconWrap: 'bg-cyan-600 text-white dark:bg-cyan-500 dark:text-white',
+    activeButton:
+      'bg-white dark:bg-slate-900 text-cyan-950 dark:text-white border-cyan-300 dark:border-cyan-700 shadow-xs',
+  },
+  RBAC: {
+    idleIconWrap: 'bg-rose-100 text-rose-600 dark:bg-rose-900/50 dark:text-rose-300',
+    activeIconWrap: 'bg-rose-600 text-white dark:bg-rose-500 dark:text-white',
+    activeButton:
+      'bg-white dark:bg-slate-900 text-rose-950 dark:text-white border-rose-300 dark:border-rose-700 shadow-xs',
+  },
+  AUDIT: {
+    idleIconWrap: 'bg-amber-100 text-amber-700 dark:bg-amber-900/50 dark:text-amber-300',
+    activeIconWrap: 'bg-amber-600 text-white dark:bg-amber-500 dark:text-white',
+    activeButton:
+      'bg-white dark:bg-slate-900 text-amber-950 dark:text-white border-amber-300 dark:border-amber-700 shadow-xs',
+  },
+  DEPLOYMENT: {
+    idleIconWrap: 'bg-indigo-100 text-indigo-600 dark:bg-indigo-900/50 dark:text-indigo-300',
+    activeIconWrap: 'bg-indigo-600 text-white dark:bg-indigo-500 dark:text-white',
+    activeButton:
+      'bg-white dark:bg-slate-900 text-indigo-950 dark:text-white border-indigo-300 dark:border-indigo-700 shadow-xs',
+  },
+};
+
+const REPORT_CATEGORY_COLORS: Record<ReportCategoryKey, { idle: string; active: string }> = {
+  PROFIT_LOSS: {
+    idle: 'bg-emerald-100 text-emerald-600 dark:bg-emerald-900/50 dark:text-emerald-300',
+    active: 'bg-emerald-600 text-white',
+  },
+  SALES: {
+    idle: 'bg-sky-100 text-sky-600 dark:bg-sky-900/50 dark:text-sky-300',
+    active: 'bg-sky-600 text-white',
+  },
+  PURCHASES: {
+    idle: 'bg-green-100 text-green-600 dark:bg-green-900/50 dark:text-green-300',
+    active: 'bg-green-600 text-white',
+  },
+  INVENTORY: {
+    idle: 'bg-teal-100 text-teal-600 dark:bg-teal-900/50 dark:text-teal-300',
+    active: 'bg-teal-600 text-white',
+  },
+  PARTIES: {
+    idle: 'bg-blue-100 text-blue-600 dark:bg-blue-900/50 dark:text-blue-300',
+    active: 'bg-blue-600 text-white',
+  },
+  TREASURY: {
+    idle: 'bg-amber-100 text-amber-600 dark:bg-amber-900/50 dark:text-amber-300',
+    active: 'bg-amber-600 text-white',
+  },
+  EXPENSES_INCOMES: {
+    idle: 'bg-rose-100 text-rose-600 dark:bg-rose-900/50 dark:text-rose-300',
+    active: 'bg-rose-600 text-white',
+  },
+  PROJECTS_ACCOUNTING: {
+    idle: 'bg-violet-100 text-violet-600 dark:bg-violet-900/50 dark:text-violet-300',
+    active: 'bg-violet-600 text-white',
+  },
+};
+
+const GROUP_THEME: Record<
+  string,
+  {
+    containerClass: string;
+    headerClass: string;
+    hoverItemClass: string;
+  }
+> = {
+  CORE: {
+    containerClass:
+      'bg-sky-50/90 dark:bg-sky-950/25 border border-sky-200/80 dark:border-sky-800/45',
+    headerClass: 'text-sky-800 dark:text-sky-300',
+    hoverItemClass: 'hover:bg-white/80 dark:hover:bg-slate-900/60',
+  },
+  COMMERCE: {
+    containerClass:
+      'bg-emerald-50/95 dark:bg-emerald-950/30 border border-emerald-200/90 dark:border-emerald-800/50',
+    headerClass: 'text-emerald-800 dark:text-emerald-300',
+    hoverItemClass: 'hover:bg-white/85 dark:hover:bg-slate-900/60',
+  },
+  FINANCE: {
+    containerClass:
+      'bg-amber-50/90 dark:bg-amber-950/25 border border-amber-200/85 dark:border-amber-800/45',
+    headerClass: 'text-amber-800 dark:text-amber-300',
+    hoverItemClass: 'hover:bg-white/85 dark:hover:bg-slate-900/60',
+  },
+  INDUSTRY: {
+    containerClass:
+      'bg-indigo-50/85 dark:bg-indigo-950/25 border border-indigo-200/80 dark:border-indigo-800/45',
+    headerClass: 'text-indigo-800 dark:text-indigo-300',
+    hoverItemClass: 'hover:bg-white/85 dark:hover:bg-slate-900/60',
+  },
+  REPORTS: {
+    containerClass:
+      'bg-violet-50/90 dark:bg-violet-950/25 border border-violet-200/85 dark:border-violet-800/45',
+    headerClass: 'text-violet-800 dark:text-violet-300',
+    hoverItemClass: 'hover:bg-white/85 dark:hover:bg-slate-900/60',
+  },
+  SYSTEM: {
+    containerClass:
+      'bg-slate-100/90 dark:bg-slate-800/45 border border-slate-200/90 dark:border-slate-700/60',
+    headerClass: 'text-slate-700 dark:text-slate-300',
+    hoverItemClass: 'hover:bg-white/85 dark:hover:bg-slate-900/60',
+  },
+};
+
 export const Sidebar: React.FC<SidebarProps> = ({
   activeTab,
   onNavigateTab,
@@ -54,7 +274,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onToggleCollapse,
 }) => {
   const { openThemeModal, isDark, accentConfig } = useTheme();
-  const [reportsMenuOpen, setReportsMenuOpen] = React.useState<boolean>(true);
+  // Folded (collapsed) by default so user expands Reports only when needed
+  const [reportsMenuOpen, setReportsMenuOpen] = React.useState<boolean>(false);
 
   const activeUser = foundationData?.activeUser;
   const industryProfile = foundationData?.industryProfile;
@@ -77,22 +298,20 @@ export const Sidebar: React.FC<SidebarProps> = ({
     string,
     { id: WorkspaceTab; badgeFa: string }
   > = {
-    GOLD_JEWELRY: { id: 'GOLD_DUAL_LEDGER', badgeFa: '⭐ صنف طلا' },
-    CCTV_SECURITY: { id: 'INSTALLATION', badgeFa: '⭐ صنف نظارت' },
-    MOBILE_ELECTRONICS: { id: 'MOBILE_ELECTRONICS', badgeFa: '⭐ صنف موبایل' },
-    WHOLESALE_DISTRIBUTION: { id: 'WHOLESALE_DISTRIBUTION', badgeFa: '⭐ صنف پخش' },
-    SERVICES_CONTRACTING: { id: 'SERVICES_CONTRACTING', badgeFa: '⭐ صنف خدمات' },
-    RESTAURANT_CAFE: { id: 'RESTAURANT_CAFE', badgeFa: '⭐ صنف رستوران' },
-    SUPERMARKET_GROCERY: { id: 'SALES', badgeFa: '⭐ صنف سوپرمارکت' },
-    RETAIL_GENERAL: { id: 'SALES', badgeFa: '⭐ صنف فروشگاه' },
+    GOLD_JEWELRY: { id: 'GOLD_DUAL_LEDGER', badgeFa: 'صنف طلا' },
+    CCTV_SECURITY: { id: 'INSTALLATION', badgeFa: 'صنف نظارت' },
+    MOBILE_ELECTRONICS: { id: 'MOBILE_ELECTRONICS', badgeFa: 'صنف موبایل' },
+    WHOLESALE_DISTRIBUTION: { id: 'WHOLESALE_DISTRIBUTION', badgeFa: 'صنف پخش' },
+    SERVICES_CONTRACTING: { id: 'SERVICES_CONTRACTING', badgeFa: 'صنف خدمات' },
+    RESTAURANT_CAFE: { id: 'RESTAURANT_CAFE', badgeFa: 'صنف رستوران' },
+    SUPERMARKET_GROCERY: { id: 'SALES', badgeFa: 'صنف سوپرمارکت' },
+    RETAIL_GENERAL: { id: 'SALES', badgeFa: 'صنف فروشگاه' },
   };
 
   const defaultPrimaryConfig = primaryModuleMap[profileCode] || primaryModuleMap.CCTV_SECURITY;
   const defaultPrimaryTabId = defaultPrimaryConfig.id;
   const primaryThemeColor = industryProfile?.theme?.primaryColor || accentConfig.hex;
 
-  // Dynamic reordering logic:
-  // If user is currently on a specialized industry core module, elevate activeTab to the top; otherwise elevate defaultPrimaryTabId
   const isSpecializedIndustryTab = (tab: WorkspaceTab): boolean => {
     return [
       'GOLD_DUAL_LEDGER',
@@ -108,7 +327,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
     ? activeTab
     : defaultPrimaryTabId;
 
-  // Primary industry module configurations dictionary
   const industryItemLookup: Record<string, NavItemConfig> = {
     GOLD_DUAL_LEDGER: {
       id: 'GOLD_DUAL_LEDGER',
@@ -117,7 +335,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       icon: Scale,
       group: 'CORE',
       visible: true,
-      badgeFa: '⭐ صنف طلا',
+      badgeFa: 'اصلی',
     },
     INSTALLATION: {
       id: 'INSTALLATION',
@@ -126,7 +344,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       icon: Wrench,
       group: 'CORE',
       visible: true,
-      badgeFa: '⭐ صنف نظارت',
+      badgeFa: 'اصلی',
     },
     RESTAURANT_CAFE: {
       id: 'RESTAURANT_CAFE',
@@ -135,7 +353,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       icon: UtensilsCrossed,
       group: 'CORE',
       visible: true,
-      badgeFa: '⭐ صنف رستوران',
+      badgeFa: 'اصلی',
     },
     WHOLESALE_DISTRIBUTION: {
       id: 'WHOLESALE_DISTRIBUTION',
@@ -144,7 +362,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       icon: Truck,
       group: 'CORE',
       visible: true,
-      badgeFa: '⭐ صنف پخش',
+      badgeFa: 'اصلی',
     },
     MOBILE_ELECTRONICS: {
       id: 'MOBILE_ELECTRONICS',
@@ -153,16 +371,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
       icon: Smartphone,
       group: 'CORE',
       visible: true,
-      badgeFa: '⭐ صنف موبایل',
+      badgeFa: 'اصلی',
     },
     SERVICES_CONTRACTING: {
       id: 'SERVICES_CONTRACTING',
       titleFa: 'خدمات فنی و پیمانکاری',
       shortTitleFa: 'پیمانکاری',
-      icon: Wrench,
+      icon: ClipboardList,
       group: 'CORE',
       visible: true,
-      badgeFa: '⭐ صنف خدمات',
+      badgeFa: 'اصلی',
     },
     SALES: {
       id: 'SALES',
@@ -171,7 +389,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       icon: ShoppingCart,
       group: 'CORE',
       visible: true,
-      badgeFa: '⭐ صنف فروشگاه',
+      badgeFa: 'اصلی',
     },
   };
 
@@ -186,8 +404,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
     },
   ];
 
-  // Dynamically move the effective primary core module right to the top of navigation list after Dashboard
-  const primaryModuleItem = industryItemLookup[effectivePrimaryTabId] || industryItemLookup[defaultPrimaryTabId];
+  const primaryModuleItem =
+    industryItemLookup[effectivePrimaryTabId] || industryItemLookup[defaultPrimaryTabId];
   if (primaryModuleItem) {
     coreItems.push({
       ...primaryModuleItem,
@@ -195,18 +413,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
     });
   }
 
-  coreItems.push({
-    id: 'BUSINESS_FEATURES_HUB',
-    titleFa: 'مرکز امکانات و افزونه‌ها',
-    shortTitleFa: 'امکانات',
-    icon: Boxes,
-    badgeFa: 'پیشرفته',
-    badgeColor: 'bg-indigo-500/20 text-indigo-300 border border-indigo-500/30',
-    group: 'CORE',
-    visible: true,
-  });
-
-  // Configure navigation groups, filtering out effectivePrimaryTabId from secondary groups to prevent duplicate listing
+  // Ordered by daily workflow frequency & operational priority:
+  // 1. Core (Dashboard + Active Industry Primary Module)
+  // 2. Commerce & Inventory (Sales -> Mehregan Dedicated Invoice -> Purchases -> Inventory -> Parties) [Light Green]
+  // 3. Finance & Treasury (Treasury -> Accounting -> Gold Ledger) [Warm Amber]
+  // 4. Specialized Industry Services & Extensions [Soft Indigo]
+  // 5. Reports Hub (Folded Accordion) [Soft Violet]
+  // 6. System Governance & Settings [Cool Slate]
   const navGroups: {
     id: string;
     titleFa: string;
@@ -214,7 +427,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   }[] = [
     {
       id: 'CORE',
-      titleFa: 'پیشخوان و صنف فعال',
+      titleFa: 'پیشخوان و عملیات اصلی',
       items: coreItems,
     },
     {
@@ -234,8 +447,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
           titleFa: 'فاکتور اختصاصی مهرگان',
           shortTitleFa: 'فاکتور مهرگان',
           icon: FileCheck2,
-          badgeFa: 'افزونه',
-          badgeColor: 'bg-blue-500/15 text-blue-700 dark:text-blue-300 border border-blue-500/30',
           group: 'COMMERCE',
           visible: profileCode === 'CCTV_SECURITY' || activeTab === 'MEHREGAN_DEDICATED_INVOICE',
         },
@@ -251,7 +462,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           id: 'INVENTORY',
           titleFa: uiLabels.inventoryTabTitleFa || 'انبارداری و موجودی',
           shortTitleFa: 'انبار',
-          icon: Package,
+          icon: Warehouse,
           group: 'COMMERCE',
           visible: true,
         },
@@ -259,7 +470,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           id: 'PARTIES',
           titleFa: uiLabels.partiesTabTitleFa || 'اشخاص و مشتریان',
           shortTitleFa: 'اشخاص',
-          icon: Users,
+          icon: UsersRound,
           group: 'COMMERCE',
           visible: !activeUser?.assignedRoles?.includes('GUEST'),
         },
@@ -281,7 +492,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           id: 'ACCOUNTING',
           titleFa: 'حسابداری دوبل و دفاتر',
           shortTitleFa: 'حسابداری',
-          icon: BookOpen,
+          icon: BookOpenCheck,
           group: 'FINANCE',
           visible: enableDoubleEntryAccounting || activeTab === 'ACCOUNTING',
         },
@@ -299,8 +510,21 @@ export const Sidebar: React.FC<SidebarProps> = ({
     },
     {
       id: 'INDUSTRY',
-      titleFa: 'صنایع و خدمات تخصصی',
+      titleFa: 'خدمات تخصصی و امکانات',
       items: [
+        {
+          id: 'SERVICES_CONTRACTING',
+          titleFa: 'سفارشات خدمات و تیکت کار',
+          shortTitleFa: 'سفارش خدمات',
+          icon: ClipboardList,
+          group: 'INDUSTRY',
+          visible:
+            effectivePrimaryTabId !== 'SERVICES_CONTRACTING' &&
+            (features.enableInstallationServices ||
+              profileCode === 'SERVICES_CONTRACTING' ||
+              profileCode === 'CCTV_SECURITY' ||
+              activeTab === 'SERVICES_CONTRACTING'),
+        },
         {
           id: 'INSTALLATION',
           titleFa: uiLabels.installationTabTitleFa || 'خدمات و پروژه‌های نصب',
@@ -342,14 +566,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
             (profileCode === 'MOBILE_ELECTRONICS' || activeTab === 'MOBILE_ELECTRONICS'),
         },
         {
-          id: 'SERVICES_CONTRACTING',
-          titleFa: 'خدمات فنی و پیمانکاری',
-          shortTitleFa: 'پیمانکاری',
-          icon: Wrench,
+          id: 'BUSINESS_FEATURES_HUB',
+          titleFa: 'مرکز امکانات و افزونه‌ها',
+          shortTitleFa: 'امکانات',
+          icon: Boxes,
           group: 'INDUSTRY',
-          visible:
-            effectivePrimaryTabId !== 'SERVICES_CONTRACTING' &&
-            (profileCode === 'SERVICES_CONTRACTING' || activeTab === 'SERVICES_CONTRACTING'),
+          visible: true,
         },
       ],
     },
@@ -361,7 +583,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           id: 'SETTINGS_HEALTH',
           titleFa: 'تنظیمات و سلامت سیستم',
           shortTitleFa: 'تنظیمات',
-          icon: Sliders,
+          icon: Settings2,
           group: 'SYSTEM',
           visible: true,
         },
@@ -369,7 +591,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           id: 'USERS',
           titleFa: 'مدیریت کاربران',
           shortTitleFa: 'کاربران',
-          icon: Users,
+          icon: UserCog,
           group: 'SYSTEM',
           visible: isAdminOrManager || activeTab === 'USERS',
         },
@@ -377,7 +599,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           id: 'RBAC',
           titleFa: 'نقش‌ها و ماتریس دسترسی',
           shortTitleFa: 'مجوزها',
-          icon: Shield,
+          icon: ShieldCheck,
           group: 'SYSTEM',
           visible: isAdminOrManager || activeTab === 'RBAC',
         },
@@ -385,7 +607,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           id: 'AUDIT',
           titleFa: 'لاگ رویدادها و ممیزی',
           shortTitleFa: 'لاگ',
-          icon: FileText,
+          icon: ScrollText,
           group: 'SYSTEM',
           visible: isAdminOrManager || activeTab === 'AUDIT',
         },
@@ -393,13 +615,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
           id: 'DEPLOYMENT',
           titleFa: 'استقرار و زیرساخت شبکه',
           shortTitleFa: 'استقرار',
-          icon: Database,
+          icon: ServerCog,
           group: 'SYSTEM',
           visible: true,
         },
       ],
     },
   ];
+
+  const reportsTheme = GROUP_THEME.REPORTS;
 
   return (
     <aside
@@ -459,77 +683,60 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </button>
       </div>
 
-      {/* Navigation Groups List */}
-      <div className="flex-1 overflow-y-auto overflow-x-hidden scrollbar-thin scrollbar-thumb-slate-200 dark:scrollbar-thumb-slate-800 py-3 px-2 space-y-4">
+      {/* Navigation Groups List (Color-separated modular sections) */}
+      <div className="flex-1 overflow-y-auto overflow-x-hidden scrollbar-thin scrollbar-thumb-slate-200 dark:scrollbar-thumb-slate-800 py-3 px-2.5 space-y-2.5">
         {navGroups.map((group) => {
           const visibleItems = group.items.filter((item) => item.visible !== false);
           if (visibleItems.length === 0) return null;
+          const groupStyle = GROUP_THEME[group.id] || GROUP_THEME.SYSTEM;
 
           return (
             <React.Fragment key={group.id}>
-              <div className="space-y-1">
+              <div
+                className={`rounded-2xl p-1.5 space-y-1 transition-colors ${groupStyle.containerClass}`}
+              >
                 {!collapsed && (
-                  <div className="px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-slate-400 dark:text-slate-500 flex items-center justify-between">
+                  <div
+                    className={`px-2 pt-0.5 pb-1 text-[10px] font-black tracking-tight flex items-center justify-between ${groupStyle.headerClass}`}
+                  >
                     <span>{group.titleFa}</span>
                   </div>
                 )}
 
-                {collapsed && (
-                  <div className="w-6 h-px bg-slate-200 dark:bg-slate-800 mx-auto my-2" />
-                )}
-
                 <div className="space-y-1">
                   {visibleItems.map((item) => {
-                    const Icon = item.icon;
+                    const Icon = item.icon as LucideIcon;
                     const isActive = activeTab === item.id;
                     const isPrimaryModule = item.isPrimaryModule || item.id === effectivePrimaryTabId;
+                    const visual = NAV_ITEM_VISUALS[item.id] || DEFAULT_ICON_STYLE;
 
                     return (
                       <div key={item.id} className="relative group">
                         <button
                           type="button"
                           onClick={() => onNavigateTab(item.id)}
-                          style={
-                            isPrimaryModule
-                              ? {
-                                  backgroundColor: `${primaryThemeColor}18`,
-                                  borderColor: `${primaryThemeColor}60`,
-                                }
-                              : isActive
-                              ? {
-                                  borderRightColor: accentConfig.hex,
-                                }
-                              : undefined
-                          }
-                          className={`w-full flex items-center gap-3 px-2.5 py-2.5 rounded-xl text-xs transition-all cursor-pointer text-right ${
-                            isPrimaryModule
-                              ? 'border-2 shadow-sm font-black ring-2 ring-emerald-500/20'
-                              : isActive
-                              ? 'bg-slate-100 dark:bg-slate-800/90 text-slate-900 dark:text-white font-extrabold border-r-3 shadow-2xs'
-                              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100/80 dark:hover:bg-slate-800/60 font-medium'
-                          } ${collapsed ? 'justify-center px-0' : ''}`}
+                          className={`w-full flex items-center gap-2.5 px-2 py-1.5 rounded-xl text-xs transition-all cursor-pointer text-right border ${
+                            isActive
+                              ? `${visual.activeButton} font-black`
+                              : isPrimaryModule
+                              ? 'bg-white/75 dark:bg-slate-900/60 border-sky-300/70 dark:border-sky-800/60 text-slate-900 dark:text-white font-extrabold hover:bg-white dark:hover:bg-slate-900'
+                              : `border-transparent text-slate-700 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white ${groupStyle.hoverItemClass} font-semibold`
+                          } ${collapsed ? 'justify-center px-0 py-1.5' : ''}`}
                         >
-                          <Icon
-                            style={{
-                              color: isPrimaryModule
-                                ? primaryThemeColor
-                                : isActive
-                                ? accentConfig.hex
-                                : undefined,
-                            }}
-                            className={`w-4.5 h-4.5 shrink-0 transition-colors ${
-                              isPrimaryModule || isActive
-                                ? 'stroke-[2.5]'
-                                : 'text-slate-400 dark:text-slate-500 group-hover:text-slate-700 dark:group-hover:text-slate-200'
+                          <span
+                            className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 transition-transform duration-150 group-hover:scale-105 ${
+                              isActive ? `${visual.activeIconWrap} shadow-xs` : visual.idleIconWrap
                             }`}
-                          />
+                          >
+                            <Icon className="w-4 h-4 stroke-[2.2]" />
+                          </span>
 
                           {!collapsed && (
-                            <div className="flex-1 flex items-center justify-between min-w-0">
+                            <div className="flex-1 flex items-center justify-between gap-1.5 min-w-0">
                               <span
                                 className={`truncate ${
-                                  isPrimaryModule
-                                    ? 'font-black text-slate-900 dark:text-white text-xs'
+                                  isPrimaryModule || isActive
+                                    ? 'font-black text-slate-900 dark:text-white'
                                     : ''
                                 }`}
                               >
@@ -537,15 +744,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                               </span>
                               {item.badgeFa && (
                                 <span
-                                  style={
-                                    isPrimaryModule
-                                      ? { backgroundColor: primaryThemeColor, color: '#ffffff' }
-                                      : undefined
-                                  }
-                                  className={`text-[9px] font-extrabold px-2 py-0.5 rounded-full shrink-0 shadow-2xs ${
-                                    item.badgeColor ||
-                                    'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
-                                  }`}
+                                  style={{ color: primaryThemeColor }}
+                                  className="text-[10px] font-extrabold shrink-0"
                                 >
                                   {item.badgeFa}
                                 </span>
@@ -574,50 +774,66 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 </div>
               </div>
 
-              {/* Dedicated Categorized Reports Menu docked on the Right Sidebar right after FINANCE */}
-              {group.id === 'FINANCE' && (
-                <div className="space-y-1">
+              {/* Folded (Collapsible) Reports Menu docked right after INDUSTRY & before SYSTEM */}
+              {group.id === 'INDUSTRY' && (
+                <div
+                  className={`rounded-2xl p-1.5 space-y-1 transition-colors ${reportsTheme.containerClass}`}
+                >
                   {!collapsed ? (
                     <button
                       type="button"
                       onClick={() => setReportsMenuOpen((prev) => !prev)}
-                      className="w-full px-2.5 py-1.5 rounded-lg text-[11px] font-black text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800/70 flex items-center justify-between cursor-pointer transition-colors"
+                      aria-expanded={reportsMenuOpen}
+                      className={`w-full px-2 py-1.5 rounded-xl text-xs font-black flex items-center justify-between cursor-pointer transition-colors ${reportsTheme.headerClass} ${reportsTheme.hoverItemClass}`}
                     >
-                      <span className="flex items-center gap-1.5">
-                        <BarChart3 className="w-3.5 h-3.5 text-cyan-600 dark:text-cyan-400" />
-                        <span>گزارش‌های جامع (به‌تفکیک)</span>
+                      <span className="flex items-center gap-2.5 min-w-0">
+                        <span
+                          className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
+                            activeTab === 'REPORTS_HUB'
+                              ? 'bg-violet-600 text-white shadow-xs'
+                              : 'bg-violet-100 text-violet-600 dark:bg-violet-900/50 dark:text-violet-300'
+                          }`}
+                        >
+                          <PieChart className="w-4 h-4 stroke-[2.2]" />
+                        </span>
+                        <span className="truncate">گزارش‌های جامع</span>
                       </span>
-                      {reportsMenuOpen ? (
-                        <ChevronUp className="w-3.5 h-3.5 text-slate-400" />
-                      ) : (
-                        <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
-                      )}
+                      <span className="flex items-center gap-1.5 shrink-0">
+                        <span className="text-[10px] font-bold text-violet-600/80 dark:text-violet-300/80 tabular-nums">
+                          {REPORT_CATEGORIES.length.toLocaleString('fa-IR')} مورد
+                        </span>
+                        {reportsMenuOpen ? (
+                          <ChevronUp className="w-4 h-4 text-violet-600 dark:text-violet-300" />
+                        ) : (
+                          <ChevronDown className="w-4 h-4 text-violet-600 dark:text-violet-300" />
+                        )}
+                      </span>
                     </button>
                   ) : (
                     <div className="relative group">
                       <button
                         type="button"
                         onClick={() => onNavigateTab('REPORTS_HUB')}
-                        style={
+                        className={`w-full flex items-center justify-center py-1.5 rounded-xl text-xs transition-all cursor-pointer border ${
                           activeTab === 'REPORTS_HUB'
-                            ? { borderRightColor: accentConfig.hex }
-                            : undefined
-                        }
-                        className={`w-full flex items-center justify-center py-2.5 rounded-xl text-xs transition-all cursor-pointer ${
-                          activeTab === 'REPORTS_HUB'
-                            ? 'bg-slate-100 dark:bg-slate-800/90 text-slate-900 dark:text-white font-extrabold border-r-3 shadow-2xs'
-                            : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100/80 dark:hover:bg-slate-800/60'
+                            ? 'bg-white dark:bg-slate-900 border-violet-300 dark:border-violet-700 shadow-xs'
+                            : `border-transparent ${reportsTheme.hoverItemClass}`
                         }`}
                       >
-                        <BarChart3
-                          style={{ color: activeTab === 'REPORTS_HUB' ? accentConfig.hex : undefined }}
-                          className="w-4.5 h-4.5 shrink-0"
-                        />
+                        <span
+                          className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
+                            activeTab === 'REPORTS_HUB'
+                              ? 'bg-violet-600 text-white shadow-xs'
+                              : 'bg-violet-100 text-violet-600 dark:bg-violet-900/50 dark:text-violet-300'
+                          }`}
+                        >
+                          <PieChart className="w-4 h-4 stroke-[2.2]" />
+                        </span>
                       </button>
                       <div className="fixed right-[80px] hidden group-hover:flex items-center z-50 pointer-events-none">
                         <div className="bg-slate-900 text-white border border-slate-700 text-xs font-bold px-3 py-1.5 rounded-xl shadow-xl whitespace-nowrap">
                           <span>مرکز گزارش‌های جامع</span>
-                          <span style={{ color: primaryThemeColor }} className="text-[10px] block font-normal">
+                          <span className="text-[10px] text-violet-300 block font-normal">
                             فروش، خرید، انبار، اشخاص، خزانه، سود و زیان
                           </span>
                         </div>
@@ -626,11 +842,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   )}
 
                   {!collapsed && reportsMenuOpen && (
-                    <div className="space-y-0.5 pr-1">
+                    <div className="space-y-1 pt-1">
                       {REPORT_CATEGORIES.map((cat) => {
                         const CatIcon = cat.icon;
                         const isReportActive =
                           activeTab === 'REPORTS_HUB' && activeReportCategory === cat.key;
+                        const catColors = REPORT_CATEGORY_COLORS[cat.key];
                         return (
                           <button
                             key={cat.key}
@@ -642,23 +859,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
                                 onNavigateTab('REPORTS_HUB');
                               }
                             }}
-                            style={
+                            className={`w-full flex items-center gap-2.5 px-2 py-1.5 rounded-xl text-xs transition-all cursor-pointer text-right border ${
                               isReportActive
-                                ? { borderRightColor: accentConfig.hex }
-                                : undefined
-                            }
-                            className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-xs transition-colors cursor-pointer text-right ${
-                              isReportActive
-                                ? 'bg-slate-100 dark:bg-slate-800/90 text-slate-900 dark:text-white font-extrabold border-r-3'
-                                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100/80 dark:hover:bg-slate-800/60 font-medium'
+                                ? 'bg-white dark:bg-slate-900 text-violet-950 dark:text-white font-black border-violet-300 dark:border-violet-700 shadow-xs'
+                                : `border-transparent text-slate-700 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white ${reportsTheme.hoverItemClass} font-semibold`
                             }`}
                           >
-                            <CatIcon
-                              style={{ color: isReportActive ? accentConfig.hex : undefined }}
-                              className={`w-4 h-4 shrink-0 ${
-                                isReportActive ? '' : 'text-slate-400 dark:text-slate-500'
+                            <span
+                              className={`w-6 h-6 rounded-lg flex items-center justify-center shrink-0 ${
+                                isReportActive ? `${catColors.active} shadow-2xs` : catColors.idle
                               }`}
-                            />
+                            >
+                              <CatIcon className="w-3.5 h-3.5 stroke-[2.2]" />
+                            </span>
                             <span className="truncate">{cat.shortTitleFa}</span>
                           </button>
                         );

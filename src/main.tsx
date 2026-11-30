@@ -3,6 +3,7 @@ import App from './App';
 import './index.css';
 import { setupFetchInterceptor } from './utils/apiClient';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { NotificationDialogProvider } from './contexts/NotificationDialogContext';
 
 // Initialize global fetch interceptor safely (handles read-only / getter-only window.fetch)
 setupFetchInterceptor();
@@ -20,7 +21,9 @@ const container = document.getElementById('root');
 if (container) {
   createRoot(container).render(
     <ErrorBoundary>
-      <App />
+      <NotificationDialogProvider>
+        <App />
+      </NotificationDialogProvider>
     </ErrorBoundary>
   );
 }

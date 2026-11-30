@@ -50,7 +50,7 @@ import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 import { GoldColleagueTradeModal } from './GoldColleagueTradeModal';
 import { useColumnResizable } from '../hooks/useColumnResizable';
 import { ResizableTh } from './ui/ResizableTh';
-import { Button, Input, Badge, Card, StatCard, CollapsibleReportSummary } from './ui';
+import { Button, Input, Badge, Card, StatCard, CollapsibleReportSummary, FeedbackDialog } from './ui';
 import {
   getDisplayCurrencyMode,
   getCurrencyLabel,
@@ -175,7 +175,7 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
   const handleExportLedgerExcel = (partyName: string, transactions: any[]) => {
     let csv = '\uFEFFکد/شماره مرجع,تاریخ جلالی,نوع سند,عنوان و شرح,بدهکار (ریال),بستانکار (ریال),وضعیت\n';
     transactions.forEach((tx) => {
-      const isDebit = tx.recordType === 'SALE_INVOICE' || tx.recordType === 'PAYMENT' || tx.recordType === 'CCTV_PROJECT';
+      const isDebit = tx.recordType === 'SALE_INVOICE' || tx.recordType === 'PAYMENT' || tx.recordType === 'CCTV_PROJECT' || tx.recordType === 'OPENING_DEBIT';
       const debit = isDebit ? tx.amountIrr : 0;
       const credit = !isDebit ? tx.amountIrr : 0;
       const title = (tx.titleFa || '').replace(/,/g, ' ');
@@ -833,31 +833,7 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
   return (
     <div className="space-y-6">
       {/* Alert / Feedback Notification */}
-      {feedback && (
-        <div
-          className={`rounded-xl border p-4 text-xs flex items-center justify-between ${
-            feedback.type === 'SUCCESS'
-              ? 'border-emerald-300 bg-emerald-50 text-emerald-950'
-              : 'border-red-300 bg-red-50 text-red-950'
-          }`}
-        >
-          <div className="flex items-center gap-2 font-medium">
-            {feedback.type === 'SUCCESS' ? (
-              <CheckCircle2 className="h-4 w-4 text-emerald-700 shrink-0" />
-            ) : (
-              <AlertTriangle className="h-4 w-4 text-red-700 shrink-0" />
-            )}
-            <span>{feedback.textFa}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setFeedback(null)}
-            className="underline hover:no-underline font-semibold"
-          >
-            بستن
-          </button>
-        </div>
-      )}
+      <FeedbackDialog feedback={feedback} onClose={() => setFeedback(null)} />
 
       {/* Header and Summary Cards */}
       <div className="flex flex-wrap items-center justify-between gap-4">
@@ -1865,7 +1841,7 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
                 });
 
                 const totalDebit = txs.reduce((s, tx) => (tx.recordType === 'SALE_INVOICE' || tx.recordType === 'PAYMENT' || tx.recordType === 'CCTV_PROJECT' || tx.recordType === 'OPENING_DEBIT' ? s + Number(tx.amountIrr) : s), 0);
-                const totalCredit = txs.reduce((s, tx) => (tx.recordType === 'PURCHASE_INVOICE' || tx.recordType === 'RECEIPT' || tx.recordType === 'OPENING_CREDIT' ? s + Number(tx.amountIrr) : s), 0);
+                const totalCredit = txs.reduce((s, tx) => (tx.recordType === 'PURCHASE_INVOICE' || tx.recordType === 'RECEIPT' || tx.recordType === 'OPENING_CREDIT' || tx.recordType === 'INSTALLATION_CREDIT' ? s + Number(tx.amountIrr) : s), 0);
                 const netBalance = totalDebit - totalCredit;
 
                 return (
@@ -1932,6 +1908,7 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
                                     {tx.recordType === 'CCTV_PROJECT' && <span className="text-amber-800">📹 پروژه دوربین</span>}
                                     {tx.recordType === 'OPENING_DEBIT' && <span className="text-blue-800">📌 مانده افتتاحیه (بدهکار)</span>}
                                     {tx.recordType === 'OPENING_CREDIT' && <span className="text-purple-800">📌 مانده افتتاحیه (بستانکار)</span>}
+                                    {tx.recordType === 'INSTALLATION_CREDIT' && <span className="text-emerald-700">🛠️ اجرت نصب و خدمات فنی</span>}
                                   </td>
                                   <td className="py-2.5 px-3 font-mono font-bold text-slate-900" dir="ltr">
                                     {tx.referenceNumber}

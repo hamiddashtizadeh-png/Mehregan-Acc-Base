@@ -57,7 +57,7 @@ import { printHtmlContent } from '../utils/printUtils';
 import { QuickMasterModal, QuickAddButton, QuickMasterType } from './QuickMasterModal';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 import { PriceInput } from './PriceInput';
-import { StatCard, Badge, CollapsibleReportSummary } from './ui';
+import { StatCard, Badge, CollapsibleReportSummary, FeedbackDialog } from './ui';
 import {
   getDisplayCurrencyMode,
   getCurrencyLabel,
@@ -865,27 +865,7 @@ export const AccountingManagementView: React.FC<AccountingManagementViewProps> =
       </div>
 
       {/* FEEDBACK ALERT */}
-      {feedback && (
-        <div
-          className={`p-4 rounded-2xl border flex items-center justify-between text-xs font-bold ${
-            feedback.type === 'success'
-              ? 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200'
-              : 'bg-rose-50 dark:bg-rose-950/30 border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200'
-          }`}
-        >
-          <div className="flex items-center gap-2">
-            {feedback.type === 'success' ? <CheckCircle className="w-4 h-4" /> : <AlertTriangle className="w-4 h-4" />}
-            <span>{feedback.message}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setFeedback(null)}
-            className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-      )}
+      <FeedbackDialog feedback={feedback} onClose={() => setFeedback(null)} />
 
       {/* METRIC KPI CARDS */}
       <CollapsibleReportSummary

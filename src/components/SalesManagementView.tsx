@@ -35,6 +35,9 @@ import {
   LayoutGrid,
   Sparkles,
   Scale,
+  Wrench,
+  Edit2,
+  SlidersHorizontal,
 } from 'lucide-react';
 import { exportToExcel, exportToPdf } from '../utils/exportUtils';
 import {
@@ -80,6 +83,7 @@ import {
   QuantityStepper,
   Modal,
   CollapsibleReportSummary,
+  FeedbackDialog,
 } from './ui';
 import { CustomerSelector } from './sales/CustomerSelector';
 import { InvoiceItemCard } from './sales/InvoiceItemCard';
@@ -103,6 +107,12 @@ interface CartLine {
   discountIrr: number;
   vatAmountIrr: number;
   selectedSerials: string[];
+  isService?: boolean;
+  skipInventoryMovement?: boolean;
+  installerId?: number | null;
+  installerTitleFa?: string | null;
+  installerWageIrr?: number;
+  additionalExpensesIrr?: number;
 }
 
 export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
@@ -165,6 +175,83 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
     status: 120,
   });
 
+  const DEFAULT_CART_COL_WIDTHS = useMemo(
+    () => ({
+      rowNum: 46,
+      item: 215,
+      unit: 72,
+      qty: 118,
+      unitPrice: 128,
+      discount: 108,
+      lineTotal: 124,
+      actions: 52,
+    }),
+    []
+  );
+  const {
+    columnWidths: cartColWidths,
+    startResizing: startCartResize,
+    setColumnWidths: setCartColWidths,
+    resetWidths: resetCartWidths,
+  } = useColumnResizable(DEFAULT_CART_COL_WIDTHS, {
+    storageKey: 'mehregan_sales_cart_col_widths_v1',
+    minWidth: 44,
+    maxWidth: 520,
+  });
+  const DEFAULT_CART_VISIBLE_COLS = useMemo(
+    () => ({
+      rowNum: true,
+      itemCodeMeta: true,
+      unit: true,
+      discount: true,
+    }),
+    []
+  );
+  const [cartVisibleCols, setCartVisibleCols] = useState<{
+    rowNum: boolean;
+    itemCodeMeta: boolean;
+    unit: boolean;
+    discount: boolean;
+  }>(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const raw = window.localStorage.getItem('mehregan_sales_cart_visible_cols_v1');
+        if (raw) {
+          return {
+            rowNum: true,
+            itemCodeMeta: true,
+            unit: true,
+            discount: true,
+            ...JSON.parse(raw),
+          };
+        }
+      } catch {
+        // ignore
+      }
+    }
+    return {
+      rowNum: true,
+      itemCodeMeta: true,
+      unit: true,
+      discount: true,
+    };
+  });
+  const [showCartColumnSettings, setShowCartColumnSettings] = useState(false);
+
+  const toggleCartColumn = (key: keyof typeof cartVisibleCols) => {
+    setCartVisibleCols((prev) => {
+      const next = { ...prev, [key]: !prev[key] };
+      if (typeof window !== 'undefined') {
+        try {
+          window.localStorage.setItem('mehregan_sales_cart_visible_cols_v1', JSON.stringify(next));
+        } catch {
+          // ignore
+        }
+      }
+      return next;
+    });
+  };
+
   // Industry Profile Context from actual foundationData
   const industryProfile = foundationData.industryProfile;
   const profileCode = industryProfile?.code || 'CCTV_SECURITY';
@@ -202,6 +289,47 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
   const [posTrackingRef, setPosTrackingRef] = useState('');
   const [posNotes, setPosNotes] = useState('');
   const [isSubmittingPos, setIsSubmittingPos] = useState(false);
+  const [editingSalesInvoice, setEditingSalesInvoice] = useState<{
+    id: number;
+    invoiceNumber: string;
+    dateJalali?: string;
+    dueDateJalali?: string;
+    saleType?: 'STANDARD_SALE' | 'QUICK_POS_SALE' | 'PROFORMA_CONVERTED';
+  } | null>(null);
+  const skipAutoPaidSyncRef = useRef(false);
+
+  // Service Line & Merge Service Order States
+  const [mergedServiceTicketIds, setMergedServiceTicketIds] = useState<number[]>([]);
+  const [mergedInstallationJobIds, setMergedInstallationJobIds] = useState<number[]>([]);
+  const [showAddServiceModal, setShowAddServiceModal] = useState(false);
+  const [serviceLineTitle, setServiceLineTitle] = useState('اجرت نصب، راه‌اندازی و تنظیمات');
+  const [serviceLineFeeIrr, setServiceLineFeeIrr] = useState<number>(0);
+  const [serviceLineAdditionalExpIrr, setServiceLineAdditionalExpIrr] = useState<number>(0);
+  const [serviceLineInstallerId, setServiceLineInstallerId] = useState<string>('');
+  const [serviceLineInstallerWageIrr, setServiceLineInstallerWageIrr] = useState<number>(0);
+  const [serviceWageManuallyEdited, setServiceWageManuallyEdited] = useState<boolean>(false);
+
+  const [showMergeServiceModal, setShowMergeServiceModal] = useState(false);
+  const [mergeCustomerOnly, setMergeCustomerOnly] = useState<boolean>(false);
+  const [selectedMergeTicketIds, setSelectedMergeTicketIds] = useState<number[]>([]);
+  const [selectedMergeJobIds, setSelectedMergeJobIds] = useState<number[]>([]);
+
+  const installers = useMemo(
+    () => parties.filter((p) => p.roles?.includes('INSTALLER') || p.primaryType === 'INSTALLER'),
+    [parties]
+  );
+
+  const openServiceTickets = useMemo(
+    () => (foundationData.serviceJobTickets || []).filter((t) => t.status !== 'COMPLETED' && t.status !== 'CANCELLED' && !t.invoiceId),
+    [foundationData.serviceJobTickets]
+  );
+
+  const openInstallationJobs = useMemo(
+    () => (foundationData.installationJobs || []).filter((j) => j.status !== 'COMPLETED' && j.status !== 'CANCELLED' && !j.salesInvoiceId),
+    [foundationData.installationJobs]
+  );
+
+  const openServiceOrdersCount = openServiceTickets.length + openInstallationJobs.length;
 
   const barcodeInputRef = useRef<HTMLInputElement>(null);
   const focusTimerRef = useRef<NodeJS.Timeout | number | null>(null);
@@ -264,8 +392,35 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
   const posRemainingDebtIrr = Math.max(0, cartTotalPayable - posPaidAmount);
 
   useEffect(() => {
-    setPosPaidAmount(cartTotalPayable);
-  }, [cartTotalPayable]);
+    if (customers.length > 0 && !customers.some((c) => c.id === posCustomerId)) {
+      setPosCustomerId(walkInCustomer?.id || customers[0].id);
+    }
+  }, [customers, walkInCustomer, posCustomerId]);
+
+  useEffect(() => {
+    if (warehouses.length > 0 && !warehouses.some((w) => w.id === posWarehouseId)) {
+      setPosWarehouseId(warehouses[0].id);
+    }
+  }, [warehouses, posWarehouseId]);
+
+  const handleSelectPaymentMethod = (method: SalesPaymentMethod) => {
+    setPaymentMethod(method);
+    if (method === 'CREDIT') {
+      setPosPaidAmount(0);
+    } else {
+      setPosPaidAmount(cartTotalPayable);
+    }
+  };
+
+  useEffect(() => {
+    if (skipAutoPaidSyncRef.current) {
+      skipAutoPaidSyncRef.current = false;
+      return;
+    }
+    if (paymentMethod !== 'CREDIT') {
+      setPosPaidAmount(cartTotalPayable);
+    }
+  }, [cartTotalPayable, paymentMethod]);
 
   // Search Items Filter: Prioritizes exact barcode matches to the very top
   const filteredSearchItems = useMemo(() => {
@@ -495,7 +650,68 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
     return list.slice(0, 12);
   }, [items, catalogCategoryFilter, catalogSearch]);
 
-  // Submit Quick POS Sale
+  const handleStartEditSalesInvoice = (inv: SalesInvoiceRecord) => {
+    skipAutoPaidSyncRef.current = true;
+    setEditingSalesInvoice({
+      id: inv.id,
+      invoiceNumber: inv.invoiceNumber,
+      dateJalali: inv.dateJalali,
+      dueDateJalali: inv.dueDateJalali,
+      saleType: inv.saleType,
+    });
+    setPosCustomerId(inv.customerId);
+    setPosWarehouseId(inv.sourceWarehouseId);
+    const inferredMethod: SalesPaymentMethod =
+      inv.paymentDetails?.paymentMethod ||
+      (inv.remainingBalanceIrr > 0 && inv.paidAmountIrr === 0 ? 'CREDIT' : 'POS');
+    setPaymentMethod(inferredMethod);
+    setPosPaidAmount(inv.paidAmountIrr || 0);
+    setPosTerminalName(inv.paymentDetails?.posTerminalOrBank || 'کارتخوان مرکزی صندوق');
+    setPosTrackingRef(inv.paymentDetails?.trackingReference || '');
+    setPosNotes(inv.notesFa || '');
+    setMergedServiceTicketIds([]);
+    setMergedInstallationJobIds([]);
+    setCartLines(
+      (inv.lines || []).map((l) => {
+        const itemCatalog = items.find((i) => i.id === l.itemId);
+        return {
+          itemId: l.itemId,
+          itemCode: l.itemCode || itemCatalog?.itemCode || 'ITEM',
+          itemTitleFa: l.itemTitleFa || itemCatalog?.titleFa || 'کالا',
+          unitNameFa: l.unitNameFa || itemCatalog?.unitNameFa || 'عدد',
+          isSerialized: Boolean(itemCatalog?.isSerialized || (l.serialNumbers && l.serialNumbers.length > 0)),
+          quantity: l.quantity,
+          unitPriceIrr: l.unitPriceIrr,
+          discountIrr: l.discountIrr || 0,
+          vatAmountIrr: l.vatAmountIrr || 0,
+          selectedSerials: l.serialNumbers || [],
+          isService: Boolean(l.isService),
+          skipInventoryMovement: Boolean(l.skipInventoryMovement ?? l.isService),
+          installerId: l.installerId || null,
+          installerTitleFa: l.installerTitleFa || null,
+          installerWageIrr: l.installerWageIrr || 0,
+          additionalExpensesIrr: l.additionalExpensesIrr || 0,
+        };
+      })
+    );
+    setActiveSubTab('QUICK_POS');
+    setFeedback({
+      type: 'success',
+      message: `اطلاعات فاکتور فروش «${inv.invoiceNumber}» جهت ویرایش در فرم فروش بارگذاری شد.`,
+    });
+  };
+
+  const handleCancelEditSalesInvoice = () => {
+    setEditingSalesInvoice(null);
+    setCartLines([]);
+    setPosPaidAmount(0);
+    setMergedServiceTicketIds([]);
+    setMergedInstallationJobIds([]);
+    setPosNotes('');
+    setPosTrackingRef('');
+  };
+
+  // Submit Quick POS Sale (Create or Update)
   const handleCheckoutQuickPos = async () => {
     if (cartLines.length === 0) {
       setFeedback({ type: 'error', message: 'سبد فروش سریع خالی است.' });
@@ -504,7 +720,7 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
 
     // Validate serials for serialized items
     for (const l of cartLines) {
-      if (l.isSerialized && l.selectedSerials.length !== l.quantity) {
+      if (l.isSerialized && !l.skipInventoryMovement && l.selectedSerials.length !== l.quantity) {
         setFeedback({
           type: 'error',
           message: `برای کالای «${l.itemTitleFa}» باید دقیقاً ${l.quantity} شماره سریال انتخاب کنید (تعداد انتخاب‌شده فعلی: ${l.selectedSerials.length}).`,
@@ -517,20 +733,35 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
     setFeedback(null);
 
     try {
-      const res = await fetch('/api/sales/invoices', {
-        method: 'POST',
+      const isEditMode = Boolean(editingSalesInvoice);
+      const url = isEditMode
+        ? `/api/sales/invoices/${editingSalesInvoice!.id}`
+        : '/api/sales/invoices';
+
+      const res = await fetch(url, {
+        method: isEditMode ? 'PUT' : 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          saleType: 'QUICK_POS_SALE',
-          customerId: posCustomerId || walkInCustomer?.id || 1,
+          saleType: editingSalesInvoice?.saleType || 'QUICK_POS_SALE',
+          customerId: customers.find((c) => c.id === posCustomerId)?.id || walkInCustomer?.id || customers[0]?.id || 1,
           sourceWarehouseId: posWarehouseId,
+          dateJalali: editingSalesInvoice?.dateJalali,
+          dueDateJalali: editingSalesInvoice?.dueDateJalali,
           lines: cartLines.map((l) => ({
             itemId: l.itemId,
+            itemTitleFa: l.itemTitleFa,
+            unitNameFa: l.unitNameFa,
             quantity: l.quantity,
             unitPriceIrr: l.unitPriceIrr,
             discountIrr: l.discountIrr,
             vatAmountIrr: l.vatAmountIrr,
             serialNumbers: l.isSerialized ? l.selectedSerials : undefined,
+            isService: l.isService,
+            skipInventoryMovement: l.skipInventoryMovement ?? l.isService,
+            installerId: l.installerId || null,
+            installerTitleFa: l.installerTitleFa || null,
+            installerWageIrr: l.installerWageIrr || 0,
+            additionalExpensesIrr: l.additionalExpensesIrr || 0,
           })),
           paidAmountIrr: posPaidAmount,
           paymentDetails: {
@@ -539,6 +770,8 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
             trackingReference: posTrackingRef || `POS-${Date.now().toString().slice(-6)}`,
           },
           notesFa: posNotes || 'فروش سریع صندوق',
+          mergedServiceTicketIds,
+          mergedInstallationJobIds,
         }),
       });
 
@@ -549,11 +782,21 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
 
       setFeedback({
         type: 'success',
-        message: `فاکتور فروش سریع [${data.invoice.invoiceNumber}] با موفقیت ثبت شد. خروج انبار [${data.invoice.inventoryDocNumber}] صادر گردید.`,
+        message: isEditMode
+          ? `فاکتور فروش [${data.invoice.invoiceNumber}] با موفقیت ویرایش و به‌روزرسانی شد.`
+          : `فاکتور فروش [${data.invoice.invoiceNumber}] با موفقیت ثبت شد.${
+              data.invoice.inventoryDocNumber
+                ? ` خروج انبار [${data.invoice.inventoryDocNumber}] صادر گردید.`
+                : ' (فاکتور خدمات / بدون خروج انبار)'
+            }`,
       });
 
-      // Clear cart
+      // Clear cart & edit state
+      setEditingSalesInvoice(null);
       setCartLines([]);
+      setPosPaidAmount(0);
+      setMergedServiceTicketIds([]);
+      setMergedInstallationJobIds([]);
       setPosNotes('');
       setPosTrackingRef('');
 
@@ -562,7 +805,7 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
 
       // Open print modal
       setSelectedInvoiceForView(data.invoice);
-      setPrintMode('POS_RECEIPT');
+      setPrintMode(isEditMode ? 'A4' : 'POS_RECEIPT');
       setShowPrintModal(true);
     } catch (err: unknown) {
       setFeedback({
@@ -755,8 +998,8 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
       } else if (cmd.action === 'CLEAR_LINES') {
         setCartLines([]);
       } else if (cmd.action === 'SET_PAYMENT') {
-        if (cmd.paymentMethod) setPaymentMethod(cmd.paymentMethod);
-        if (cmd.paidAmountToman) setPosPaidAmount(Math.round(Number(cmd.paidAmountToman) * 10));
+        if (cmd.paymentMethod) handleSelectPaymentMethod(cmd.paymentMethod);
+        if (cmd.paidAmountToman !== undefined) setPosPaidAmount(Math.round(Number(cmd.paidAmountToman) * 10));
       } else if (cmd.action === 'SUBMIT') {
         setTimeout(() => {
           void latestSalesCheckoutRef.current();
@@ -1218,31 +1461,7 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
       </Card>
 
       {/* Global Feedback Alert */}
-      {feedback && (
-        <div
-          className={`p-4 rounded-2xl border text-xs font-bold flex items-center justify-between shadow-2xs ${
-            feedback.type === 'success'
-              ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200'
-              : 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800 text-rose-900 dark:text-rose-200'
-          }`}
-        >
-          <div className="flex items-center gap-2">
-            {feedback.type === 'success' ? (
-              <CheckCircle className="w-4 h-4 text-emerald-600 shrink-0" />
-            ) : (
-              <XCircle className="w-4 h-4 text-rose-600 shrink-0" />
-            )}
-            <span>{feedback.message}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setFeedback(null)}
-            className="text-slate-400 hover:text-slate-600 p-1"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-      )}
+      <FeedbackDialog feedback={feedback} onClose={() => setFeedback(null)} />
 
       {/* KPI Cards (Hidden by default until user checks خلاصه گزارش) */}
       <CollapsibleReportSummary
@@ -1298,7 +1517,31 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
 
       {/* SUBTAB 1: QUICK POS SALE (فروش سریع صندوق) */}
       {activeSubTab === 'QUICK_POS' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <div className="space-y-4">
+          {editingSalesInvoice && (
+            <div className="p-3.5 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 flex flex-wrap items-center justify-between gap-3 text-xs">
+              <div className="flex items-center gap-2 text-amber-900 dark:text-amber-200 font-bold">
+                <Edit2 className="w-4 h-4 text-amber-600 shrink-0" />
+                <span>
+                  در حال ویرایش فاکتور فروش شماره{' '}
+                  <strong className="font-mono px-1.5 py-0.5 bg-amber-100 dark:bg-amber-900/50 rounded-md">
+                    {editingSalesInvoice.invoiceNumber}
+                  </strong>
+                  {' '}— تغییرات پس از تایید، موجودی انبار و حساب طرف‌حساب را به‌روزرسانی می‌کنند.
+                </span>
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={handleCancelEditSalesInvoice}
+                className="text-xs border-amber-300 text-amber-900 hover:bg-amber-100"
+              >
+                انصراف از ویرایش
+              </Button>
+            </div>
+          )}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           {/* Left Column: Item Search & Cart Items (7 cols) */}
           <div className="lg:col-span-7 space-y-4">
             {/* Search Bar */}
@@ -1466,20 +1709,57 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                 </div>
               )}
 
-              {/* Quick Item Shortcuts & Touch Catalog (Phase 4: General Retail) */}
+              {/* Quick Item Shortcuts & Touch Catalog + Service Order Merge Actions */}
               <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setShowCatalogShortcuts(!showCatalogShortcuts)}
-                    className="text-xs font-bold text-slate-700 dark:text-slate-300 hover:text-[var(--theme-primary)] flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <LayoutGrid className="w-4 h-4" style={{ color: 'var(--theme-primary)' }} />
-                    <span>ویترین لمسی و میانبرهای کالاهای پرفروش</span>
-                    <span className="text-[10px] text-slate-400 font-normal">
-                      ({showCatalogShortcuts ? 'بستن' : 'نمایش ویترین کالاها'})
-                    </span>
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowCatalogShortcuts(!showCatalogShortcuts)}
+                      className="text-xs font-bold text-slate-700 dark:text-slate-300 hover:text-[var(--theme-primary)] flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <LayoutGrid className="w-4 h-4" style={{ color: 'var(--theme-primary)' }} />
+                      <span>ویترین لمسی کالاها</span>
+                      <span className="text-[10px] text-slate-400 font-normal">
+                        ({showCatalogShortcuts ? 'بستن' : 'نمایش'})
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setServiceLineTitle('اجرت نصب، راه‌اندازی و تنظیمات');
+                        setServiceLineFeeIrr(0);
+                        setServiceLineAdditionalExpIrr(0);
+                        setServiceLineInstallerId('');
+                        setServiceLineInstallerWageIrr(0);
+                        setServiceWageManuallyEdited(false);
+                        setShowAddServiceModal(true);
+                      }}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-[11px] font-bold bg-indigo-50 text-indigo-800 border border-indigo-200 hover:bg-indigo-100 transition-colors cursor-pointer"
+                    >
+                      <Wrench className="w-3.5 h-3.5 text-indigo-600" />
+                      <span>+ ردیف خدمات / نصب</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedMergeTicketIds([]);
+                        setSelectedMergeJobIds([]);
+                        setShowMergeServiceModal(true);
+                      }}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-[11px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100 transition-colors cursor-pointer"
+                    >
+                      <Layers className="w-3.5 h-3.5 text-emerald-600" />
+                      <span>ادغام سفارش خدمات در فاکتور</span>
+                      {openServiceOrdersCount > 0 && (
+                        <span className="px-1.5 py-0.2 rounded-md bg-emerald-600 text-white text-[10px] font-mono">
+                          {openServiceOrdersCount.toLocaleString('fa-IR')}
+                        </span>
+                      )}
+                    </button>
+                  </div>
 
                   {showCatalogShortcuts && (
                     <div className="flex items-center gap-1 text-[11px] overflow-x-auto pb-1 max-w-[65%] scrollbar-none">
@@ -1565,24 +1845,146 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
 
             {/* Cart Items Container (Responsive: Mobile Cards + Desktop Table) */}
             <Card variant="default" padding="none" className="border-slate-200/90 dark:border-slate-800 shadow-2xs overflow-hidden">
-              <div className="px-4 py-3 bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200/80 dark:border-slate-800 flex items-center justify-between">
+              <div className="px-4 py-3 bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200/80 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
                 <h3 className="text-xs font-black text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
                   <ShoppingCart className="w-4 h-4" style={{ color: 'var(--theme-primary)' }} />
                   <span>اقلام فاکتور فروش ({cartLines.length.toLocaleString('fa-IR')} ردیف کالا)</span>
                 </h3>
-                {cartLines.length > 0 && (
-                  <Button
+                <div className="flex items-center gap-2">
+                  <button
                     type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => setCartLines([])}
-                    leftIcon={<Trash2 className="w-3.5 h-3.5 text-rose-600" />}
-                    className="text-[11px] text-rose-600 hover:text-rose-700 hover:bg-rose-50 dark:hover:bg-rose-950/40 font-bold h-7 px-2.5"
+                    onClick={() => setShowCartColumnSettings((prev) => !prev)}
+                    className={`hidden lg:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-[11px] font-bold border transition-colors cursor-pointer ${
+                      showCartColumnSettings
+                        ? 'bg-indigo-600 text-white border-indigo-600'
+                        : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
+                    }`}
+                    title="تنظیم نمایش و عرض ستون‌های جدول اقلام"
                   >
-                    پاک کردن همه
-                  </Button>
-                )}
+                    <SlidersHorizontal className="w-3.5 h-3.5" />
+                    <span>تنظیم ستون‌ها</span>
+                  </button>
+
+                  {cartLines.length > 0 && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => {
+                        setCartLines([]);
+                        setMergedServiceTicketIds([]);
+                        setMergedInstallationJobIds([]);
+                      }}
+                      leftIcon={<Trash2 className="w-3.5 h-3.5 text-rose-600" />}
+                      className="text-[11px] text-rose-600 hover:text-rose-700 hover:bg-rose-50 dark:hover:bg-rose-950/40 font-bold h-7 px-2.5"
+                    >
+                      پاک کردن همه
+                    </Button>
+                  )}
+                </div>
               </div>
+
+              {showCartColumnSettings && (
+                <div className="hidden lg:block px-4 py-3 bg-indigo-50/70 dark:bg-slate-800/80 border-b border-indigo-200/80 dark:border-slate-700 space-y-2.5 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-black text-indigo-950 dark:text-indigo-200 text-[11px]">
+                      تنظیم ستون‌های لیست اقلام (نمایش/مخفی‌سازی و تغییر عرض با کشیدن لبه ستون یا عدد دقیق):
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        resetCartWidths();
+                        setCartVisibleCols(DEFAULT_CART_VISIBLE_COLS);
+                        if (typeof window !== 'undefined') {
+                          try {
+                            window.localStorage.setItem(
+                              'mehregan_sales_cart_visible_cols_v1',
+                              JSON.stringify(DEFAULT_CART_VISIBLE_COLS)
+                            );
+                          } catch {
+                            // ignore
+                          }
+                        }
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-indigo-200 dark:border-slate-700 text-[11px] font-bold text-indigo-800 dark:text-indigo-300 hover:bg-indigo-100 cursor-pointer"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      <span>بازنشانی پیش‌فرض</span>
+                    </button>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-3">
+                    <label className="inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-700 dark:text-slate-200 cursor-pointer bg-white dark:bg-slate-900 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700">
+                      <input
+                        type="checkbox"
+                        checked={cartVisibleCols.rowNum}
+                        onChange={() => toggleCartColumn('rowNum')}
+                        className="rounded border-slate-300 text-indigo-600"
+                      />
+                      <span>ستون ردیف (#)</span>
+                    </label>
+                    <label className="inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-700 dark:text-slate-200 cursor-pointer bg-white dark:bg-slate-900 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700">
+                      <input
+                        type="checkbox"
+                        checked={cartVisibleCols.itemCodeMeta}
+                        onChange={() => toggleCartColumn('itemCodeMeta')}
+                        className="rounded border-slate-300 text-indigo-600"
+                      />
+                      <span>کد و نشانگر زیر نام کالا</span>
+                    </label>
+                    <label className="inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-700 dark:text-slate-200 cursor-pointer bg-white dark:bg-slate-900 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700">
+                      <input
+                        type="checkbox"
+                        checked={cartVisibleCols.unit}
+                        onChange={() => toggleCartColumn('unit')}
+                        className="rounded border-slate-300 text-indigo-600"
+                      />
+                      <span>ستون واحد</span>
+                    </label>
+                    <label className="inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-700 dark:text-slate-200 cursor-pointer bg-white dark:bg-slate-900 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700">
+                      <input
+                        type="checkbox"
+                        checked={cartVisibleCols.discount}
+                        onChange={() => toggleCartColumn('discount')}
+                        className="rounded border-slate-300 text-indigo-600"
+                      />
+                      <span>ستون تخفیف واحد</span>
+                    </label>
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-8 gap-2 pt-1">
+                    {[
+                      { key: 'rowNum', label: 'ردیف', show: cartVisibleCols.rowNum },
+                      { key: 'item', label: 'شرح کالا', show: true },
+                      { key: 'unit', label: 'واحد', show: cartVisibleCols.unit },
+                      { key: 'qty', label: 'تعداد', show: true },
+                      { key: 'unitPrice', label: 'قیمت واحد', show: true },
+                      { key: 'discount', label: 'تخفیف', show: cartVisibleCols.discount },
+                      { key: 'lineTotal', label: 'جمع ردیف', show: true },
+                      { key: 'actions', label: 'عملیات', show: true },
+                    ]
+                      .filter((c) => c.show)
+                      .map((col) => (
+                        <div key={col.key} className="bg-white dark:bg-slate-900 px-2 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700">
+                          <label className="block text-[10px] font-bold text-slate-500 mb-0.5 truncate">
+                            عرض {col.label} (px)
+                          </label>
+                          <input
+                            type="number"
+                            min={44}
+                            max={520}
+                            value={cartColWidths[col.key] || 100}
+                            onChange={(e) => {
+                              const nextVal = Math.max(44, Math.min(520, Number(e.target.value) || 44));
+                              setCartColWidths((prev) => ({ ...prev, [col.key]: nextVal }));
+                            }}
+                            className="w-full px-1.5 py-0.5 text-[11px] font-mono font-bold text-center bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded"
+                          />
+                        </div>
+                      ))}
+                  </div>
+                </div>
+              )}
 
               {cartLines.length === 0 ? (
                 <div className="p-10 text-center text-slate-400 space-y-2">
@@ -1615,18 +2017,81 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                     ))}
                   </div>
 
-                  {/* DESKTOP VIEW (>= lg): Data Table with QuantityStepper */}
+                  {/* DESKTOP VIEW (>= lg): Organized Fixed-Layout Resizable Data Table */}
                   <div className="hidden lg:block overflow-x-auto">
-                    <table className="w-full text-right text-xs">
-                      <thead className="bg-slate-100/90 dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 font-extrabold border-b border-slate-200 dark:border-slate-800">
+                    <table className="w-full table-fixed border-collapse text-right text-xs">
+                      <thead>
                         <tr>
-                          <th className="px-3 py-3 text-center w-12">#</th>
-                          <th className="px-4 py-3">شرح و کد کالا</th>
-                          <th className="px-3 py-3 text-center">تعداد (تیراژ)</th>
-                          <th className="px-3 py-3">قیمت واحد ({currLabel})</th>
-                          <th className="px-3 py-3">تخفیف واحد ({currLabel})</th>
-                          <th className="px-4 py-3">جمع ردیف ({currLabel})</th>
-                          <th className="px-3 py-3 text-center">عملیات</th>
+                          {cartVisibleCols.rowNum && (
+                            <ResizableTh
+                              colKey="rowNum"
+                              width={cartColWidths.rowNum}
+                              onStartResize={startCartResize}
+                              className="text-center border-l border-slate-200/70 dark:border-slate-700/70"
+                            >
+                              #
+                            </ResizableTh>
+                          )}
+                          <ResizableTh
+                            colKey="item"
+                            width={cartColWidths.item}
+                            onStartResize={startCartResize}
+                            className="border-l border-slate-200/70 dark:border-slate-700/70"
+                          >
+                            شرح و کد کالا
+                          </ResizableTh>
+                          {cartVisibleCols.unit && (
+                            <ResizableTh
+                              colKey="unit"
+                              width={cartColWidths.unit}
+                              onStartResize={startCartResize}
+                              className="text-center border-l border-slate-200/70 dark:border-slate-700/70"
+                            >
+                              واحد
+                            </ResizableTh>
+                          )}
+                          <ResizableTh
+                            colKey="qty"
+                            width={cartColWidths.qty}
+                            onStartResize={startCartResize}
+                            className="text-center border-l border-slate-200/70 dark:border-slate-700/70"
+                          >
+                            تعداد
+                          </ResizableTh>
+                          <ResizableTh
+                            colKey="unitPrice"
+                            width={cartColWidths.unitPrice}
+                            onStartResize={startCartResize}
+                            className="border-l border-slate-200/70 dark:border-slate-700/70"
+                          >
+                            قیمت واحد ({currLabel})
+                          </ResizableTh>
+                          {cartVisibleCols.discount && (
+                            <ResizableTh
+                              colKey="discount"
+                              width={cartColWidths.discount}
+                              onStartResize={startCartResize}
+                              className="border-l border-slate-200/70 dark:border-slate-700/70"
+                            >
+                              تخفیف ({currLabel})
+                            </ResizableTh>
+                          )}
+                          <ResizableTh
+                            colKey="lineTotal"
+                            width={cartColWidths.lineTotal}
+                            onStartResize={startCartResize}
+                            className="border-l border-slate-200/70 dark:border-slate-700/70"
+                          >
+                            جمع ردیف ({currLabel})
+                          </ResizableTh>
+                          <ResizableTh
+                            colKey="actions"
+                            width={cartColWidths.actions}
+                            onStartResize={startCartResize}
+                            className="text-center"
+                          >
+                            حذف
+                          </ResizableTh>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -1635,20 +2100,45 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                             (line.unitPriceIrr - line.discountIrr) * line.quantity + line.vatAmountIrr;
 
                           return (
-                            <tr key={idx} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors">
-                              <td className="px-3 py-3.5 text-center font-mono font-bold text-slate-400 dark:text-slate-500">
-                                {(idx + 1).toLocaleString('fa-IR')}
-                              </td>
-                              <td className="px-4 py-3.5">
-                                <p className="font-extrabold text-slate-900 dark:text-slate-100 text-xs">{line.itemTitleFa}</p>
-                                <div className="flex items-center gap-2 text-[10px] text-slate-400 font-mono mt-0.5">
-                                  <span>کد: {line.itemCode}</span>
-                                  {line.isSerialized && (
-                                    <Badge variant="purple" size="sm" className="font-sans">
-                                      سریال‌دار
-                                    </Badge>
-                                  )}
-                                </div>
+                            <tr
+                              key={idx}
+                              className="odd:bg-white even:bg-slate-50/40 dark:odd:bg-slate-900 dark:even:bg-slate-900/60 hover:bg-blue-50/40 dark:hover:bg-slate-800/50 transition-colors"
+                            >
+                              {cartVisibleCols.rowNum && (
+                                <td className="px-2 py-2.5 text-center align-middle font-mono font-bold text-slate-400 dark:text-slate-500 border-l border-slate-200/60 dark:border-slate-800/70">
+                                  {(idx + 1).toLocaleString('fa-IR')}
+                                </td>
+                              )}
+                              <td className="px-3 py-2.5 align-middle border-l border-slate-200/60 dark:border-slate-800/70 min-w-0">
+                                <p
+                                  className="font-extrabold text-slate-900 dark:text-slate-100 text-xs leading-snug break-words"
+                                  title={line.itemTitleFa}
+                                >
+                                  {line.itemTitleFa}
+                                </p>
+                                {cartVisibleCols.itemCodeMeta && (
+                                  <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-slate-400 font-mono mt-1">
+                                    <span>کد: {line.itemCode}</span>
+                                    {line.isService && (
+                                      <span className="font-sans px-1.5 py-0.2 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 font-bold">
+                                        خدمات / بدون خروج انبار
+                                      </span>
+                                    )}
+                                    {line.installerTitleFa && (
+                                      <span className="font-sans px-1.5 py-0.2 rounded bg-amber-50 text-amber-800 border border-amber-200 font-bold">
+                                        تکنسین: {line.installerTitleFa}
+                                        {((line.installerWageIrr || 0) + (line.additionalExpensesIrr || 0)) > 0
+                                          ? ` (طلب: ${irrToDisplayAmount((line.installerWageIrr || 0) + (line.additionalExpensesIrr || 0), displayCurrency).toLocaleString('fa-IR')} ${currLabel})`
+                                          : ''}
+                                      </span>
+                                    )}
+                                    {line.isSerialized && (
+                                      <Badge variant="purple" size="sm" className="font-sans">
+                                        سریال‌دار
+                                      </Badge>
+                                    )}
+                                  </div>
+                                )}
 
                                 {line.isSerialized && (
                                   <div className="mt-1.5">
@@ -1658,7 +2148,7 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                                       size="sm"
                                       onClick={() => setSerialPickerLineIndex(idx)}
                                       leftIcon={<Barcode className="w-3 h-3" style={{ color: 'var(--theme-primary)' }} />}
-                                      className="text-[10px] h-6 px-2 font-semibold hover:bg-slate-100 dark:hover:bg-slate-800"
+                                      className="text-[10px] h-6 px-2 font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 max-w-full truncate"
                                       style={{
                                         color: 'var(--theme-primary)',
                                         borderColor: 'color-mix(in srgb, var(--theme-primary) 30%, transparent)',
@@ -1672,43 +2162,54 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                                 )}
                               </td>
 
-                              <td className="px-3 py-3.5 text-center">
-                                <QuantityStepper
-                                  value={line.quantity}
-                                  onChange={(val) => handleUpdateCartLine(idx, 'quantity', val)}
-                                  unit={line.unitNameFa}
-                                  size="sm"
-                                />
+                              {cartVisibleCols.unit && (
+                                <td className="px-2 py-2.5 text-center align-middle font-bold text-[11px] text-slate-600 dark:text-slate-300 border-l border-slate-200/60 dark:border-slate-800/70 truncate">
+                                  {line.unitNameFa || 'عدد'}
+                                </td>
+                              )}
+
+                              <td className="px-2 py-2.5 text-center align-middle border-l border-slate-200/60 dark:border-slate-800/70">
+                                <div className="flex justify-center">
+                                  <QuantityStepper
+                                    value={line.quantity}
+                                    onChange={(val) => handleUpdateCartLine(idx, 'quantity', val)}
+                                    unit={cartVisibleCols.unit ? undefined : line.unitNameFa}
+                                    size="sm"
+                                    className="max-w-full"
+                                  />
+                                </div>
                               </td>
 
-                              <td className="px-3 py-3.5">
+                              <td className="px-2 py-2.5 align-middle border-l border-slate-200/60 dark:border-slate-800/70">
                                 <PriceInput
                                   value={irrToDisplayAmount(line.unitPriceIrr, displayCurrency)}
                                   onChange={(val) =>
                                     handleUpdateCartLine(idx, 'unitPriceIrr', displayAmountToIrr(val, displayCurrency))
                                   }
-                                  className="w-28 px-2 py-1 text-xs"
-                                  unit={currLabel}
+                                  className="w-full min-w-0 px-2 py-1 text-xs font-mono font-bold"
+                                  unit={currShort}
                                 />
                               </td>
 
-                              <td className="px-3 py-3.5">
-                                <PriceInput
-                                  value={irrToDisplayAmount(line.discountIrr, displayCurrency)}
-                                  onChange={(val) =>
-                                    handleUpdateCartLine(idx, 'discountIrr', displayAmountToIrr(val, displayCurrency))
-                                  }
-                                  className="w-24 px-2 py-1 text-xs"
-                                  placeholder="۰"
-                                  unit={currLabel}
-                                />
-                              </td>
+                              {cartVisibleCols.discount && (
+                                <td className="px-2 py-2.5 align-middle border-l border-slate-200/60 dark:border-slate-800/70">
+                                  <PriceInput
+                                    value={irrToDisplayAmount(line.discountIrr, displayCurrency)}
+                                    onChange={(val) =>
+                                      handleUpdateCartLine(idx, 'discountIrr', displayAmountToIrr(val, displayCurrency))
+                                    }
+                                    className="w-full min-w-0 px-2 py-1 text-xs font-mono"
+                                    placeholder="۰"
+                                    unit={currShort}
+                                  />
+                                </td>
+                              )}
 
-                              <td className="px-4 py-3.5 font-black font-mono text-emerald-700 dark:text-emerald-400 text-sm tabular-nums">
+                              <td className="px-3 py-2.5 align-middle font-black font-mono text-emerald-700 dark:text-emerald-400 text-sm tabular-nums border-l border-slate-200/60 dark:border-slate-800/70 truncate">
                                 {irrToDisplayAmount(lineNet, displayCurrency).toLocaleString('fa-IR')}
                               </td>
 
-                              <td className="px-3 py-3.5 text-center">
+                              <td className="px-1.5 py-2.5 text-center align-middle">
                                 <Button
                                   type="button"
                                   variant="ghost"
@@ -1754,7 +2255,8 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
               onSelectWarehouse={setPosWarehouseId}
               onQuickAddWarehouse={() => setQuickMasterType('WAREHOUSE')}
               paymentMethod={paymentMethod}
-              onSelectPaymentMethod={setPaymentMethod}
+              onSelectPaymentMethod={handleSelectPaymentMethod}
+              isWalkInCustomerSelected={Boolean(walkInCustomer && posCustomerId === walkInCustomer.id)}
               paidAmountIrr={posPaidAmount}
               onChangePaidAmountIrr={setPosPaidAmount}
               terminalName={posTerminalName}
@@ -1777,7 +2279,10 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
               discountInputToman={posDiscountInputToman}
               onChangeDiscountInputToman={setPosDiscountInputToman}
               displayCurrency={displayCurrency}
+              isEditing={Boolean(editingSalesInvoice)}
+              onCancelEdit={handleCancelEditSalesInvoice}
             />
+          </div>
           </div>
         </div>
       )}
@@ -1844,7 +2349,8 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
               onSelectWarehouse={setPosWarehouseId}
               onQuickAddWarehouse={() => setQuickMasterType('WAREHOUSE')}
               paymentMethod={paymentMethod}
-              onSelectPaymentMethod={setPaymentMethod}
+              onSelectPaymentMethod={handleSelectPaymentMethod}
+              isWalkInCustomerSelected={Boolean(walkInCustomer && posCustomerId === walkInCustomer.id)}
               paidAmountIrr={posPaidAmount}
               onChangePaidAmountIrr={setPosPaidAmount}
               terminalName={posTerminalName}
@@ -1870,6 +2376,8 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
               discountInputToman={posDiscountInputToman}
               onChangeDiscountInputToman={setPosDiscountInputToman}
               displayCurrency={displayCurrency}
+              isEditing={Boolean(editingSalesInvoice)}
+              onCancelEdit={handleCancelEditSalesInvoice}
             />
           </div>
         </Modal>
@@ -2131,6 +2639,20 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                               aria-label="دریافت وجه"
                             >
                               <CreditCard className="w-4 h-4" />
+                            </Button>
+                          )}
+
+                          {inv.status !== 'CANCELLED' && (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => handleStartEditSalesInvoice(inv)}
+                              className="h-8 w-8 min-h-0 p-1 text-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-950/40"
+                              title="ویرایش فاکتور فروش"
+                              aria-label="ویرایش فاکتور"
+                            >
+                              <Edit2 className="w-4 h-4" />
                             </Button>
                           )}
 
@@ -3413,6 +3935,408 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
             </Button>
           </div>
         </form>
+      </Modal>
+
+      {/* ADD SERVICE LINE MODAL */}
+      <Modal
+        isOpen={showAddServiceModal}
+        onClose={() => setShowAddServiceModal(false)}
+        title="افزودن ردیف خدمات نصب / سرویس فنی به فاکتور"
+        size="md"
+      >
+        <div className="space-y-4 text-xs">
+          <div className="space-y-1.5">
+            <label className="block font-bold text-slate-700 dark:text-slate-300">شرح خدمات / اجرت:</label>
+            <input
+              type="text"
+              value={serviceLineTitle}
+              onChange={(e) => setServiceLineTitle(e.target.value)}
+              placeholder="مثلاً: اجرت نصب و کابل‌کشی ۴ عدد دوربین"
+              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-xs text-slate-900 dark:text-slate-100"
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-1.5">
+              <label className="block font-bold text-slate-700 dark:text-slate-300">
+                اجرت پایه خدمات ({currLabel}):
+              </label>
+              <PriceInput
+                value={irrToDisplayAmount(serviceLineFeeIrr, displayCurrency)}
+                onChange={(val) => {
+                  const irr = displayAmountToIrr(val, displayCurrency);
+                  setServiceLineFeeIrr(irr);
+                  if (serviceLineInstallerId && !serviceWageManuallyEdited) {
+                    setServiceLineInstallerWageIrr(irr);
+                  }
+                }}
+                unit={currLabel}
+                className="w-full px-3 py-2 text-xs"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="block font-bold text-slate-700 dark:text-slate-300">
+                هزینه‌های جانبی ({currLabel}):
+              </label>
+              <PriceInput
+                value={irrToDisplayAmount(serviceLineAdditionalExpIrr, displayCurrency)}
+                onChange={(val) => {
+                  setServiceLineAdditionalExpIrr(displayAmountToIrr(val, displayCurrency));
+                }}
+                unit={currLabel}
+                className="w-full px-3 py-2 text-xs"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+            <div className="space-y-1.5">
+              <label className="block font-bold text-slate-700 dark:text-slate-300">
+                تکنسین / نصاب مجری (اختیاری):
+              </label>
+              <select
+                value={serviceLineInstallerId}
+                onChange={(e) => {
+                  const nextInstId = e.target.value;
+                  setServiceLineInstallerId(nextInstId);
+                  if (!nextInstId) {
+                    if (!serviceWageManuallyEdited) {
+                      setServiceLineInstallerWageIrr(0);
+                    }
+                  } else if (!serviceWageManuallyEdited) {
+                    setServiceLineInstallerWageIrr(serviceLineFeeIrr);
+                  }
+                }}
+                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-xs text-slate-900 dark:text-slate-100"
+              >
+                <option value="">— بدون اختصاص به تکنسین —</option>
+                {installers.map((inst) => (
+                  <option key={inst.id} value={inst.id}>
+                    {inst.fullName}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="block font-bold text-slate-700 dark:text-slate-300">
+                سهم اجرت تکنسین ({currLabel}):
+              </label>
+              <PriceInput
+                value={irrToDisplayAmount(serviceLineInstallerWageIrr, displayCurrency)}
+                onChange={(val) => {
+                  setServiceWageManuallyEdited(true);
+                  setServiceLineInstallerWageIrr(displayAmountToIrr(val, displayCurrency));
+                }}
+                unit={currLabel}
+                className="w-full px-3 py-2 text-xs"
+              />
+            </div>
+          </div>
+
+          {serviceLineInstallerId && (serviceLineInstallerWageIrr > 0 || serviceLineAdditionalExpIrr > 0) && (
+            <div className="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60 text-amber-900 dark:text-amber-200 text-[11px] font-bold flex items-center justify-between">
+              <span>مجموع بستانکاری ثبت‌شده به حساب نصاب (اجرت + هزینه‌های جانبی):</span>
+              <span className="font-mono font-black">
+                {irrToDisplayAmount(serviceLineInstallerWageIrr + serviceLineAdditionalExpIrr, displayCurrency).toLocaleString('fa-IR')} {currLabel}
+              </span>
+            </div>
+          )}
+
+          <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
+            <Button type="button" variant="ghost" size="sm" onClick={() => setShowAddServiceModal(false)}>
+              انصراف
+            </Button>
+            <Button
+              type="button"
+              variant="primary"
+              size="sm"
+              onClick={() => {
+                const totalCustomerServiceIrr = serviceLineFeeIrr + serviceLineAdditionalExpIrr;
+                if (!serviceLineTitle.trim() || totalCustomerServiceIrr <= 0) {
+                  setFeedback({ type: 'error', message: 'لطفاً شرح خدمات و مبلغ معتبر وارد کنید.' });
+                  return;
+                }
+                const inst = installers.find((i) => i.id === Number(serviceLineInstallerId));
+                setCartLines((prev) => [
+                  ...prev,
+                  {
+                    itemId: 0,
+                    itemCode: 'SVC-LINE',
+                    itemTitleFa: serviceLineTitle.trim(),
+                    unitNameFa: 'مورد',
+                    isSerialized: false,
+                    quantity: 1,
+                    unitPriceIrr: totalCustomerServiceIrr,
+                    discountIrr: 0,
+                    vatAmountIrr: 0,
+                    selectedSerials: [],
+                    isService: true,
+                    skipInventoryMovement: true,
+                    installerId: inst?.id || null,
+                    installerTitleFa: inst?.fullName || null,
+                    installerWageIrr: inst ? serviceLineInstallerWageIrr : 0,
+                    additionalExpensesIrr: inst ? serviceLineAdditionalExpIrr : 0,
+                  },
+                ]);
+                setShowAddServiceModal(false);
+                setFeedback({ type: 'success', message: `ردیف خدمات «${serviceLineTitle.trim()}» به فاکتور اضافه شد.` });
+              }}
+            >
+              افزودن به اقلام فاکتور
+            </Button>
+          </div>
+        </div>
+      </Modal>
+
+      {/* MERGE SERVICE ORDERS INTO CURRENT POS INVOICE MODAL */}
+      <Modal
+        isOpen={showMergeServiceModal}
+        onClose={() => setShowMergeServiceModal(false)}
+        title="ادغام سفارشات خدمات (تیکت کار و نصب) در فاکتور فروش"
+        size="lg"
+      >
+        <div className="space-y-4 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50 dark:bg-slate-800/70 p-3 rounded-xl border border-slate-200 dark:border-slate-700">
+            <span className="text-slate-700 dark:text-slate-300 font-medium">
+              سفارشات خدمات باز را انتخاب کنید تا دستمزد و قطعات آن‌ها مستقیماً وارد سبد فاکتور فروش شود:
+            </span>
+            <label className="inline-flex items-center gap-1.5 font-bold text-slate-700 dark:text-slate-200 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={mergeCustomerOnly}
+                onChange={(e) => setMergeCustomerOnly(e.target.checked)}
+                className="rounded border-slate-300 text-indigo-600"
+              />
+              <span>فقط سفارشات مشتری انتخاب‌شده</span>
+            </label>
+          </div>
+
+          <div className="max-h-80 overflow-y-auto space-y-2">
+            {openServiceTickets
+              .filter((t) => !mergeCustomerOnly || t.customerId === posCustomerId)
+              .map((t) => {
+                const checked = selectedMergeTicketIds.includes(t.id);
+                return (
+                  <label
+                    key={`t-${t.id}`}
+                    className={`flex items-center justify-between p-3 rounded-xl border cursor-pointer transition-colors ${
+                      checked
+                        ? 'bg-indigo-50/80 border-indigo-400'
+                        : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 hover:bg-slate-50'
+                    }`}
+                  >
+                    <div className="flex items-center gap-3">
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={(e) => {
+                          if (e.target.checked) {
+                            setSelectedMergeTicketIds((p) => [...p, t.id]);
+                          } else {
+                            setSelectedMergeTicketIds((p) => p.filter((id) => id !== t.id));
+                          }
+                        }}
+                        className="w-4 h-4 rounded border-slate-300 text-indigo-600"
+                      />
+                      <div>
+                        <div className="font-black text-slate-900 dark:text-slate-100">
+                          [{t.ticketNumber}] {t.titleFa}
+                        </div>
+                        <div className="text-[11px] text-slate-500 mt-0.5">
+                          مشتری: <strong className="text-slate-700">{t.customerNameFa}</strong>
+                          {t.technicianNameFa ? ` · تکنسین: ${t.technicianNameFa}` : ''}
+                          {t.spareParts.length > 0 ? ` · ${t.spareParts.length} قطعه مصرفی` : ''}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="text-left font-mono font-black text-emerald-700">
+                      {irrToDisplayAmount(t.totalCostIrr, displayCurrency).toLocaleString('fa-IR')} {currLabel}
+                    </div>
+                  </label>
+                );
+              })}
+
+            {openInstallationJobs
+              .filter((j) => !mergeCustomerOnly || j.customerId === posCustomerId)
+              .map((j) => {
+                const checked = selectedMergeJobIds.includes(j.id);
+                return (
+                  <label
+                    key={`j-${j.id}`}
+                    className={`flex items-center justify-between p-3 rounded-xl border cursor-pointer transition-colors ${
+                      checked
+                        ? 'bg-emerald-50/80 border-emerald-400'
+                        : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 hover:bg-slate-50'
+                    }`}
+                  >
+                    <div className="flex items-center gap-3">
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={(e) => {
+                          if (e.target.checked) {
+                            setSelectedMergeJobIds((p) => [...p, j.id]);
+                          } else {
+                            setSelectedMergeJobIds((p) => p.filter((id) => id !== j.id));
+                          }
+                        }}
+                        className="w-4 h-4 rounded border-slate-300 text-emerald-600"
+                      />
+                      <div>
+                        <div className="font-black text-slate-900 dark:text-slate-100">
+                          [{j.jobCode}] {j.titleFa}
+                        </div>
+                        <div className="text-[11px] text-slate-500 mt-0.5">
+                          مشتری: <strong className="text-slate-700">{j.customerTitleFa}</strong>
+                          {j.installerTitleFa ? ` · نصاب: ${j.installerTitleFa}` : ''}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="text-left font-mono font-black text-emerald-700">
+                      {irrToDisplayAmount(j.totalCostIrr, displayCurrency).toLocaleString('fa-IR')} {currLabel}
+                    </div>
+                  </label>
+                );
+              })}
+
+            {openServiceOrdersCount === 0 && (
+              <div className="p-8 text-center text-slate-400 border border-dashed border-slate-200 rounded-xl">
+                هیچ سفارش خدمات باز و فاکتورنشده‌ای در سیستم ثبت نشده است.
+              </div>
+            )}
+          </div>
+
+          <div className="flex items-center justify-between pt-3 border-t border-slate-100 dark:border-slate-800">
+            <span className="text-[11px] text-slate-500">
+              انتخاب‌شده: {(selectedMergeTicketIds.length + selectedMergeJobIds.length).toLocaleString('fa-IR')} سفارش خدمات
+            </span>
+            <div className="flex items-center gap-2">
+              <Button type="button" variant="ghost" size="sm" onClick={() => setShowMergeServiceModal(false)}>
+                انصراف
+              </Button>
+              <Button
+                type="button"
+                variant="primary"
+                size="sm"
+                disabled={selectedMergeTicketIds.length + selectedMergeJobIds.length === 0}
+                onClick={() => {
+                  const chosenTickets = openServiceTickets.filter((t) => selectedMergeTicketIds.includes(t.id));
+                  const chosenJobs = openInstallationJobs.filter((j) => selectedMergeJobIds.includes(j.id));
+                  const newLines: CartLine[] = [];
+
+                  for (const t of chosenTickets) {
+                    newLines.push({
+                      itemId: 0,
+                      itemCode: `SVC-${t.ticketNumber}`,
+                      itemTitleFa: `خدمات فنی (${t.ticketNumber}): ${t.titleFa}`,
+                      unitNameFa: 'مورد',
+                      isSerialized: false,
+                      quantity: 1,
+                      unitPriceIrr: t.laborFeeIrr,
+                      discountIrr: 0,
+                      vatAmountIrr: 0,
+                      selectedSerials: [],
+                      isService: true,
+                      skipInventoryMovement: true,
+                      installerId: t.technicianId || null,
+                      installerTitleFa: t.technicianNameFa || null,
+                      installerWageIrr: t.laborFeeIrr || 0,
+                    });
+                    for (const part of t.spareParts) {
+                      newLines.push({
+                        itemId: part.itemId || 0,
+                        itemCode: `PART-${part.itemId}`,
+                        itemTitleFa: part.itemTitleFa,
+                        unitNameFa: 'عدد',
+                        isSerialized: false,
+                        quantity: part.quantity,
+                        unitPriceIrr: part.unitPriceIrr,
+                        discountIrr: 0,
+                        vatAmountIrr: 0,
+                        selectedSerials: [],
+                        isService: false,
+                        skipInventoryMovement: true,
+                      });
+                    }
+                  }
+
+                  for (const j of chosenJobs) {
+                    const pricedItems = (j.items || []).filter((it) => (Number(it.unitPriceIrr) || 0) > 0);
+                    const pricedItemsTotal = pricedItems.reduce(
+                      (sum, it) =>
+                        sum + (Number(it.totalPriceIrr) || (Number(it.quantity) || 1) * (Number(it.unitPriceIrr) || 0)),
+                      0
+                    );
+                    const baseServiceAmount = Math.max(0, (j.totalCostIrr || 0) - pricedItemsTotal);
+
+                    if (baseServiceAmount > 0 || pricedItems.length === 0) {
+                      const lineAmount = pricedItems.length === 0 ? j.totalCostIrr : baseServiceAmount;
+                      newLines.push({
+                        itemId: 0,
+                        itemCode: `INS-${j.jobCode}`,
+                        itemTitleFa: `خدمات نصب (${j.jobCode}): ${j.titleFa}`,
+                        unitNameFa: 'مورد',
+                        isSerialized: false,
+                        quantity: 1,
+                        unitPriceIrr: lineAmount,
+                        discountIrr: 0,
+                        vatAmountIrr: 0,
+                        selectedSerials: [],
+                        isService: true,
+                        skipInventoryMovement: true,
+                        installerId: j.installerId || null,
+                        installerTitleFa: j.installerTitleFa || null,
+                        installerWageIrr: pricedItems.length === 0 ? Number(j.serviceFeeIrr) || 0 : lineAmount,
+                        additionalExpensesIrr: pricedItems.length === 0 ? Number(j.additionalExpensesIrr) || 0 : 0,
+                      });
+                    }
+
+                    for (const it of pricedItems) {
+                      const itemTotal =
+                        Number(it.totalPriceIrr) || (Number(it.quantity) || 1) * (Number(it.unitPriceIrr) || 0);
+                      newLines.push({
+                        itemId: it.itemId || 0,
+                        itemCode: it.itemId ? `PART-${it.itemId}` : 'SVC-ITEM',
+                        itemTitleFa: `${it.itemTitleFa} (${j.jobCode})`,
+                        unitNameFa: it.unitFa || 'مورد',
+                        isSerialized: false,
+                        quantity: Number(it.quantity) || 1,
+                        unitPriceIrr: Number(it.unitPriceIrr) || 0,
+                        discountIrr: 0,
+                        vatAmountIrr: 0,
+                        selectedSerials: [],
+                        isService: true,
+                        skipInventoryMovement: true,
+                        installerId: j.installerId || null,
+                        installerTitleFa: j.installerTitleFa || null,
+                        installerWageIrr: j.installerId ? itemTotal : 0,
+                        additionalExpensesIrr: 0,
+                      });
+                    }
+                  }
+
+                  const firstCid = chosenTickets[0]?.customerId || chosenJobs[0]?.customerId;
+                  if (firstCid && (!posCustomerId || posCustomerId === walkInCustomer?.id)) {
+                    setPosCustomerId(firstCid);
+                  }
+
+                  setCartLines((prev) => [...prev, ...newLines]);
+                  setMergedServiceTicketIds((prev) => Array.from(new Set([...prev, ...selectedMergeTicketIds])));
+                  setMergedInstallationJobIds((prev) => Array.from(new Set([...prev, ...selectedMergeJobIds])));
+                  setShowMergeServiceModal(false);
+                  setFeedback({
+                    type: 'success',
+                    message: `${chosenTickets.length + chosenJobs.length} سفارش خدمات با موفقیت در فاکتور فروش فعلی ادغام شد. می‌توانید کالاهای دیگر را نیز اضافه کرده و فاکتور نهایی را صادر کنید.`,
+                  });
+                }}
+              >
+                ادغام در فاکتور فروش فعلی
+              </Button>
+            </div>
+          </div>
+        </div>
       </Modal>
     </div>
   );

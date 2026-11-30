@@ -21,6 +21,7 @@ import {
   ItemUnitRecord,
   WarehouseRecord,
 } from '../../types/foundation';
+import { FeedbackDialog } from '../ui';
 
 export type InventoryMasterListType = 'CATEGORY' | 'WAREHOUSE' | 'BRAND' | 'UNIT';
 
@@ -438,22 +439,7 @@ export const InventoryListsManagerModal: React.FC<InventoryListsManagerModalProp
 
         {/* Body */}
         <div className="p-4 sm:p-5 overflow-y-auto flex-1 space-y-4">
-          {feedback && (
-            <div
-              className={`p-3 rounded-xl text-xs font-bold flex items-center gap-2 border ${
-                feedback.type === 'success'
-                  ? 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-900 text-emerald-800 dark:text-emerald-300'
-                  : 'bg-rose-50 dark:bg-rose-950/30 border-rose-200 dark:border-rose-900 text-rose-800 dark:text-rose-300'
-              }`}
-            >
-              {feedback.type === 'success' ? (
-                <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" />
-              ) : (
-                <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
-              )}
-              <span>{feedback.message}</span>
-            </div>
-          )}
+          <FeedbackDialog feedback={feedback} onClose={() => setFeedback(null)} />
 
           {/* Create / Edit Form */}
           <form

@@ -1734,6 +1734,29 @@ async function startServer() {
     }
   );
 
+  // 20a. Update Purchase Invoice
+  app.put(
+    '/api/purchases/invoices/:id',
+    requirePermission('purchases.invoice.create'),
+    (req: Request, res: Response) => {
+      try {
+        const id = Number(req.params.id);
+        const activeUser = foundationStore.getActiveUser();
+        const invoice = foundationStore.updatePurchaseInvoice(id, req.body || {}, activeUser.id);
+        res.json({
+          ok: true,
+          messageFa: `فاکتور خرید «${invoice.invoiceNumber}» و رسید انبار «${invoice.inventoryDocNumber}» با موفقیت ویرایش شدند.`,
+          invoice,
+        });
+      } catch (err: unknown) {
+        res.status(400).json({
+          ok: false,
+          messageFa: err instanceof Error ? err.message : 'خطا در ویرایش فاکتور خرید.',
+        });
+      }
+    }
+  );
+
   // 20b. Bulk Import Purchase Invoices from Excel
   app.post(
     '/api/purchases/invoices/import-excel',
@@ -1979,6 +2002,29 @@ async function startServer() {
     }
   );
 
+  // 30a. Update Sales Invoice
+  app.put(
+    '/api/sales/invoices/:id',
+    requirePermission('sales.invoice.create'),
+    (req: Request, res: Response) => {
+      try {
+        const id = Number(req.params.id);
+        const activeUser = foundationStore.getActiveUser();
+        const invoice = foundationStore.updateSalesInvoice(id, req.body || {}, activeUser.id);
+        res.json({
+          ok: true,
+          messageFa: `فاکتور فروش «${invoice.invoiceNumber}» با موفقیت ویرایش و به‌روزرسانی گردید.`,
+          invoice,
+        });
+      } catch (err: unknown) {
+        res.status(400).json({
+          ok: false,
+          messageFa: err instanceof Error ? err.message : 'خطا در ویرایش فاکتور فروش.',
+        });
+      }
+    }
+  );
+
   // 30b. Bulk Import Sales Invoices from Excel
   app.post(
     '/api/sales/invoices/import-excel',
@@ -2195,6 +2241,51 @@ async function startServer() {
         res.status(400).json({
           ok: false,
           messageFa: err instanceof Error ? err.message : 'خطا در ثبت سفارش نصب.',
+        });
+      }
+    }
+  );
+
+  // 37b. Edit Installation Job
+  app.put(
+    '/api/installation/jobs/:id',
+    requirePermission('installation.jobs.manage'),
+    (req: Request, res: Response) => {
+      try {
+        const activeUser = getRequestUser(req);
+        const job = foundationStore.updateInstallationJob(Number(req.params.id), req.body || {}, activeUser.id);
+        res.json({
+          ok: true,
+          messageFa: `سفارش خدمات «${job.jobCode}» با موفقیت ویرایش شد.`,
+          job,
+        });
+      } catch (err: unknown) {
+        res.status(400).json({
+          ok: false,
+          messageFa: err instanceof Error ? err.message : 'خطا در ویرایش سفارش خدمات.',
+        });
+      }
+    }
+  );
+
+  // 37c. Merge Installation Jobs into a Sales Invoice
+  app.post(
+    '/api/installation/jobs/merge-invoice',
+    requirePermission('installation.jobs.manage'),
+    (req: Request, res: Response) => {
+      try {
+        const activeUser = getRequestUser(req);
+        const result = foundationStore.mergeInstallationJobsToInvoice(req.body?.jobIds || [], activeUser.id);
+        res.status(201).json({
+          ok: true,
+          jobs: result.jobs,
+          salesInvoice: result.salesInvoice,
+          messageFa: `صورت‌حساب ادغامی رسمی شماره ${result.salesInvoice.invoiceNumber} با موفقیت صادر گردید.`,
+        });
+      } catch (err: unknown) {
+        res.status(400).json({
+          ok: false,
+          messageFa: err instanceof Error ? err.message : 'خطا در ادغام و صدور فاکتور سفارش خدمات.',
         });
       }
     }
@@ -5172,6 +5263,88 @@ ${JSON.stringify(foundationDataSummary || {}, null, 2)}"
       res.status(400).json({
         ok: false,
         messageFa: err instanceof Error ? err.message : 'خطا در صدور صورت‌حساب خدمات.',
+      });
+    }
+  });
+
+  app.put('/api/services/tickets/:id', (req: Request, res: Response) => {
+    try {
+      const activeUser = foundationStore.getActiveUser();
+      const ticket = foundationStore.updateServiceJobTicket(
+        Number(req.params.id),
+        req.body,
+        activeUser.id
+      );
+      res.json({
+        ok: true,
+        ticket,
+        messageFa: `تیکت کار ${ticket.ticketNumber} با موفقیت ویرایش شد.`,
+      });
+    } catch (err: unknown) {
+      res.status(400).json({
+        ok: false,
+        messageFa: err instanceof Error ? err.message : 'خطا در ویرایش تیکت کار.',
+      });
+    }
+  });
+
+  app.post('/api/services/tickets/merge-invoice', (req: Request, res: Response) => {
+    try {
+      const activeUser = foundationStore.getActiveUser();
+      const { ticketIds } = req.body;
+      const result = foundationStore.mergeServiceJobTickets(ticketIds || [], activeUser.id);
+      res.status(201).json({
+        ok: true,
+        tickets: result.tickets,
+        salesInvoice: result.salesInvoice,
+        messageFa: `صورت‌حساب ادغامی رسمی شماره ${result.salesInvoice.invoiceNumber} با موفقیت صادر گردید.`,
+      });
+    } catch (err: unknown) {
+      res.status(400).json({
+        ok: false,
+        messageFa: err instanceof Error ? err.message : 'خطا در ادغام و صدور صورت‌حساب تیکت‌ها.',
+      });
+    }
+  });
+
+  app.get('/api/services/item-templates', (_req: Request, res: Response) => {
+    try {
+      const templates = foundationStore.getServiceItemTemplates();
+      res.json({ ok: true, templates });
+    } catch (err: unknown) {
+      res.status(400).json({
+        ok: false,
+        messageFa: err instanceof Error ? err.message : 'خطا در دریافت الگوهای لیست اقلام.',
+      });
+    }
+  });
+
+  app.post('/api/services/item-templates', (req: Request, res: Response) => {
+    try {
+      const activeUser = foundationStore.getActiveUser();
+      const template = foundationStore.createServiceItemTemplate(req.body || {}, activeUser.id);
+      res.status(201).json({
+        ok: true,
+        template,
+        messageFa: `الگوی «${template.titleFa}» با موفقیت ذخیره شد.`,
+      });
+    } catch (err: unknown) {
+      res.status(400).json({
+        ok: false,
+        messageFa: err instanceof Error ? err.message : 'خطا در ذخیره الگوی لیست اقلام.',
+      });
+    }
+  });
+
+  app.delete('/api/services/item-templates/:id', (req: Request, res: Response) => {
+    try {
+      const activeUser = foundationStore.getActiveUser();
+      foundationStore.deleteServiceItemTemplate(Number(req.params.id), activeUser.id);
+      res.json({ ok: true, messageFa: 'الگوی لیست اقلام حذف شد.' });
+    } catch (err: unknown) {
+      res.status(400).json({
+        ok: false,
+        messageFa: err instanceof Error ? err.message : 'خطا در حذف الگو.',
       });
     }
   });

@@ -8,4 +8,7 @@ export * from './Badge';
 export * from './StatCard';
 export * from './QuantityStepper';
 export * from './ReportSummaryToggle';
+export * from './JalaliDatePicker';
+export * from './FeedbackDialog';
 export * from '../PriceInput';
+

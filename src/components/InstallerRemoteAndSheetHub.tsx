@@ -31,6 +31,7 @@ import {
   GoogleSheetsSyncConfig,
   GoogleSheetsSyncLog,
 } from '../types/foundation';
+import { FeedbackDialog } from './ui';
 
 interface InstallerRemoteAndSheetHubProps {
   foundationData: FoundationDataResponse;
@@ -455,31 +456,7 @@ pause
       </div>
 
       {/* Global Feedback Banner */}
-      {feedback && (
-        <div
-          className={`p-4 rounded-xl border text-xs font-bold flex items-center justify-between gap-3 ${
-            feedback.type === 'success'
-              ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
-              : 'bg-rose-50 border-rose-300 text-rose-900'
-          }`}
-        >
-          <div className="flex items-center gap-2">
-            {feedback.type === 'success' ? (
-              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-            ) : (
-              <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
-            )}
-            <span>{feedback.message}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setFeedback(null)}
-            className="text-xs text-slate-500 hover:text-slate-800"
-          >
-            بستن
-          </button>
-        </div>
-      )}
+      <FeedbackDialog feedback={feedback} onClose={() => setFeedback(null)} />
 
       {/* Primary Sub-Tab Switcher */}
       <div className="flex border-b border-slate-200 gap-2">

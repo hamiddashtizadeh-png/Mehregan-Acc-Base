@@ -51,6 +51,7 @@ import {
   WarehouseRecord,
 } from '../types/foundation';
 import { PWAInstallButton } from './PWAInstallButton';
+import { FeedbackDialog } from './ui';
 import {
   getRequisitionPresets,
   learnRequisitionItems,
@@ -711,31 +712,7 @@ export const InstallerPortalView: React.FC<InstallerPortalViewProps> = ({
   return (
     <div className="space-y-6 dir-rtl text-right">
       {/* Feedback Banner */}
-      {feedback && (
-        <div
-          className={`p-4 rounded-xl border flex items-center justify-between transition-all ${
-            feedback.type === 'success'
-              ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
-              : 'bg-rose-50 border-rose-300 text-rose-900'
-          }`}
-        >
-          <div className="flex items-center gap-2 text-xs font-bold">
-            {feedback.type === 'success' ? (
-              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-            ) : (
-              <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
-            )}
-            <span>{feedback.message}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setFeedback(null)}
-            className="text-xs font-bold text-slate-500 hover:text-slate-800 px-2 py-1"
-          >
-            بستن
-          </button>
-        </div>
-      )}
+      <FeedbackDialog feedback={feedback} onClose={() => setFeedback(null)} />
 
       {/* ========================================================================= */}
       {/* 1. IRANIAN MOBILE BANKING EXPERIENCE FOR INSTALLER (همراه‌بانک نصاب) */}

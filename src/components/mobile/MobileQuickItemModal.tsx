@@ -13,6 +13,7 @@ import {
   InventoryListsManagerModal,
   InventoryMasterListType,
 } from '../inventory/InventoryListsManagerModal';
+import { FeedbackDialog } from '../ui';
 
 interface MobileQuickItemModalProps {
   isOpen: boolean;
@@ -156,22 +157,7 @@ export const MobileQuickItemModal: React.FC<MobileQuickItemModalProps> = ({
             </button>
           </div>
 
-          {feedback && (
-            <div
-              className={`p-3 rounded-2xl text-xs font-bold flex items-center gap-2 ${
-                feedback.type === 'success'
-                  ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-                  : 'bg-rose-50 text-rose-800 border border-rose-200'
-              }`}
-            >
-              {feedback.type === 'success' ? (
-                <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-              ) : (
-                <AlertCircle className="w-4 h-4 text-rose-600" />
-              )}
-              <span>{feedback.message}</span>
-            </div>
-          )}
+          <FeedbackDialog feedback={feedback} onClose={() => setFeedback(null)} />
 
           <form onSubmit={handleSubmit} className="space-y-3.5">
             {/* Segmented Toggle: کالا / خدمت */}

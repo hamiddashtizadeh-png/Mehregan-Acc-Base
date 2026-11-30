@@ -55,6 +55,10 @@ export interface InvoiceSummaryPanelProps {
   discountInputToman: number;
   onChangeDiscountInputToman: (toman: number) => void;
   displayCurrency?: DisplayCurrencyMode;
+  isWalkInCustomerSelected?: boolean;
+  isEditing?: boolean;
+  submitLabel?: string;
+  onCancelEdit?: () => void;
   className?: string;
 }
 
@@ -87,6 +91,10 @@ export const InvoiceSummaryPanel: React.FC<InvoiceSummaryPanelProps> = ({
   discountInputToman,
   onChangeDiscountInputToman,
   displayCurrency = 'IRT',
+  isWalkInCustomerSelected = false,
+  isEditing = false,
+  submitLabel,
+  onCancelEdit,
   className = '',
 }) => {
   const currLabel = getCurrencyLabel(displayCurrency);
@@ -285,6 +293,13 @@ export const InvoiceSummaryPanel: React.FC<InvoiceSummaryPanelProps> = ({
             <span className="font-mono text-[10px] font-black shrink-0 tabular-nums">
               {isCreditOnly ? '۱۰۰٪ نسیه' : isMixedSettlement ? 'ترکیبی' : 'تسویه نقدی'}
             </span>
+          </div>
+        )}
+
+        {paymentMethod === 'CREDIT' && isWalkInCustomerSelected && (
+          <div className="p-2 rounded-xl border border-amber-200 dark:border-amber-800/60 bg-amber-50/80 dark:bg-amber-950/30 text-amber-800 dark:text-amber-300 flex items-center gap-1.5 text-[11px] font-semibold">
+            <Info className="w-3.5 h-3.5 shrink-0 text-amber-600" />
+            <span>مشتری پیش‌فرض انتخاب شده؛ برای ثبت بدهی به نام شخص مشخص، مشتری را از کادر بالا تغییر دهید.</span>
           </div>
         )}
 
@@ -576,18 +591,39 @@ export const InvoiceSummaryPanel: React.FC<InvoiceSummaryPanelProps> = ({
         )}
 
         {/* Final Submit Button */}
-        <Button
-          type="button"
-          variant="primary"
-          size="lg"
-          disabled={!canSubmit || isSubmitting}
-          onClick={onSubmit}
-          isLoading={isSubmitting}
-          leftIcon={<Zap className="w-5 h-5 fill-current" />}
-          className="w-full bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 font-black text-sm h-12 shadow-lg"
-        >
-          {isSubmitting ? 'در حال صدور فاکتور و خروج انبار...' : 'ثبت نهایی و صدور فاکتور فروش'}
-        </Button>
+        <div className="space-y-2">
+          <Button
+            type="button"
+            variant="primary"
+            size="lg"
+            disabled={!canSubmit || isSubmitting}
+            onClick={onSubmit}
+            isLoading={isSubmitting}
+            leftIcon={<Zap className="w-5 h-5 fill-current" />}
+            className={`w-full font-black text-sm h-12 shadow-lg ${
+              isEditing
+                ? 'bg-amber-600 hover:bg-amber-700 active:bg-amber-800'
+                : 'bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800'
+            }`}
+          >
+            {isSubmitting
+              ? isEditing
+                ? 'در حال ذخیره تغییرات فاکتور...'
+                : 'در حال صدور فاکتور و خروج انبار...'
+              : submitLabel || (isEditing ? 'ذخیره تغییرات فاکتور فروش' : 'ثبت نهایی و صدور فاکتور فروش')}
+          </Button>
+          {isEditing && onCancelEdit && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={onCancelEdit}
+              className="w-full text-xs text-slate-300 border-slate-700 hover:bg-slate-800"
+            >
+              انصراف از ویرایش فاکتور
+            </Button>
+          )}
+        </div>
       </div>
     </div>
   );

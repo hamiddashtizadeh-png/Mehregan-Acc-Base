@@ -69,6 +69,7 @@ console.log('   کپی اسکریپت‌های اجرایی Launcher...');
 const launcherFiles = [
   'mehregan-launcher.sh',
   'silent-launch.vbs',
+  'launch-mehregan.ps1',
   'win-launcher.cjs',
   'create-shortcut.cjs',
 ];
