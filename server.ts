@@ -15,6 +15,13 @@ import {
 import { foundationStore, UserRecord } from './src/server/foundationStore';
 import { sanitizeForLogAndApi } from './src/server/cryptoVault';
 import { sessionManager, UserSession } from './src/server/sessionManager';
+import {
+  deleteLocalHardDiskBackupFile,
+  listLocalHardDiskBackups,
+  readLocalHardDiskBackupJson,
+  resolveConfinedBackupFilePath,
+  writeLocalHardDiskBackup,
+} from './src/server/autoBackupManager';
 
 function resolveServerPort(): number {
   // Check CLI arguments for --port <val> or direct numeric argument
@@ -4503,6 +4510,237 @@ async function startServer() {
     }
   );
 
+  // 92d. Automatic Backup System (Hard Disk & Google Drive metadata + local file manager)
+  app.get(
+    '/api/settings/auto-backup',
+    requirePermission('foundation.settings.manage'),
+    (_req: Request, res: Response) => {
+      try {
+        const config = foundationStore.getAutoBackupConfig();
+        const listing = listLocalHardDiskBackups(config.hardDiskSubfolder);
+        res.json({
+          ok: true,
+          config,
+          backupsRootDir: listing.backupsRootDir,
+          activeTargetDir: listing.activeTargetDir,
+          activeSubfolder: listing.activeSubfolder,
+          localFiles: listing.files,
+        });
+      } catch (err: unknown) {
+        res.status(500).json({
+          ok: false,
+          messageFa: err instanceof Error ? err.message : 'خطا در دریافت وضعیت پشتیبان‌گیری خودکار.',
+        });
+      }
+    }
+  );
+
+  app.put(
+    '/api/settings/auto-backup',
+    requirePermission('foundation.settings.manage'),
+    (req: Request, res: Response) => {
+      try {
+        const activeUser = getRequestUser(req) || foundationStore.getActiveUser();
+        const updated = foundationStore.updateAutoBackupConfig(req.body || {}, activeUser.id);
+        const listing = listLocalHardDiskBackups(updated.hardDiskSubfolder);
+        res.json({
+          ok: true,
+          messageFa: updated.enabled
+            ? `سیستم پشتیبان‌گیری خودکار روی «${
+                updated.destination === 'GOOGLE_DRIVE' ? 'گوگل درایو' : 'هارد دیسک'
+              }» (هر ${updated.intervalMinutes.toLocaleString('fa-IR')} دقیقه) فعال و ذخیره شد.`
+            : 'تنظیمات پشتیبان‌گیری خودکار ذخیره شد.',
+          config: updated,
+          backupsRootDir: listing.backupsRootDir,
+          activeTargetDir: listing.activeTargetDir,
+          localFiles: listing.files,
+        });
+      } catch (err: unknown) {
+        res.status(400).json({
+          ok: false,
+          messageFa: err instanceof Error ? err.message : 'خطا در ذخیره تنظیمات پشتیبان‌گیری خودکار.',
+        });
+      }
+    }
+  );
+
+  app.post(
+    '/api/settings/auto-backup/run-local',
+    requirePermission('foundation.settings.manage'),
+    (req: Request, res: Response) => {
+      try {
+        const activeUser = getRequestUser(req) || foundationStore.getActiveUser();
+        const isAuto = Boolean(req.body?.isAuto);
+        const config = foundationStore.getAutoBackupConfig();
+        const backupPayload = foundationStore.exportDatabaseBackup(activeUser.id, { skipAudit: true });
+        const { fileInfo, deletedOldCount } = writeLocalHardDiskBackup(backupPayload, config);
+        const messageFa =
+          `فایل پشتیبان (${fileInfo.fileName}) با موفقیت در هارد دیسک ذخیره شد.` +
+          (deletedOldCount > 0 ? ` (${deletedOldCount} نسخه قدیمی‌تر طبق سقف نگهداری حذف شد)` : '');
+        const updatedConfig = foundationStore.recordAutoBackupResult(
+          {
+            status: 'SUCCESS',
+            destination: 'HARD_DISK',
+            fileName: fileInfo.fileName,
+            messageFa,
+            isAuto,
+          },
+          activeUser.id
+        );
+        const listing = listLocalHardDiskBackups(updatedConfig.hardDiskSubfolder);
+        res.json({
+          ok: true,
+          messageFa,
+          fileInfo,
+          config: updatedConfig,
+          activeTargetDir: listing.activeTargetDir,
+          localFiles: listing.files,
+        });
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : 'خطا در ذخیره فایل پشتیبان روی هارد دیسک.';
+        foundationStore.recordAutoBackupResult({
+          status: 'ERROR',
+          destination: 'HARD_DISK',
+          messageFa: msg,
+          isAuto: Boolean(req.body?.isAuto),
+        });
+        res.status(500).json({ ok: false, messageFa: msg });
+      }
+    }
+  );
+
+  app.post(
+    '/api/settings/auto-backup/record-external',
+    requirePermission('foundation.settings.manage'),
+    (req: Request, res: Response) => {
+      try {
+        const activeUser = getRequestUser(req) || foundationStore.getActiveUser();
+        const {
+          status,
+          destination,
+          fileName,
+          messageFa,
+          googleDriveFolderId,
+          isAuto,
+        } = req.body || {};
+        const updatedConfig = foundationStore.recordAutoBackupResult(
+          {
+            status: status === 'ERROR' ? 'ERROR' : 'SUCCESS',
+            destination: destination === 'GOOGLE_DRIVE' ? 'GOOGLE_DRIVE' : 'HARD_DISK',
+            fileName: fileName ? String(fileName) : null,
+            messageFa: messageFa ? String(messageFa) : null,
+            googleDriveFolderId:
+              googleDriveFolderId !== undefined ? (googleDriveFolderId ? String(googleDriveFolderId) : null) : undefined,
+            isAuto: Boolean(isAuto),
+          },
+          activeUser.id
+        );
+        res.json({ ok: true, config: updatedConfig });
+      } catch (err: unknown) {
+        res.status(400).json({
+          ok: false,
+          messageFa: err instanceof Error ? err.message : 'خطا در ثبت وضعیت پشتیبان‌گیری.',
+        });
+      }
+    }
+  );
+
+  app.get(
+    '/api/settings/auto-backup/local-files/:fileName/download',
+    requirePermission('foundation.settings.manage'),
+    (req: Request, res: Response) => {
+      try {
+        const config = foundationStore.getAutoBackupConfig();
+        const { filePath, safeFileName } = resolveConfinedBackupFilePath(
+          req.params.fileName,
+          config.hardDiskSubfolder
+        );
+        if (!fs.existsSync(filePath)) {
+          return res.status(404).json({ ok: false, messageFa: 'فایل پشتیبان یافت نشد.' });
+        }
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        res.setHeader('Content-Disposition', `attachment; filename="${safeFileName}"`);
+        res.sendFile(filePath);
+      } catch (err: unknown) {
+        res.status(400).json({
+          ok: false,
+          messageFa: err instanceof Error ? err.message : 'نام فایل پشتیبان نامعتبر است.',
+        });
+      }
+    }
+  );
+
+  app.post(
+    '/api/settings/auto-backup/local-files/:fileName/restore',
+    requirePermission('foundation.settings.manage'),
+    (req: Request, res: Response) => {
+      try {
+        const activeUser = getRequestUser(req) || foundationStore.getActiveUser();
+        const config = foundationStore.getAutoBackupConfig();
+        const parsedPayload = readLocalHardDiskBackupJson(req.params.fileName, config.hardDiskSubfolder);
+        const previewOnly = Boolean(req.body?.previewOnly);
+        const fixTenXScanInflation = Boolean(req.body?.fixTenXScanInflation);
+        const result = foundationStore.previewOrRestoreDatabaseBackup(
+          parsedPayload,
+          { previewOnly, fixTenXScanInflation },
+          activeUser.id
+        );
+        if (!previewOnly) {
+          const postRestoreUser =
+            foundationStore.getUserById(activeUser.id) || foundationStore.getActiveUser();
+          const activeSess = (req as any).userSession as UserSession | undefined;
+          if (activeSess && postRestoreUser) {
+            const roles = foundationStore.getUserRoles(postRestoreUser.id);
+            sessionManager.updateSessionUser(activeSess.sessionId, postRestoreUser, roles);
+          }
+          res.json({
+            ...result,
+            foundationData: sanitizeForLogAndApi(foundationStore.getFoundationData(postRestoreUser)),
+          });
+          return;
+        }
+        res.json(result);
+      } catch (err: unknown) {
+        res.status(400).json({
+          ok: false,
+          messageFa: err instanceof Error ? err.message : 'خطا در بازگردانی از فایل هارد دیسک.',
+        });
+      }
+    }
+  );
+
+  app.delete(
+    '/api/settings/auto-backup/local-files/:fileName',
+    requirePermission('foundation.settings.manage'),
+    (req: Request, res: Response) => {
+      try {
+        const activeUser = getRequestUser(req) || foundationStore.getActiveUser();
+        const config = foundationStore.getAutoBackupConfig();
+        deleteLocalHardDiskBackupFile(req.params.fileName, config.hardDiskSubfolder);
+        foundationStore.recordAuditLog({
+          action: 'LOCAL_BACKUP_DELETED',
+          category: 'SETTINGS',
+          targetEntity: 'auto_backup',
+          targetId: req.params.fileName,
+          status: 'SUCCESS',
+          detailsFa: `حذف فایل پشتیبان از هارد دیسک (${req.params.fileName})`,
+          actorUserId: activeUser.id,
+        });
+        const listing = listLocalHardDiskBackups(config.hardDiskSubfolder);
+        res.json({
+          ok: true,
+          messageFa: `فایل پشتیبان «${req.params.fileName}» از هارد دیسک حذف شد.`,
+          localFiles: listing.files,
+        });
+      } catch (err: unknown) {
+        res.status(400).json({
+          ok: false,
+          messageFa: err instanceof Error ? err.message : 'خطا در حذف فایل پشتیبان.',
+        });
+      }
+    }
+  );
+
   // 93. Reset Database / Factory Clear / Clean Zero Slate
   app.post(
     '/api/settings/reset-database',
@@ -6386,6 +6624,54 @@ function translateStatusToEn(faStatus) {
       }
       console.log('  ➜  احراز هویت امنیتی:            فعال (نشست سروری + کنترل مجوز RBAC)');
       console.log('================================================================');
+
+      // Background Scheduler for Server Local Hard Disk Automatic Backups
+      let autoBackupRunning = false;
+      const runScheduledHardDiskCheck = () => {
+        if (autoBackupRunning) return;
+        try {
+          const cfg = foundationStore.getAutoBackupConfig();
+          if (!cfg.enabled || cfg.destination !== 'HARD_DISK') return;
+
+          const intervalMs = Math.max(5, Number(cfg.intervalMinutes) || 60) * 60_000;
+          const lastMs = cfg.lastBackupAt ? new Date(cfg.lastBackupAt).getTime() : 0;
+          const nowMs = Date.now();
+          if (lastMs > 0 && nowMs - lastMs < intervalMs) return;
+
+          autoBackupRunning = true;
+          const backupPayload = foundationStore.exportDatabaseBackup(1, { skipAudit: true });
+          const { fileInfo, deletedOldCount } = writeLocalHardDiskBackup(backupPayload, cfg);
+          const msg =
+            `پشتیبان‌گیری خودکار روی هارد دیسک انجام شد (${fileInfo.fileName}).` +
+            (deletedOldCount > 0 ? ` [${deletedOldCount} نسخه قدیمی پاکسازی شد]` : '');
+          foundationStore.recordAutoBackupResult(
+            {
+              status: 'SUCCESS',
+              destination: 'HARD_DISK',
+              fileName: fileInfo.fileName,
+              messageFa: msg,
+              isAuto: true,
+            },
+            1
+          );
+        } catch (err) {
+          foundationStore.recordAutoBackupResult(
+            {
+              status: 'ERROR',
+              destination: 'HARD_DISK',
+              messageFa:
+                err instanceof Error ? err.message : 'خطا در اجرای پشتیبان‌گیری خودکار روی هارد.',
+              isAuto: true,
+            },
+            1
+          );
+        } finally {
+          autoBackupRunning = false;
+        }
+      };
+
+      setTimeout(runScheduledHardDiskCheck, 15_000);
+      setInterval(runScheduledHardDiskCheck, 60_000);
     });
   };
 

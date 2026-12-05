@@ -38,6 +38,7 @@ import { ServicesContractingView } from './components/ServicesContractingView';
 import { InstallerPortalView } from './components/InstallerPortalView';
 import { MehreganInvoiceAddonView } from './addons/mehregan-invoice/MehreganInvoiceAddonView';
 import { ReportsHubView, ReportCategoryKey } from './components/ReportsHubView';
+import { AutoBackupScheduler } from './components/AutoBackupScheduler';
 import { Button, Card } from './components/ui';
 
 export default function App() {
@@ -608,6 +609,14 @@ export default function App() {
             onRefresh={fetchFoundationData}
           />
         )}
+
+        {/* Global Automatic Backup Scheduler */}
+        <AutoBackupScheduler
+          foundationData={foundationData}
+          onBackupCompleted={() => {
+            fetchFoundationData();
+          }}
+        />
 
         {/* Global Modals & Floating Tools */}
         <LoginModal

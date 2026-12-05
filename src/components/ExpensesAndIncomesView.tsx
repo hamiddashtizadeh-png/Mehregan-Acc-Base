@@ -731,10 +731,10 @@ export function ExpensesAndIncomesView({
                     />
                     <datalist id="expense-sources-list">
                       {bankAccounts.map((b) => (
-                        <option key={b.id} value={`${b.bankNameFa} (${b.accountNumber})`} />
+                        <option key={`bank-${b.id}`} value={`${b.bankNameFa} (${b.accountNumber})`} />
                       ))}
                       {cashBoxes.map((c) => (
-                        <option key={c.id} value={`صندوق ${c.titleFa}`} />
+                        <option key={`cash-${c.id}`} value={`صندوق ${c.titleFa}`} />
                       ))}
                     </datalist>
                     <QuickAddButton
@@ -890,10 +890,10 @@ export function ExpensesAndIncomesView({
                     />
                     <datalist id="income-dest-list">
                       {bankAccounts.map((b) => (
-                        <option key={b.id} value={`${b.bankNameFa} (${b.accountNumber})`} />
+                        <option key={`bank-${b.id}`} value={`${b.bankNameFa} (${b.accountNumber})`} />
                       ))}
                       {cashBoxes.map((c) => (
-                        <option key={c.id} value={`صندوق ${c.titleFa}`} />
+                        <option key={`cash-${c.id}`} value={`صندوق ${c.titleFa}`} />
                       ))}
                     </datalist>
                     <QuickAddButton

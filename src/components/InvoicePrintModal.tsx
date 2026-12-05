@@ -2,6 +2,7 @@ import React, { useState, useRef } from 'react';
 import { Printer, X, FileText, CheckCircle2, ShieldCheck, QrCode, Download, Monitor } from 'lucide-react';
 import { numberToWordsPersian } from '../utils/numberToWords';
 import { printHtmlContent, downloadInvoiceHtml } from '../utils/printUtils';
+import { MehreganTiandyPrintLogo } from './MehreganTiandyPrintLogo';
 
 export interface InvoicePrintLine {
   itemCode?: string;
@@ -188,9 +189,7 @@ export function InvoicePrintModal({
               {/* Header */}
               <div className="border-b-2 border-slate-900 pb-4 flex items-center justify-between">
                 <div className="flex items-center gap-3">
-                  <div className="bg-emerald-600 text-white px-3 py-2 rounded-xl font-black text-lg">
-                    مهرگان
-                  </div>
+                  <MehreganTiandyPrintLogo variant="emblem" />
                   <div>
                     <h1 className="text-base font-black text-slate-900">{companyInfo.name}</h1>
                     <p className="text-[11px] text-slate-500 font-semibold mt-0.5">
@@ -360,6 +359,7 @@ export function InvoicePrintModal({
             /* 🖨️ Thermal 80mm POS Thermal Print Layout */
             <div className="bg-white p-4 rounded-xl border border-slate-300 shadow-md w-[80mm] text-slate-900 text-[10px] leading-tight space-y-3 print:shadow-none print:border-none print:w-[80mm] print:p-0">
               <div className="text-center space-y-1 border-b border-dashed border-slate-400 pb-3">
+                <MehreganTiandyPrintLogo variant="thermal" className="mb-1" />
                 <div className="font-black text-sm text-slate-900">{companyInfo.name}</div>
                 <div className="font-extrabold text-xs text-emerald-800">{titleFa}</div>
                 <div className="font-mono text-[9px] text-slate-600">

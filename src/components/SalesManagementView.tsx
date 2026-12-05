@@ -59,6 +59,7 @@ import { QuickMasterModal, QuickAddButton, QuickMasterType } from './QuickMaster
 import { PriceInput } from './PriceInput';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 import { GoldDualLedgerView } from './GoldDualLedgerView';
+import { MehreganTiandyPrintLogo, getMehreganTiandyLogoHtml } from './MehreganTiandyPrintLogo';
 import {
   FoundationDataResponse,
   SalesInvoiceRecord,
@@ -2931,16 +2932,19 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                 /* FAST SIMPLE UN-OFFICIAL INVOICE LAYOUT (فاکتور ساده غیررسمی با فونت زار و تیتر) */
                 <div className="space-y-5 text-slate-900 text-xs font-serif" style={{ fontFamily: "'B Zar', 'Zar', 'Vazirmatn', serif" }}>
                   {/* Header */}
-                  <div className="flex justify-between items-center border-b-2 border-emerald-600 pb-3">
-                    <div>
-                      <h2 className="text-lg font-bold text-emerald-950" style={{ fontFamily: "'B Titr', 'Titr', sans-serif" }}>
-                        فاکتور فروش کالا و خدمات (ساده و سریع)
-                      </h2>
-                      <p className="text-[11px] text-slate-600 mt-0.5">
-                        فروشگاه سیستم‌های امنیتی و نظارتی مهرگان
-                      </p>
+                  <div className="flex justify-between items-center gap-3 border-b-2 border-emerald-600 pb-3">
+                    <div className="flex items-center gap-3">
+                      <MehreganTiandyPrintLogo variant="emblem" />
+                      <div>
+                        <h2 className="text-lg font-bold text-emerald-950" style={{ fontFamily: "'B Titr', 'Titr', sans-serif" }}>
+                          فاکتور فروش کالا و خدمات (ساده و سریع)
+                        </h2>
+                        <p className="text-[11px] text-slate-600 mt-0.5">
+                          فروشگاه سیستم‌های امنیتی و نظارتی مهرگان · نمایندگی Tiandy
+                        </p>
+                      </div>
                     </div>
-                    <div className="text-left font-mono text-xs bg-emerald-50 p-2 rounded-lg border border-emerald-200">
+                    <div className="text-left font-mono text-xs bg-emerald-50 p-2 rounded-lg border border-emerald-200 shrink-0">
                       <p className="font-bold text-emerald-900">شماره: {selectedInvoiceForView.invoiceNumber}</p>
                       <p className="text-slate-700 mt-0.5">تاریخ: {selectedInvoiceForView.dateJalali}</p>
                     </div>
@@ -3037,16 +3041,19 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                 /* OFFICIAL A4 INVOICE LAYOUT */
                 <div className="space-y-6 text-slate-900 text-xs">
                   {/* Company Header */}
-                  <div className="flex justify-between items-start border-b border-slate-300 pb-4">
-                    <div>
-                      <h2 className="text-base font-extrabold text-slate-900">
-                        فروشگاه سیستم‌های امنیتی و دوربین مداربسته مهرگان
-                      </h2>
-                      <p className="text-[11px] text-slate-500 mt-1">
-                        کد اقتصادی: 411-8920-3314 | شناسه ملی: 14009871230 | تلفن: 021-66748920
-                      </p>
+                  <div className="flex justify-between items-center gap-3 border-b border-slate-300 pb-4">
+                    <div className="flex items-center gap-3">
+                      <MehreganTiandyPrintLogo variant="full" />
+                      <div className="border-r border-slate-200 pr-3">
+                        <h2 className="text-sm font-extrabold text-slate-900">
+                          فروشگاه سیستم‌های امنیتی و دوربین مداربسته مهرگان
+                        </h2>
+                        <p className="text-[11px] text-slate-500 mt-1">
+                          کد اقتصادی: 411-8920-3314 | شناسه ملی: 14009871230 | تلفن: 021-66748920
+                        </p>
+                      </div>
                     </div>
-                    <div className="text-left border-r border-slate-200 pr-4">
+                    <div className="text-left border-r border-slate-200 pr-4 shrink-0">
                       <p className="font-extrabold text-blue-800 text-sm">
                         شماره: {selectedInvoiceForView.invoiceNumber}
                       </p>
@@ -3129,6 +3136,7 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                 /* THERMAL POS RECEIPT LAYOUT (80mm) */
                 <div className="max-w-xs mx-auto bg-amber-50/40 p-4 border border-dashed border-amber-300 font-mono text-xs text-slate-900 space-y-3 dir-rtl shadow-xs">
                   <div className="text-center space-y-1">
+                    <MehreganTiandyPrintLogo variant="thermal" className="mb-1" />
                     <h3 className="font-extrabold text-sm text-slate-900">فروشگاه سیستم‌های امنیتی مهرگان</h3>
                     <p className="text-[10px] text-slate-500">صندوق فروش سریع - POS</p>
                     <div className="text-[10px] text-slate-600 border-t border-b border-dashed border-slate-300 py-1 my-2">
@@ -3220,14 +3228,17 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                     const isSimple = printMode === 'FAST_SIMPLE';
                     const isThermal = printMode === 'POS_RECEIPT';
                     const invHtml = `
-                      <div class="header" style="display:flex; justify-content:space-between; align-items:flex-start; border-bottom:2px solid ${isSimple ? '#059669' : '#0284c7'}; padding-bottom:8px; margin-bottom:12px;">
-                        <div>
-                          <div style="font-size: ${isA4 || isSimple ? '16px' : '12px'}; font-weight:800; color:${isSimple ? '#065f46' : '#0369a1'};">
-                            ${isSimple ? 'فاکتور فروش کالا و خدمات (ساده و سریع)' : 'فروشگاه سیستم‌های امنیتی و دوربین مداربسته مهرگان'}
+                      <div class="header" style="display:flex; justify-content:space-between; align-items:center; gap:10px; border-bottom:2px solid ${isSimple ? '#059669' : '#0284c7'}; padding-bottom:10px; margin-bottom:12px;">
+                        <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+                          ${getMehreganTiandyLogoHtml({ compact: isThermal })}
+                          <div>
+                            <div style="font-size: ${isA4 || isSimple ? '15px' : '12px'}; font-weight:800; color:${isSimple ? '#065f46' : '#0369a1'};">
+                              ${isSimple ? 'فاکتور فروش کالا و خدمات (ساده و سریع)' : 'فروشگاه سیستم‌های امنیتی و دوربین مداربسته مهرگان'}
+                            </div>
+                            <div style="font-size: 9px; color: #64748b">کد اقتصادی: 411-8920-3314 | شناسه ملی: 14009871230 | تلفن: 021-66748920</div>
                           </div>
-                          <div style="font-size: 9px; color: #64748b">کد اقتصادی: 411-8920-3314 | شناسه ملی: 14009871230 | تلفن: 021-66748920</div>
                         </div>
-                        <div style="text-align:left; font-size:11px;">
+                        <div style="text-align:left; font-size:11px; flex-shrink:0;">
                           <div><strong>شماره فاکتور:</strong> ${selectedInvoiceForView.invoiceNumber}</div>
                           <div><strong>تاریخ:</strong> ${selectedInvoiceForView.dateJalali}</div>
                         </div>
@@ -3306,14 +3317,17 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                       const isSimple = printMode === 'FAST_SIMPLE';
                       const isThermal = printMode === 'POS_RECEIPT';
                       const invHtml = `
-                        <div class="header" style="display:flex; justify-content:space-between; align-items:flex-start; border-bottom:2px solid ${isSimple ? '#059669' : '#0284c7'}; padding-bottom:8px; margin-bottom:12px;">
-                          <div>
-                            <div style="font-size: ${isA4 || isSimple ? '16px' : '12px'}; font-weight:800; color:${isSimple ? '#065f46' : '#0369a1'};">
-                              ${isSimple ? 'فاکتور فروش کالا و خدمات (ساده و سریع)' : 'فروشگاه سیستم‌های امنیتی و دوربین مداربسته مهرگان'}
+                        <div class="header" style="display:flex; justify-content:space-between; align-items:center; gap:10px; border-bottom:2px solid ${isSimple ? '#059669' : '#0284c7'}; padding-bottom:10px; margin-bottom:12px;">
+                          <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+                            ${getMehreganTiandyLogoHtml({ compact: isThermal })}
+                            <div>
+                              <div style="font-size: ${isA4 || isSimple ? '15px' : '12px'}; font-weight:800; color:${isSimple ? '#065f46' : '#0369a1'};">
+                                ${isSimple ? 'فاکتور فروش کالا و خدمات (ساده و سریع)' : 'فروشگاه سیستم‌های امنیتی و دوربین مداربسته مهرگان'}
+                              </div>
+                              <div style="font-size: 9px; color: #64748b">کد اقتصادی: 411-8920-3314 | شناسه ملی: 14009871230 | تلفن: 021-66748920</div>
                             </div>
-                            <div style="font-size: 9px; color: #64748b">کد اقتصادی: 411-8920-3314 | شناسه ملی: 14009871230 | تلفن: 021-66748920</div>
                           </div>
-                          <div style="text-align:left; font-size:11px;">
+                          <div style="text-align:left; font-size:11px; flex-shrink:0;">
                             <div><strong>شماره فاکتور:</strong> ${selectedInvoiceForView.invoiceNumber}</div>
                             <div><strong>تاریخ:</strong> ${selectedInvoiceForView.dateJalali}</div>
                             <div><strong>نوع:</strong> ${isSimple ? 'چاپ سریع (فاکتور ساده)' : isA4 ? 'فاکتور رسمی A4' : 'فیش حرارتی صندوق'}</div>
@@ -3560,10 +3574,10 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                 />
                 <datalist id="destination-accounts-list">
                   {(foundationData.bankAccounts || []).map((b) => (
-                    <option key={b.id} value={`${b.bankNameFa} (${b.accountNumber})`} />
+                    <option key={`bank-${b.id}`} value={`${b.bankNameFa} (${b.accountNumber})`} />
                   ))}
                   {(foundationData.cashBoxes || []).map((c) => (
-                    <option key={c.id} value={`صندوق ${c.titleFa} (${c.boxCode})`} />
+                    <option key={`cash-${c.id}`} value={`صندوق ${c.titleFa} (${c.boxCode})`} />
                   ))}
                 </datalist>
                 <QuickAddButton

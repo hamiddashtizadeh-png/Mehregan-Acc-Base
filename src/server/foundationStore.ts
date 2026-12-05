@@ -17,6 +17,7 @@ import {
   sanitizeForLogAndApi,
   verifyPassword,
 } from './cryptoVault';
+import { DEFAULT_AUTO_BACKUP_CONFIG, normalizeAutoBackupConfig } from './autoBackupManager';
 import {
   PartyRecord,
   PartyTransactionRecord,
@@ -137,6 +138,7 @@ import {
   RemoteTunnelConfig,
   GoogleSheetsSyncConfig,
   GoogleSheetsSyncLog,
+  AutoBackupConfig,
 } from '../types/foundation';
 
 export const INDUSTRY_PROFILES: Record<string, IndustryProfileConfig> = {
@@ -635,6 +637,7 @@ export interface SystemSettingsRecord {
   defaultBankAccountId?: number;
   receiptFooterMessageFa?: string;
   logoUrl?: string;
+  autoBackup?: AutoBackupConfig;
   updatedAt: string;
 }
 
@@ -3430,6 +3433,7 @@ function buildDefaultState(): FoundationDatabaseState {
       defaultCashBoxId: 1,
       defaultBankAccountId: 1,
       receiptFooterMessageFa: 'از خرید شما سپاسگزاریم. کلیه تجهیزات دارای ۲۴ ماه گارانتی طلایی شرکت مهرگان می‌باشند.',
+      autoBackup: { ...DEFAULT_AUTO_BACKUP_CONFIG },
       updatedAt: nowIso,
     },
     users,
@@ -4327,6 +4331,37 @@ export class FoundationStore {
           if (!Array.isArray(parsed.inventoryTransfers)) {
             parsed.inventoryTransfers = defaultInitial.inventoryTransfers || [];
             dirty = true;
+          }
+
+          // 5. Reconcile orphaned OUTBOUND_SALE docs whose sales invoice was deleted earlier
+          if (Array.isArray(parsed.inventoryDocuments) && Array.isArray(parsed.salesInvoices)) {
+            const activeInvNumbers = new Set(parsed.salesInvoices.map((inv) => inv.invoiceNumber));
+            const activeInvDocIds = new Set(
+              parsed.salesInvoices
+                .map((inv) => inv.inventoryDocId)
+                .filter((id): id is number => typeof id === 'number')
+            );
+            const activeReturnDocIds = new Set(
+              (parsed.salesReturns || [])
+                .map((ret) => ret.inventoryDocId)
+                .filter((id): id is number => typeof id === 'number')
+            );
+            const beforeLen = parsed.inventoryDocuments.length;
+            parsed.inventoryDocuments = parsed.inventoryDocuments.filter((doc) => {
+              if (doc.docType !== 'OUTBOUND_SALE' || !doc.notesFa) return true;
+              const match = doc.notesFa.match(
+                /^خروج قطعی کالا بابت (?:ویرایش )?فاکتور فروش \[([^\]]+)\]/
+              );
+              if (!match) return true;
+              const invNum = match[1];
+              if (activeInvNumbers.has(invNum) || activeInvDocIds.has(doc.id) || activeReturnDocIds.has(doc.id)) {
+                return true;
+              }
+              return false;
+            });
+            if (parsed.inventoryDocuments.length !== beforeLen) {
+              dirty = true;
+            }
           }
 
       if (dirty) {
@@ -5283,6 +5318,101 @@ export class FoundationStore {
       detailsFa: 'تنظیمات مشخصات کسب‌وکار و پیکربندی سیستم ذخیره شد',
     });
     return this.dbState.settings;
+  }
+
+  public getAutoBackupConfig(): AutoBackupConfig {
+    return normalizeAutoBackupConfig(this.dbState.settings?.autoBackup);
+  }
+
+  public updateAutoBackupConfig(
+    partial: Partial<AutoBackupConfig>,
+    actorUserId: number = 1
+  ): AutoBackupConfig {
+    const current = this.getAutoBackupConfig();
+    const merged = normalizeAutoBackupConfig({
+      ...current,
+      ...partial,
+      lastBackupAt: partial.lastBackupAt !== undefined ? partial.lastBackupAt : current.lastBackupAt,
+      lastBackupStatus:
+        partial.lastBackupStatus !== undefined ? partial.lastBackupStatus : current.lastBackupStatus,
+      lastBackupDestination:
+        partial.lastBackupDestination !== undefined
+          ? partial.lastBackupDestination
+          : current.lastBackupDestination,
+      lastBackupFileName:
+        partial.lastBackupFileName !== undefined
+          ? partial.lastBackupFileName
+          : current.lastBackupFileName,
+      lastBackupMessageFa:
+        partial.lastBackupMessageFa !== undefined
+          ? partial.lastBackupMessageFa
+          : current.lastBackupMessageFa,
+    });
+    this.dbState.settings = {
+      ...this.dbState.settings,
+      autoBackup: merged,
+      updatedAt: new Date().toISOString(),
+    };
+    this.saveDbState();
+    this.recordAuditLog({
+      action: 'AUTO_BACKUP_SETTINGS_UPDATED',
+      category: 'SETTINGS',
+      targetEntity: 'auto_backup',
+      targetId: merged.destination,
+      status: 'SUCCESS',
+      detailsFa: `تنظیمات پشتیبان‌گیری خودکار (${merged.enabled ? 'فعال' : 'غیرفعال'} · مقصد: ${
+        merged.destination === 'GOOGLE_DRIVE' ? 'گوگل درایو' : 'هارد دیسک'
+      } · هر ${merged.intervalMinutes} دقیقه)`,
+      actorUserId,
+    });
+    return merged;
+  }
+
+  public recordAutoBackupResult(
+    input: {
+      status: 'SUCCESS' | 'ERROR';
+      destination: 'HARD_DISK' | 'GOOGLE_DRIVE';
+      fileName?: string | null;
+      messageFa?: string | null;
+      googleDriveFolderId?: string | null;
+      isAuto?: boolean;
+    },
+    actorUserId: number = 1
+  ): AutoBackupConfig {
+    const current = this.getAutoBackupConfig();
+    const nowIso = new Date().toISOString();
+    const next = normalizeAutoBackupConfig({
+      ...current,
+      googleDriveFolderId:
+        input.googleDriveFolderId !== undefined
+          ? input.googleDriveFolderId
+          : current.googleDriveFolderId,
+      lastBackupAt: input.status === 'SUCCESS' ? nowIso : current.lastBackupAt,
+      lastBackupStatus: input.status,
+      lastBackupDestination: input.destination,
+      lastBackupFileName: input.fileName !== undefined ? input.fileName : current.lastBackupFileName,
+      lastBackupMessageFa: input.messageFa ?? null,
+    });
+    this.dbState.settings = {
+      ...this.dbState.settings,
+      autoBackup: next,
+      updatedAt: nowIso,
+    };
+    this.saveDbState();
+    this.recordAuditLog({
+      action: input.isAuto ? 'AUTO_BACKUP_EXECUTED' : 'MANUAL_DESTINATION_BACKUP_EXECUTED',
+      category: 'SETTINGS',
+      targetEntity: 'auto_backup',
+      targetId: input.destination,
+      status: input.status === 'SUCCESS' ? 'SUCCESS' : 'FAILED',
+      detailsFa:
+        input.messageFa ||
+        `پشتیبان‌گیری در ${input.destination === 'GOOGLE_DRIVE' ? 'گوگل درایو' : 'هارد دیسک'} (${
+          input.fileName || '-'
+        })`,
+      actorUserId,
+    });
+    return next;
   }
 
   public applyPendingMigrations(): { appliedCount: number; migrations: SchemaMigrationRecord[] } {
@@ -15729,7 +15859,7 @@ export class FoundationStore {
     throw new Error('نوع عملیات پاکسازی مشخص نشده است.');
   }
 
-  public exportDatabaseBackup(actorUserId: number = 1) {
+  public exportDatabaseBackup(actorUserId: number = 1, options?: { skipAudit?: boolean }) {
     const stateClone: FoundationDatabaseState = JSON.parse(JSON.stringify(this.dbState));
     const exportedAt = new Date().toISOString();
     const summary = {
@@ -15747,15 +15877,17 @@ export class FoundationStore {
       usersCount: (stateClone.users || []).length,
     };
 
-    this.recordAuditLog({
-      action: 'DATABASE_BACKUP_EXPORTED',
-      category: 'SETTINGS',
-      targetEntity: 'database',
-      targetId: 'BACKUP',
-      status: 'SUCCESS',
-      detailsFa: `تهیه فایل پشتیبان کامل از دیتابیس (${summary.salesInvoicesCount} فاکتور فروش، ${summary.purchaseInvoicesCount} فاکتور خرید، ${summary.itemsCount} کالا)`,
-      actorUserId,
-    });
+    if (!options?.skipAudit) {
+      this.recordAuditLog({
+        action: 'DATABASE_BACKUP_EXPORTED',
+        category: 'SETTINGS',
+        targetEntity: 'database',
+        targetId: 'BACKUP',
+        status: 'SUCCESS',
+        detailsFa: `تهیه فایل پشتیبان کامل از دیتابیس (${summary.salesInvoicesCount} فاکتور فروش، ${summary.purchaseInvoicesCount} فاکتور خرید، ${summary.itemsCount} کالا)`,
+        actorUserId,
+      });
+    }
 
     return {
       format: 'MEHREGAN_ERP_BACKUP',
@@ -16113,13 +16245,57 @@ export class FoundationStore {
     const invIndex = (this.dbState.salesInvoices || []).findIndex((inv) => inv.id === invoiceId);
     if (invIndex === -1) throw new Error('فاکتور فروش مورد نظر یافت نشد.');
     const invoice = this.dbState.salesInvoices[invIndex];
+    const nowIso = new Date().toISOString();
 
-    // 1. Remove matching party transaction & recompute customer & installer balances
-    const linkedReceiptRefs = new Set(
-      (this.dbState.salesReceipts || [])
-        .filter((r) => r.salesInvoiceId === invoiceId)
-        .map((r) => r.receiptNumber)
-    );
+    // 1. Collect & remove linked receipts and reverse matching treasury receipts
+    const linkedReceipts = (this.dbState.salesReceipts || []).filter((r) => r.salesInvoiceId === invoiceId);
+    const linkedReceiptRefs = new Set(linkedReceipts.map((r) => r.receiptNumber));
+    this.dbState.salesReceipts = (this.dbState.salesReceipts || []).filter((r) => r.salesInvoiceId !== invoiceId);
+
+    const matchingTreasuryIds = new Set<number>();
+    for (const tx of this.dbState.treasuryTransactions || []) {
+      if (
+        tx.txType === 'RECEIPT' &&
+        tx.partyId === invoice.customerId &&
+        tx.notesFa &&
+        tx.notesFa.includes(invoice.invoiceNumber)
+      ) {
+        if (tx.targetCashBoxId) {
+          const box = (this.dbState.cashBoxes || []).find((c) => c.id === tx.targetCashBoxId);
+          if (box) box.balanceIrr -= tx.amountIrr;
+        }
+        if (tx.targetBankAccountId) {
+          const bank = (this.dbState.bankAccounts || []).find((b) => b.id === tx.targetBankAccountId);
+          if (bank) bank.balanceIrr -= tx.amountIrr;
+        }
+        matchingTreasuryIds.add(tx.id);
+      }
+    }
+    if (matchingTreasuryIds.size > 0) {
+      this.dbState.treasuryTransactions = (this.dbState.treasuryTransactions || []).filter(
+        (t) => !matchingTreasuryIds.has(t.id)
+      );
+    }
+
+    // 2. Remove any sales returns linked to this invoice (e.g. if cancelled prior to deletion)
+    const linkedReturns = (this.dbState.salesReturns || []).filter((ret) => ret.salesInvoiceId === invoiceId);
+    const linkedReturnDocIds = new Set<number>();
+    const linkedReturnNumbers = new Set<string>();
+    for (const ret of linkedReturns) {
+      if (ret.inventoryDocId) linkedReturnDocIds.add(Number(ret.inventoryDocId));
+      if (ret.returnNumber) linkedReturnNumbers.add(ret.returnNumber);
+    }
+    if (linkedReturns.length > 0) {
+      this.dbState.salesReturns = (this.dbState.salesReturns || []).filter(
+        (ret) => ret.salesInvoiceId !== invoiceId
+      );
+      const linkedReturnIds = new Set(linkedReturns.map((r) => r.id));
+      this.dbState.accountingDocuments = (this.dbState.accountingDocuments || []).filter(
+        (doc) => !(doc.sourceDocType === 'SALES_RETURN' && linkedReturnIds.has(Number(doc.sourceDocId)))
+      );
+    }
+
+    // 3. Remove matching party transactions & recompute customer & installer balances
     const wageRef = `WAGE-${invoice.invoiceNumber}`;
     const affectedInstallerIds = new Set<number>();
     for (const t of this.dbState.partyTransactions || []) {
@@ -16134,7 +16310,8 @@ export class FoundationStore {
           t.partyId === invoice.customerId &&
           (t.referenceNumber === invoice.invoiceNumber ||
             t.referenceNumber === `IMP-REC-${invoice.invoiceNumber}` ||
-            linkedReceiptRefs.has(t.referenceNumber || ''))
+            linkedReceiptRefs.has(t.referenceNumber || '') ||
+            linkedReturnNumbers.has(t.referenceNumber || ''))
         ) && !(t.recordType === 'INSTALLATION_CREDIT' && t.referenceNumber === wageRef)
     );
     const customer = (this.dbState.parties || []).find((p) => p.id === invoice.customerId);
@@ -16150,25 +16327,79 @@ export class FoundationStore {
       }
     }
 
-    // 2. Return sold stock back to inventory items
+    // 4. Restore dispatched serials & remove outbound inventory document(s) so Kardex and live stock update accurately
+    const restoredItemIds = new Set<number>();
     for (const line of invoice.lines || []) {
-      const item = (this.dbState.items || []).find((i) => i.id === line.itemId);
-      if (item) {
-        item.totalStock = (item.totalStock || 0) + (line.quantity || 0);
-        (item as any).stock = item.totalStock;
-        const whId = (invoice as any).warehouseId || (invoice as any).sourceWarehouseId || 1;
-        if (item.warehouseStocks && whId) {
-          item.warehouseStocks[whId] = (item.warehouseStocks[whId] || 0) + (line.quantity || 0);
+      restoredItemIds.add(line.itemId);
+      if (!line.skipInventoryMovement && line.serialNumbers && line.serialNumbers.length > 0) {
+        for (const sn of line.serialNumbers) {
+          const snClean = sn.trim().toUpperCase();
+          const sRec = (this.dbState.itemSerials || []).find(
+            (s) => s.serialNumber.toUpperCase() === snClean && s.itemId === line.itemId
+          );
+          if (sRec) {
+            sRec.status = 'IN_STOCK';
+            sRec.currentWarehouseId = invoice.sourceWarehouseId || 1;
+            sRec.updatedAt = nowIso;
+          }
         }
       }
     }
 
-    // 3. Remove corresponding auto-generated accounting document
+    this.dbState.inventoryDocuments = (this.dbState.inventoryDocuments || []).filter((doc) => {
+      const shouldRemove =
+        (invoice.inventoryDocId && doc.id === invoice.inventoryDocId) ||
+        (invoice.inventoryDocNumber && doc.docNumber === invoice.inventoryDocNumber) ||
+        linkedReturnDocIds.has(doc.id) ||
+        (doc.docType === 'OUTBOUND_SALE' &&
+          doc.notesFa &&
+          (doc.notesFa.includes(`[${invoice.invoiceNumber}]`) ||
+            doc.notesFa.includes(`فاکتور فروش ${invoice.invoiceNumber}`)));
+
+      if (shouldRemove) {
+        for (const docLine of doc.lines || []) {
+          if (docLine.itemId) restoredItemIds.add(docLine.itemId);
+        }
+        return false;
+      }
+      return true;
+    });
+
+    // Sync cached stock fields on affected items from authoritative inventoryDocuments
+    for (const itemId of restoredItemIds) {
+      const item = (this.dbState.items || []).find((i) => i.id === itemId);
+      if (item) {
+        const { totalStock, warehouseStocks } = this.getItemStock(item.id);
+        item.totalStock = totalStock;
+        (item as any).stock = totalStock;
+        item.warehouseStocks = warehouseStocks;
+        (item as any).inventoryOnHand = totalStock;
+      }
+    }
+
+    // 5. Unlink any merged service tickets or installation jobs
+    for (const ticket of this.dbState.serviceJobTickets || []) {
+      if (ticket.invoiceId === invoiceId) {
+        ticket.invoiceId = undefined;
+        if (ticket.status === 'COMPLETED') {
+          ticket.status = 'IN_PROGRESS';
+        }
+      }
+    }
+    for (const job of this.dbState.installationJobs || []) {
+      if (job.salesInvoiceId === invoiceId) {
+        job.salesInvoiceId = undefined;
+        job.invoiceNumber = undefined;
+        job.updatedAt = nowIso;
+      }
+    }
+
+    // 6. Remove corresponding auto-generated accounting document
     this.dbState.accountingDocuments = (this.dbState.accountingDocuments || []).filter(
       (doc) => !(doc.sourceDocType === 'SALES_INVOICE' && doc.sourceDocId === invoiceId)
     );
 
-    // 4. Remove invoice
+    // 7. Remove invoice
     this.dbState.salesInvoices.splice(invIndex, 1);
 
     this.recordAuditLog({
@@ -16182,7 +16413,10 @@ export class FoundationStore {
     });
 
     this.saveDbState();
-    return { ok: true, messageFa: `فاکتور فروش شماره «${invoice.invoiceNumber}» با موفقیت حذف گردید و موجودی انبار و مانده مشتری تعدیل شد.` };
+    return {
+      ok: true,
+      messageFa: `فاکتور فروش شماره «${invoice.invoiceNumber}» با موفقیت حذف شد، سند خروج از کاردکس پاکسازی گردید و موجودی انبار و مانده مشتری اصلاح شد.`,
+    };
   }
 
   public deletePurchaseInvoice(invoiceId: number, actorUserId: number = 1): { ok: boolean; messageFa: string } {
@@ -16190,14 +16424,47 @@ export class FoundationStore {
     if (invIndex === -1) throw new Error('فاکتور خرید مورد نظر یافت نشد.');
     const invoice = this.dbState.purchaseInvoices[invIndex];
 
-    // 1. Remove matching party transaction & recompute supplier balance
+    // 1. Remove linked purchase payments & reverse matching treasury payments
+    const linkedPayments = (this.dbState.purchasePayments || []).filter((p) => p.purchaseInvoiceId === invoiceId);
+    const linkedPaymentRefs = new Set(linkedPayments.map((p) => p.paymentNumber));
+    this.dbState.purchasePayments = (this.dbState.purchasePayments || []).filter(
+      (p) => p.purchaseInvoiceId !== invoiceId
+    );
+
+    const matchingTreasuryIds = new Set<number>();
+    for (const tx of this.dbState.treasuryTransactions || []) {
+      if (
+        tx.txType === 'PAYMENT' &&
+        tx.partyId === invoice.supplierId &&
+        tx.notesFa &&
+        tx.notesFa.includes(invoice.invoiceNumber)
+      ) {
+        if (tx.targetCashBoxId) {
+          const box = (this.dbState.cashBoxes || []).find((c) => c.id === tx.targetCashBoxId);
+          if (box) box.balanceIrr += tx.amountIrr;
+        }
+        if (tx.targetBankAccountId) {
+          const bank = (this.dbState.bankAccounts || []).find((b) => b.id === tx.targetBankAccountId);
+          if (bank) bank.balanceIrr += tx.amountIrr;
+        }
+        matchingTreasuryIds.add(tx.id);
+      }
+    }
+    if (matchingTreasuryIds.size > 0) {
+      this.dbState.treasuryTransactions = (this.dbState.treasuryTransactions || []).filter(
+        (t) => !matchingTreasuryIds.has(t.id)
+      );
+    }
+
+    // 2. Remove matching party transaction & recompute supplier balance
     this.dbState.partyTransactions = (this.dbState.partyTransactions || []).filter(
       (t) =>
         !(
           t.partyId === invoice.supplierId &&
           (t.referenceNumber === invoice.invoiceNumber ||
             t.referenceNumber === `PAY-INV-${invoice.invoiceNumber}` ||
-            t.referenceNumber === `IMP-PAY-${invoice.invoiceNumber}`)
+            t.referenceNumber === `IMP-PAY-${invoice.invoiceNumber}` ||
+            linkedPaymentRefs.has(t.referenceNumber || ''))
         )
     );
     const supplier = (this.dbState.parties || []).find((p) => p.id === invoice.supplierId);
@@ -16206,24 +16473,59 @@ export class FoundationStore {
       (supplier as any).currentBalanceIrr = supplier.transactionsSummary.netBalanceIrr;
     }
 
-    // 2. Deduct received stock from inventory items
+    // 3. Remove un-dispatched serials added by this purchase invoice & remove inbound inventory doc
+    const affectedItemIds = new Set<number>();
     for (const line of invoice.lines || []) {
-      const item = (this.dbState.items || []).find((i) => i.id === line.itemId);
-      if (item) {
-        item.totalStock = Math.max(0, (item.totalStock || 0) - (line.quantity || 0));
-        (item as any).stock = item.totalStock;
-        if (item.warehouseStocks && invoice.targetWarehouseId) {
-          item.warehouseStocks[invoice.targetWarehouseId] = Math.max(0, (item.warehouseStocks[invoice.targetWarehouseId] || 0) - (line.quantity || 0));
+      affectedItemIds.add(line.itemId);
+      if (line.serialNumbers && line.serialNumbers.length > 0) {
+        for (const sn of line.serialNumbers) {
+          const snClean = sn.trim().toUpperCase();
+          const idx = (this.dbState.itemSerials || []).findIndex(
+            (s) =>
+              s.serialNumber.toUpperCase() === snClean &&
+              s.itemId === line.itemId &&
+              s.status === 'IN_STOCK' &&
+              (s.purchaseInvoiceId === invoiceId ||
+                (invoice.inventoryDocNumber && s.initialDocNumber === invoice.inventoryDocNumber))
+          );
+          if (idx !== -1) {
+            this.dbState.itemSerials.splice(idx, 1);
+          }
         }
       }
     }
 
-    // 3. Remove corresponding auto-generated accounting document
+    this.dbState.inventoryDocuments = (this.dbState.inventoryDocuments || []).filter((doc) => {
+      if (invoice.inventoryDocId && doc.id === invoice.inventoryDocId) return false;
+      if (invoice.inventoryDocNumber && doc.docNumber === invoice.inventoryDocNumber) return false;
+      if (
+        doc.docType === 'INBOUND_PURCHASE' &&
+        doc.notesFa &&
+        (doc.notesFa.includes(`[${invoice.invoiceNumber}]`) ||
+          doc.notesFa.includes(`فاکتور خرید ${invoice.invoiceNumber}`))
+      ) {
+        return false;
+      }
+      return true;
+    });
+
+    for (const itemId of affectedItemIds) {
+      const item = (this.dbState.items || []).find((i) => i.id === itemId);
+      if (item) {
+        const { totalStock, warehouseStocks } = this.getItemStock(item.id);
+        item.totalStock = totalStock;
+        (item as any).stock = totalStock;
+        item.warehouseStocks = warehouseStocks;
+        (item as any).inventoryOnHand = totalStock;
+      }
+    }
+
+    // 4. Remove corresponding auto-generated accounting document
     this.dbState.accountingDocuments = (this.dbState.accountingDocuments || []).filter(
       (doc) => !(doc.sourceDocType === 'PURCHASE_INVOICE' && doc.sourceDocId === invoiceId)
     );
 
-    // 4. Remove invoice
+    // 5. Remove invoice
     this.dbState.purchaseInvoices.splice(invIndex, 1);
 
     this.recordAuditLog({
@@ -16237,7 +16539,10 @@ export class FoundationStore {
     });
 
     this.saveDbState();
-    return { ok: true, messageFa: `فاکتور خرید شماره «${invoice.invoiceNumber}» با موفقیت حذف گردید و مانده تأمین‌کننده و انبار تعدیل شد.` };
+    return {
+      ok: true,
+      messageFa: `فاکتور خرید شماره «${invoice.invoiceNumber}» با موفقیت حذف شد، رسید ورود از کاردکس پاکسازی گردید و مانده تأمین‌کننده و انبار اصلاح شد.`,
+    };
   }
 
   public deleteItem(itemId: number, actorUserId: number = 1): { ok: boolean; messageFa: string } {

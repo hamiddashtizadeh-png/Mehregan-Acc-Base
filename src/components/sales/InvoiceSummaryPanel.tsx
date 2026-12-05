@@ -422,10 +422,10 @@ export const InvoiceSummaryPanel: React.FC<InvoiceSummaryPanelProps> = ({
             />
             <datalist id="pos-payment-sources">
               {bankAccounts.map((b) => (
-                <option key={b.id} value={`${b.bankNameFa} (${b.accountNumber})`} />
+                <option key={`bank-${b.id}`} value={`${b.bankNameFa} (${b.accountNumber})`} />
               ))}
               {cashBoxes.map((c) => (
-                <option key={c.id} value={`صندوق ${c.titleFa}`} />
+                <option key={`cash-${c.id}`} value={`صندوق ${c.titleFa}`} />
               ))}
             </datalist>
           </div>

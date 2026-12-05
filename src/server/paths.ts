@@ -12,6 +12,7 @@ export const DATA_VAULT_DIR = process.env.MEHREGAN_DATA_DIR
   : path.join(APP_INSTALL_ROOT, '.mehregan-data');
 export const CONNECTION_VAULT_FILE = path.join(DATA_VAULT_DIR, 'connection-vault.json');
 export const LOCAL_STATE_DB_FILE = path.join(DATA_VAULT_DIR, 'mehregan-foundation-db.json');
+export const BACKUPS_ROOT_DIR = path.join(DATA_VAULT_DIR, 'backups');
 export const STATIC_DIST_DIR = path.join(APP_INSTALL_ROOT, 'dist');
 export const MIGRATIONS_DIR = path.join(APP_INSTALL_ROOT, 'src', 'db', 'migrations');
 
@@ -32,6 +33,9 @@ export interface RuntimePathDiagnostics {
 export function ensureRuntimeDirectories(): RuntimePathDiagnostics {
   if (!fs.existsSync(DATA_VAULT_DIR)) {
     fs.mkdirSync(DATA_VAULT_DIR, { recursive: true });
+  }
+  if (!fs.existsSync(BACKUPS_ROOT_DIR)) {
+    fs.mkdirSync(BACKUPS_ROOT_DIR, { recursive: true });
   }
   if (!fs.existsSync(MIGRATIONS_DIR)) {
     fs.mkdirSync(MIGRATIONS_DIR, { recursive: true });

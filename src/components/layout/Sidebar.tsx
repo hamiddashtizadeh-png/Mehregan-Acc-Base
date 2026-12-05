@@ -312,20 +312,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const defaultPrimaryTabId = defaultPrimaryConfig.id;
   const primaryThemeColor = industryProfile?.theme?.primaryColor || accentConfig.hex;
 
-  const isSpecializedIndustryTab = (tab: WorkspaceTab): boolean => {
-    return [
-      'GOLD_DUAL_LEDGER',
-      'INSTALLATION',
-      'MOBILE_ELECTRONICS',
-      'RESTAURANT_CAFE',
-      'WHOLESALE_DISTRIBUTION',
-      'SERVICES_CONTRACTING',
-    ].includes(tab);
-  };
-
-  const effectivePrimaryTabId: WorkspaceTab = isSpecializedIndustryTab(activeTab)
-    ? activeTab
-    : defaultPrimaryTabId;
+  // Keep the primary module slot fixed to the active industry profile so clicking
+  // other sidebar modules (such as SERVICES_CONTRACTING) never swaps labels or slots.
+  const effectivePrimaryTabId: WorkspaceTab = defaultPrimaryTabId;
 
   const industryItemLookup: Record<string, NavItemConfig> = {
     GOLD_DUAL_LEDGER: {
@@ -375,8 +364,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
     },
     SERVICES_CONTRACTING: {
       id: 'SERVICES_CONTRACTING',
-      titleFa: 'خدمات فنی و پیمانکاری',
-      shortTitleFa: 'پیمانکاری',
+      titleFa: 'سفارشات خدمات و تیکت کار',
+      shortTitleFa: 'سفارش خدمات',
       icon: ClipboardList,
       group: 'CORE',
       visible: true,
@@ -404,8 +393,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     },
   ];
 
-  const primaryModuleItem =
-    industryItemLookup[effectivePrimaryTabId] || industryItemLookup[defaultPrimaryTabId];
+  const primaryModuleItem = industryItemLookup[defaultPrimaryTabId];
   if (primaryModuleItem) {
     coreItems.push({
       ...primaryModuleItem,

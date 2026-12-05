@@ -48,6 +48,7 @@ import { PriceInput } from './PriceInput';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 import { Badge, FeedbackDialog } from './ui';
 import { apiFetch } from '../utils/apiClient';
+import { AutoBackupPanel } from './AutoBackupPanel';
 
 async function parseJsonResponseSafe<T = Record<string, any>>(res: Response, fallbackMsg: string): Promise<T> {
   const rawText = await res.text();
@@ -330,6 +331,42 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
     suspiciousTenXInvoiceNumbers?: string[];
   } | null>(null);
   const [fixTenXOnRestore, setFixTenXOnRestore] = useState(true);
+
+  const previewRestoreParsedPayload = async (parsed: unknown, fileName: string) => {
+    setRestoreFileName(fileName);
+    setRestorePreview(null);
+    setRestorePayload(null);
+    setIsPreviewingRestore(true);
+    setFeedbackMsg(null);
+    try {
+      const res = await apiFetch('/api/settings/restore', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ backupPayload: parsed, previewOnly: true }),
+      });
+      const data = await parseJsonResponseSafe<{
+        ok: boolean;
+        summary: NonNullable<typeof restorePreview>;
+        messageFa: string;
+      }>(res, 'فایل انتخاب‌شده معتبر نیست.');
+
+      setRestorePayload(parsed);
+      setRestorePreview(data.summary);
+      setFixTenXOnRestore((data.summary?.suspiciousTenXInvoicesCount || 0) > 0);
+      setFeedbackMsg({
+        type: 'SUCCESS',
+        textFa: `${data.messageFa} (فایل: ${fileName} — برای اعمال نهایی، دکمه «تأیید و بازگردانی کامل اطلاعات» را بزنید.)`,
+      });
+    } catch (err: unknown) {
+      setRestoreFileName('');
+      setFeedbackMsg({
+        type: 'ERROR',
+        textFa: err instanceof Error ? err.message : 'فایل JSON معتبر نیست.',
+      });
+    } finally {
+      setIsPreviewingRestore(false);
+    }
+  };
 
   const [companyName, setCompanyName] = useState(foundationData.settings.companyName);
   const [economicCode, setEconomicCode] = useState(foundationData.settings.economicCode);
@@ -1858,6 +1895,14 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
       {/* TAB 6: Database Backup, Restore & Reset */}
       {activeTab === 'database_admin' && (
         <div className="space-y-6">
+          {/* Automatic Backup System (Hard Disk & Google Drive) */}
+          <AutoBackupPanel
+            foundationData={foundationData}
+            onRefresh={onRefresh}
+            onFeedback={(msg) => setFeedbackMsg(msg)}
+            onLoadRestorePayload={previewRestoreParsedPayload}
+          />
+
           {/* Backup & Restore Grid */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             {/* Export / Download Backup Card */}

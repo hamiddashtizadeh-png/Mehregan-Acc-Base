@@ -2503,7 +2503,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   <div className="space-y-2.5 max-h-[300px] overflow-y-auto pr-1">
                     {bankAccounts.map((b) => (
                       <div
-                        key={b.id}
+                        key={`bank-${b.id}`}
                         className="p-3.5 bg-slate-50 rounded-2xl border border-slate-200/80 flex items-center justify-between hover:border-teal-300 transition-colors"
                       >
                         <div className="space-y-0.5">
@@ -2519,7 +2519,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
                     {cashBoxes.map((c) => (
                       <div
-                        key={c.id}
+                        key={`cash-${c.id}`}
                         className="p-3.5 bg-slate-50 rounded-2xl border border-slate-200/80 flex items-center justify-between hover:border-emerald-300 transition-colors"
                       >
                         <div className="space-y-0.5">

@@ -3,7 +3,8 @@ import { useFactora } from '../context/FactoraContext';
 import { formatPrice, numberToPersianWords, toPersianDigits } from '../utils/numberToWords';
 import { printHtmlContent } from '../../../utils/printUtils';
 import { X, Printer, ShieldCheck, CreditCard } from 'lucide-react';
-import { mehreganStoreImg, persiaWarrantyImg } from '../assets/brandingImages';
+import { persiaWarrantyImg } from '../assets/brandingImages';
+import { MehreganTiandyPrintLogo } from '../../../components/MehreganTiandyPrintLogo';
 
 export default function PrintInvoiceModal() {
   const { isPrintModalOpen, setIsPrintModalOpen, printingInvoice, settings } = useFactora();
@@ -91,16 +92,7 @@ export default function PrintInvoiceModal() {
         <div className="border-b-2 border-slate-800 pb-3 mb-3">
           <div className="flex items-start justify-between gap-4">
             <div className="flex items-center gap-3">
-              <div className="relative shrink-0">
-                <img
-                  src={settings.logoUrl || mehreganStoreImg}
-                  alt="فروشگاه مهرگان"
-                  className="w-16 h-16 object-cover rounded-xl border border-slate-200 p-0.5 shadow-xs"
-                />
-                <span className="absolute -bottom-1 -left-1 bg-blue-600 text-white text-[8px] font-black px-1.5 py-0.5 rounded-full border border-white">
-                  Tiandy
-                </span>
-              </div>
+              <MehreganTiandyPrintLogo variant="emblem" />
               <div>
                 <h1 className="text-base font-black text-slate-900 tracking-tight leading-snug">
                   {settings.shopName}

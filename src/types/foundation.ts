@@ -258,6 +258,34 @@ export interface IndustryProfileConfig {
   layout?: IndustryLayoutConfig;
 }
 
+export type AutoBackupDestination = 'HARD_DISK' | 'GOOGLE_DRIVE';
+
+export interface AutoBackupConfig {
+  enabled: boolean;
+  destination: AutoBackupDestination;
+  intervalMinutes: number;
+  retentionCount: number;
+  hardDiskSubfolder: string;
+  googleDriveFolderName: string;
+  googleDriveFolderId?: string | null;
+  downloadOnHardDiskAuto?: boolean;
+  lastBackupAt?: string | null;
+  lastBackupStatus?: 'SUCCESS' | 'ERROR' | null;
+  lastBackupDestination?: AutoBackupDestination | null;
+  lastBackupFileName?: string | null;
+  lastBackupMessageFa?: string | null;
+}
+
+export interface LocalBackupFileInfo {
+  fileName: string;
+  subfolder: string;
+  relativePath: string;
+  fullPath: string;
+  sizeBytes: number;
+  createdAt: string;
+  isAutoBackup: boolean;
+}
+
 export interface SystemSettingsRecord {
   companyName: string;
   economicCode: string;
@@ -278,6 +306,7 @@ export interface SystemSettingsRecord {
   defaultBankAccountId?: number;
   receiptFooterMessageFa?: string;
   logoUrl?: string;
+  autoBackup?: AutoBackupConfig;
   updatedAt: string;
 }
 
