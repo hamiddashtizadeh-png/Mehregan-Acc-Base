@@ -2930,13 +2930,13 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
             <div className="printable-area border border-slate-200 rounded-lg p-6 bg-white shadow-inner">
               {printMode === 'FAST_SIMPLE' ? (
                 /* FAST SIMPLE UN-OFFICIAL INVOICE LAYOUT (فاکتور ساده غیررسمی با فونت زار و تیتر) */
-                <div className="space-y-5 text-slate-900 text-xs font-serif" style={{ fontFamily: "'B Zar', 'Zar', 'Vazirmatn', serif" }}>
+                <div className="space-y-5 text-slate-900 text-xs font-list">
                   {/* Header */}
                   <div className="flex justify-between items-center gap-3 border-b-2 border-emerald-600 pb-3">
                     <div className="flex items-center gap-3">
                       <MehreganTiandyPrintLogo variant="emblem" />
                       <div>
-                        <h2 className="text-lg font-bold text-emerald-950" style={{ fontFamily: "'B Titr', 'Titr', sans-serif" }}>
+                        <h2 className="text-lg font-bold text-emerald-950 font-heading">
                           فاکتور فروش کالا و خدمات (ساده و سریع)
                         </h2>
                         <p className="text-[11px] text-slate-600 mt-0.5">
@@ -2964,7 +2964,7 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
 
                   {/* Table */}
                   <table className="w-full text-right text-xs border border-slate-300 border-collapse">
-                    <thead className="bg-emerald-50 text-emerald-950 font-bold border-b border-slate-300" style={{ fontFamily: "'B Titr', 'Titr', sans-serif" }}>
+                    <thead className="bg-emerald-50 text-emerald-950 font-bold border-b border-slate-300 font-heading">
                       <tr>
                         <th className="p-2 border-r border-slate-300 text-center">ردیف</th>
                         <th className="p-2 border-r border-slate-300">کد</th>
@@ -3020,7 +3020,7 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                   {/* Signatures Box Required by User */}
                   <div className="grid grid-cols-2 gap-8 pt-8 mt-6 border-t border-slate-300 text-center font-sans">
                     <div className="p-4 border border-dashed border-slate-300 rounded-lg bg-slate-50">
-                      <p className="font-bold text-slate-800 text-xs" style={{ fontFamily: "'B Titr', 'Titr', sans-serif" }}>
+                      <p className="font-bold text-slate-800 text-xs font-heading">
                         محل امضا و اثر انگشت خریدار
                       </p>
                       <div className="h-14 mt-2 flex items-center justify-center text-[10px] text-slate-400">
@@ -3028,7 +3028,7 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                       </div>
                     </div>
                     <div className="p-4 border border-dashed border-slate-300 rounded-lg bg-slate-50">
-                      <p className="font-bold text-slate-800 text-xs" style={{ fontFamily: "'B Titr', 'Titr', sans-serif" }}>
+                      <p className="font-bold text-slate-800 text-xs font-heading">
                         محل امضا و مهر فروشنده
                       </p>
                       <div className="h-14 mt-2 flex items-center justify-center text-[10px] text-slate-400">

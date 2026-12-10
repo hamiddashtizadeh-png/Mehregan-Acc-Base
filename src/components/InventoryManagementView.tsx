@@ -91,6 +91,7 @@ import {
 } from '../types/foundation';
 import { ItemCardMobile } from './inventory/ItemCardMobile';
 import { ItemFormModal } from './inventory/ItemFormModal';
+import { SmartItemExcelImportModal } from './inventory/SmartItemExcelImportModal';
 import { InventoryDocModal } from './inventory/InventoryDocModal';
 import {
   InventoryListsManagerModal,
@@ -196,6 +197,7 @@ export function InventoryManagementView({ foundationData, onRefresh }: Inventory
 
   // Modals
   const [isItemModalOpen, setIsItemModalOpen] = useState(false);
+  const [isExcelImportModalOpen, setIsExcelImportModalOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<ItemRecord | null>(null);
   const [isDocModalOpen, setIsDocModalOpen] = useState(false);
   const [isWarehouseModalOpen, setIsWarehouseModalOpen] = useState(false);
@@ -926,6 +928,16 @@ export function InventoryManagementView({ foundationData, onRefresh }: Inventory
             leftIcon={<Plus className="w-4 h-4" />}
           >
             تعریف کالای جدید
+          </Button>
+
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => setIsExcelImportModalOpen(true)}
+            leftIcon={<FileSpreadsheet className="w-4 h-4 text-emerald-600" />}
+          >
+            ورود هوشمند از اکسل
           </Button>
 
           <Button
@@ -2154,8 +2166,26 @@ export function InventoryManagementView({ foundationData, onRefresh }: Inventory
         onQuickAdd={(type) => {
           setListsManagerTab(type);
         }}
+        onOpenExcelImport={() => setIsExcelImportModalOpen(true)}
         enableHardwareMacTracking={enableHardwareMacTracking}
         displayCurrency={displayCurrency}
+      />
+
+      {/* Smart Bulk Excel Item Importer */}
+      <SmartItemExcelImportModal
+        isOpen={isExcelImportModalOpen}
+        onClose={() => setIsExcelImportModalOpen(false)}
+        categories={categories}
+        brands={brands}
+        units={units}
+        warehouses={warehouses}
+        existingItems={items}
+        displayCurrency={displayCurrency}
+        onSuccess={async (msg) => {
+          setFeedback({ type: 'success', message: msg });
+          await loadAllInventoryData();
+          await onRefresh();
+        }}
       />
 
       {/* --------------------------------------------------------------------- */}

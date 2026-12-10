@@ -1022,6 +1022,20 @@ async function startServer() {
     }
   });
 
+  // 4b. Bulk Smart Import Parties from Excel (with Opening Balances)
+  app.post('/api/parties/import-excel', requirePermission('parties.create'), (req: Request, res: Response) => {
+    try {
+      const activeUser = foundationStore.getActiveUser();
+      const result = foundationStore.importPartiesFromExcel(req.body || {}, activeUser.id);
+      res.status(201).json(result);
+    } catch (err: unknown) {
+      res.status(400).json({
+        ok: false,
+        messageFa: err instanceof Error ? err.message : 'خطا در ورود گروهی اشخاص از فایل اکسل.',
+      });
+    }
+  });
+
   // 5. Update party
   app.put('/api/parties/:id', requirePermission('parties.edit'), (req: Request, res: Response) => {
     try {
@@ -1253,6 +1267,20 @@ async function startServer() {
       res.status(400).json({
         ok: false,
         messageFa: err instanceof Error ? err.message : 'خطا در ایجاد کالا.',
+      });
+    }
+  });
+
+  // 4b. Bulk Smart Import Items from Excel
+  app.post('/api/inventory/items/import-excel', requirePermission('inventory.items.manage'), (req: Request, res: Response) => {
+    try {
+      const activeUser = foundationStore.getActiveUser();
+      const result = foundationStore.importItemsFromExcel(req.body || {}, activeUser.id);
+      res.status(201).json(result);
+    } catch (err: unknown) {
+      res.status(400).json({
+        ok: false,
+        messageFa: err instanceof Error ? err.message : 'خطا در ورود گروهی کالا از فایل اکسل.',
       });
     }
   });

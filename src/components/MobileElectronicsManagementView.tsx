@@ -342,7 +342,7 @@ export const MobileElectronicsManagementView: React.FC<MobileElectronicsManageme
 
       const s = json.slip;
       const html = `
-        <div style="font-family: Shabnam, Tahoma, sans-serif; direction: rtl; width: 340px; margin: 0 auto; padding: 12px; color: #0f172a;">
+        <div style="font-family: 'Vazirmatn', sans-serif; direction: rtl; width: 340px; margin: 0 auto; padding: 12px; color: #0f172a;">
           <div style="text-align: center; border-bottom: 2px solid #0284c7; padding-bottom: 8px; margin-bottom: 10px;">
             <h2 style="margin: 0; font-size: 16px; font-weight: 900; color: #0369a1;">مرکز تخصصی سرویس و تعمیرات مهرگان</h2>
             <p style="margin: 3px 0 0; font-size: 11px; color: #64748b;">قبض پذیرش و امانت‌داری دستگاه تلفن همراه / رایانه</p>

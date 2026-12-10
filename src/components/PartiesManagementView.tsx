@@ -48,6 +48,7 @@ import { PriceInput } from './PriceInput';
 import { printHtmlContent } from '../utils/printUtils';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 import { GoldColleagueTradeModal } from './GoldColleagueTradeModal';
+import { SmartPartyExcelImportModal } from './parties/SmartPartyExcelImportModal';
 import { useColumnResizable } from '../hooks/useColumnResizable';
 import { ResizableTh } from './ui/ResizableTh';
 import { Button, Input, Badge, Card, StatCard, CollapsibleReportSummary, FeedbackDialog } from './ui';
@@ -128,6 +129,7 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
   >(null);
   const [isAttachRecordOpen, setIsAttachRecordOpen] = useState(false);
   const [isGoldTradeModalOpen, setIsGoldTradeModalOpen] = useState(false);
+  const [isExcelImportModalOpen, setIsExcelImportModalOpen] = useState(false);
   const [settlingParty, setSettlingParty] = useState<PartyRecord | null>(null);
   const [settleForm, setSettleForm] = useState<{
     txType: 'RECEIPT' | 'PAYMENT';
@@ -849,16 +851,28 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
           </p>
         </div>
 
-        <Button
-          type="button"
-          variant="primary"
-          size="md"
-          onClick={handleOpenCreateModal}
-          leftIcon={<UserPlus className="h-4 w-4" />}
-          className="shadow-xs font-bold text-xs"
-        >
-          تعریف شخص / طرف تجاری جدید
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="md"
+            onClick={() => setIsExcelImportModalOpen(true)}
+            leftIcon={<FileSpreadsheet className="h-4 w-4 text-emerald-600" />}
+            className="shadow-xs font-bold text-xs"
+          >
+            ورود هوشمند اشخاص از اکسل
+          </Button>
+          <Button
+            type="button"
+            variant="primary"
+            size="md"
+            onClick={handleOpenCreateModal}
+            leftIcon={<UserPlus className="h-4 w-4" />}
+            className="shadow-xs font-bold text-xs"
+          >
+            تعریف شخص / طرف تجاری جدید
+          </Button>
+        </div>
       </div>
 
       {/* KPI / Metric Cards (Hidden by default until user checks خلاصه گزارش) */}
@@ -2509,6 +2523,19 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
         onClose={() => {
           setPartyToDelete(null);
           setDeleteError(null);
+        }}
+      />
+
+      {/* SMART PARTY EXCEL IMPORT MODAL */}
+      <SmartPartyExcelImportModal
+        isOpen={isExcelImportModalOpen}
+        onClose={() => setIsExcelImportModalOpen(false)}
+        existingParties={foundationData.parties || []}
+        displayCurrency={displayCurrency}
+        onSuccess={async (messageFa) => {
+          setFeedback({ type: 'SUCCESS', textFa: messageFa });
+          await onRefresh();
+          await fetchPartiesList();
         }}
       />
     </div>

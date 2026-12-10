@@ -131,8 +131,8 @@ export const StatCard: React.FC<StatCardProps> = ({
           <span
             className={
               valueClassName
-                ? `${valueClassName} max-w-full break-words text-slate-900 dark:text-slate-100 tracking-tight tabular-nums`
-                : `font-mono font-black ${autoValueSizeClass} max-w-full break-words leading-tight text-slate-900 dark:text-slate-100 tracking-tight tabular-nums`
+                ? `${valueClassName} max-w-full break-words text-slate-900 dark:text-slate-100 tabular-nums`
+                : `font-heading font-black ${autoValueSizeClass} max-w-full break-words leading-tight text-slate-900 dark:text-slate-100 tabular-nums`
             }
           >
             {formattedValue}
@@ -158,12 +158,12 @@ export const StatCard: React.FC<StatCardProps> = ({
               {trend.isPositive !== false ? (
                 <span className="inline-flex items-center gap-0.5 text-emerald-600 dark:text-emerald-400">
                   <TrendingUp className="w-3.5 h-3.5" />
-                  <span className="font-mono tabular-nums">{trend.value}</span>
+                  <span className="tabular-nums">{trend.value}</span>
                 </span>
               ) : (
                 <span className="inline-flex items-center gap-0.5 text-rose-600 dark:text-rose-400">
                   <TrendingDown className="w-3.5 h-3.5" />
-                  <span className="font-mono tabular-nums">{trend.value}</span>
+                  <span className="tabular-nums">{trend.value}</span>
                 </span>
               )}
               {trend.label && (
@@ -177,7 +177,7 @@ export const StatCard: React.FC<StatCardProps> = ({
               {secondaryStats.map((sec, idx) => (
                 <span key={idx}>
                   <span className="text-slate-400">{sec.label}: </span>
-                  <strong className="font-mono font-bold text-slate-800 dark:text-slate-200 tabular-nums">
+                  <strong className="font-bold text-slate-800 dark:text-slate-200 tabular-nums">
                     {typeof sec.value === 'number' ? sec.value.toLocaleString('fa-IR') : sec.value}
                   </strong>
                   {sec.unit && <span className="text-[10px] mr-0.5">{sec.unit}</span>}

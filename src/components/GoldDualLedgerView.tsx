@@ -225,7 +225,7 @@ export const GoldDualLedgerView: React.FC<GoldDualLedgerViewProps> = ({
       .join('');
 
     const html = `
-      <div style="font-family: Shabnam, Tahoma, sans-serif; direction: rtl; padding: 20px; color: #1e293b;">
+      <div style="font-family: 'Vazirmatn', sans-serif; direction: rtl; padding: 20px; color: #1e293b;">
         <div style="border-bottom: 2px solid #d97706; padding-bottom: 12px; margin-bottom: 16px; display: flex; justify-content: space-between; align-items: center;">
           <div>
             <h1 style="font-size: 16px; margin: 0; color: #78350f;">صورت وضعیت دوگانه طلا و ریال (کاردکس زرگری همکاران)</h1>

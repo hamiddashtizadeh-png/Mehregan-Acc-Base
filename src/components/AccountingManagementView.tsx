@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   BookOpen,
   FileText,
@@ -67,6 +67,8 @@ import {
 } from '../utils/currencyUtils';
 
 import { ExpensesAndIncomesView } from './ExpensesAndIncomesView';
+import { SmartPartyExcelImportModal } from './parties/SmartPartyExcelImportModal';
+import { SmartItemExcelImportModal } from './inventory/SmartItemExcelImportModal';
 
 interface AccountingManagementViewProps {
   foundationData: FoundationDataResponse;
@@ -338,6 +340,222 @@ export const AccountingManagementView: React.FC<AccountingManagementViewProps> =
     }
     return result;
   });
+
+  const simplePartiesBottomRef = useRef<HTMLDivElement | null>(null);
+  const simpleInventoryBottomRef = useRef<HTMLDivElement | null>(null);
+  const excelDraftBottomRef = useRef<HTMLTableRowElement | null>(null);
+  const [isPartyExcelModalOpen, setIsPartyExcelModalOpen] = useState(false);
+  const [isItemExcelModalOpen, setIsItemExcelModalOpen] = useState(false);
+
+  const lastOpeningDocSigRef = useRef<string>(
+    JSON.stringify(foundationData.openingBalanceDoc?.lines || [])
+  );
+
+  useEffect(() => {
+    const docLines = foundationData.openingBalanceDoc?.lines || [];
+    const nextSig = JSON.stringify(docLines);
+    if (nextSig === lastOpeningDocSigRef.current) return;
+    lastOpeningDocSigRef.current = nextSig;
+
+    // Sync Excel Advanced grid
+    setOpeningItems(
+      docLines.map((l, idx) => ({
+        type:
+          l.accountCode === '10301' || l.accountCode === '20101'
+            ? 'PARTY'
+            : l.accountCode === '10401'
+            ? 'INVENTORY'
+            : l.accountCode === '10101' || l.accountCode === '10102' || l.accountCode === '10201'
+            ? 'BANK_CASH'
+            : 'GENERAL_ACCOUNT',
+        code: `ROW-${idx + 1}`,
+        titleFa: l.accountTitleFa || l.detailTitleFa || 'حساب افتتاحیه',
+        accountCode: l.accountCode,
+        debitIrr: Number(l.debitIrr) || 0,
+        creditIrr: Number(l.creditIrr) || 0,
+        notesFa: l.descriptionFa || '',
+      }))
+    );
+
+    // Sync Simple Wizard Parties
+    const seenParties = new Set<string>();
+    const nextSimpleParties: Array<{
+      partyId: number;
+      partyTitleFa: string;
+      type: 'DEBTOR' | 'CREDITOR';
+      amountIrr: number;
+    }> = [];
+    for (const line of docLines) {
+      if (line.accountCode === '10301' || line.accountCode === '20101') {
+        const type: 'DEBTOR' | 'CREDITOR' = line.accountCode === '10301' ? 'DEBTOR' : 'CREDITOR';
+        const amountIrr = type === 'DEBTOR' ? Number(line.debitIrr) || 0 : Number(line.creditIrr) || 0;
+        if (amountIrr <= 0) continue;
+        const codeMatch = line.detailTitleFa?.match(/\[کد:\s*PRT-(\d+)\]/i);
+        const parsedId = codeMatch ? Number(codeMatch[1]) : 0;
+        const matchedParty =
+          (foundationData.parties || []).find((p) => p.id === parsedId) ||
+          (foundationData.parties || []).find((p) => line.accountTitleFa && p.fullName === line.accountTitleFa);
+        if (matchedParty) {
+          const dedupeKey = `${matchedParty.id}-${type}`;
+          if (!seenParties.has(dedupeKey)) {
+            seenParties.add(dedupeKey);
+            nextSimpleParties.push({
+              partyId: matchedParty.id,
+              partyTitleFa: matchedParty.fullName,
+              type,
+              amountIrr,
+            });
+          }
+        }
+      }
+    }
+    setSimpleParties(nextSimpleParties);
+
+    // Sync Simple Wizard Inventory
+    const defaultWhId =
+      foundationData.warehouses?.find((w) => w.isDefault)?.id || foundationData.warehouses?.[0]?.id || 1;
+    const seenItems = new Set<number>();
+    const nextSimpleInventory: Array<{
+      itemId: number;
+      itemTitleFa: string;
+      warehouseId: number;
+      qty: number;
+      unitCostIrr: number;
+    }> = [];
+    for (const line of docLines) {
+      if (line.accountCode === '10401') {
+        const amountIrr = Number(line.debitIrr) || 0;
+        if (amountIrr <= 0) continue;
+        const codeMatch = line.detailTitleFa?.match(/\[کد:\s*ITM-(\d+)\]/i);
+        const parsedId = codeMatch ? Number(codeMatch[1]) : 0;
+        const matchedItem =
+          (foundationData.items || []).find((i) => i.id === parsedId) ||
+          (foundationData.items || []).find((i) => line.accountTitleFa && i.titleFa === line.accountTitleFa);
+        if (matchedItem && !seenItems.has(matchedItem.id)) {
+          seenItems.add(matchedItem.id);
+          const qtyMatch = line.descriptionFa?.match(/\((\d+)/);
+          const qty = qtyMatch ? Math.max(1, Number(qtyMatch[1])) : 1;
+          nextSimpleInventory.push({
+            itemId: matchedItem.id,
+            itemTitleFa: matchedItem.titleFa,
+            warehouseId: defaultWhId,
+            qty,
+            unitCostIrr: Math.round(amountIrr / qty),
+          });
+        }
+      }
+    }
+    setSimpleInventory(nextSimpleInventory);
+  }, [foundationData.openingBalanceDoc, foundationData.parties, foundationData.items, foundationData.warehouses]);
+
+  const handleAddSimplePartyRow = (scrollIntoView = false) => {
+    const availableParties = foundationData.parties || [];
+    if (availableParties.length === 0) {
+      setQuickMasterType('PARTY');
+      setFeedback({
+        type: 'error',
+        message: 'ابتدا حداقل یک شخص (مشتری یا تأمین‌کننده) تعریف کنید تا در سند افتتاحیه انتخاب شود.',
+      });
+      return;
+    }
+    setSimpleParties((prev) => {
+      const firstParty =
+        availableParties.find((p) => !prev.some((sp) => sp.partyId === p.id)) || availableParties[0];
+      return [
+        ...prev,
+        { partyId: firstParty.id, partyTitleFa: firstParty.fullName, type: 'DEBTOR', amountIrr: 0 },
+      ];
+    });
+    if (scrollIntoView) {
+      setTimeout(() => {
+        simplePartiesBottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }, 60);
+    }
+  };
+
+  const handleAddSimpleInventoryRow = (scrollIntoView = false) => {
+    const availableItems = foundationData.items || [];
+    if (availableItems.length === 0) {
+      setFeedback({
+        type: 'error',
+        message: 'هنوز هیچ کالایی در بخش انبار و کالاها تعریف نشده است. ابتدا کالا را تعریف کنید.',
+      });
+      return;
+    }
+    const defaultWhId =
+      foundationData.warehouses?.find((w) => w.isDefault)?.id ||
+      foundationData.warehouses?.[0]?.id ||
+      1;
+    setSimpleInventory((prev) => {
+      const firstItem =
+        availableItems.find((i) => !prev.some((si) => si.itemId === i.id)) || availableItems[0];
+      return [
+        ...prev,
+        {
+          itemId: firstItem.id,
+          itemTitleFa: firstItem.titleFa,
+          warehouseId: defaultWhId,
+          qty: 1,
+          unitCostIrr: firstItem.purchasePriceIrr || 0,
+        },
+      ];
+    });
+    if (scrollIntoView) {
+      setTimeout(() => {
+        simpleInventoryBottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }, 60);
+    }
+  };
+
+  const handleSubmitSimpleOpeningVoucher = async () => {
+    setIsSubmittingOpening(true);
+    setFeedback(null);
+    try {
+      const res = await fetch('/api/accounting/opening-balance/simple-wizard', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          dateJalali: openingDateJalali,
+          bankBalances: simpleBanks,
+          cashBalances: simpleCashes,
+          partyBalances: simpleParties,
+          inventoryBalances: simpleInventory,
+          notesFa: 'سند افتتاحیه اول دوره (ثبت‌شده از طریق فرم ساده و هوشمند)',
+        }),
+      });
+      const data = await res.json();
+      if (data.ok) {
+        setFeedback({ type: 'success', message: data.messageFa || 'سند افتتاحیه با موفقیت ثبت شد.' });
+        await onRefresh();
+      } else {
+        setFeedback({ type: 'error', message: data.messageFa || 'خطا در ثبت فرم ساده افتتاحیه.' });
+      }
+    } catch {
+      setFeedback({ type: 'error', message: 'خطا در ارتباط با سرور.' });
+    } finally {
+      setIsSubmittingOpening(false);
+    }
+  };
+
+  const handleAddExcelOpeningRow = (scrollIntoView = false) => {
+    setOpeningItems((prev) => [
+      ...prev,
+      {
+        type: 'GENERAL_ACCOUNT',
+        code: `ROW-${prev.length + 1}`,
+        titleFa: 'حساب عمومی جدید',
+        accountCode: '10101',
+        debitIrr: 0,
+        creditIrr: 0,
+        notesFa: 'ردیف دستی',
+      },
+    ]);
+    if (scrollIntoView) {
+      setTimeout(() => {
+        excelDraftBottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }, 60);
+    }
+  };
 
   const [fixedAssets, setFixedAssets] = useState<FixedAssetRecord[]>(foundationData.fixedAssets || []);
   const [depreciationEntries, setDepreciationEntries] = useState<DepreciationEntryRecord[]>(foundationData.depreciationEntries || []);
@@ -2799,35 +3017,29 @@ export const AccountingManagementView: React.FC<AccountingManagementViewProps> =
 
               {/* Card 2: Party Initial Balances (Debtors & Creditors) */}
               <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs space-y-4">
-                <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                <div className="sticky top-[68px] z-20 bg-white/95 backdrop-blur-sm -mx-5 px-5 py-3.5 -mt-5 rounded-t-2xl flex items-center justify-between gap-3 border-b border-slate-100">
                   <h4 className="font-black text-xs text-slate-900 flex items-center gap-2">
                     <Zap className="w-4 h-4 text-purple-600" />
                     <span>۲. بدهی و بستانکاری اول دوره اشخاص ({simpleParties.length.toLocaleString('fa-IR')} مورد)</span>
                   </h4>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const availableParties = foundationData.parties || [];
-                      if (availableParties.length === 0) {
-                        setQuickMasterType('PARTY');
-                        setFeedback({
-                          type: 'error',
-                          message: 'ابتدا حداقل یک شخص (مشتری یا تأمین‌کننده) تعریف کنید تا در سند افتتاحیه انتخاب شود.',
-                        });
-                        return;
-                      }
-                      const firstParty =
-                        availableParties.find((p) => !simpleParties.some((sp) => sp.partyId === p.id)) || availableParties[0];
-                      setSimpleParties([
-                        ...simpleParties,
-                        { partyId: firstParty.id, partyTitleFa: firstParty.fullName, type: 'DEBTOR', amountIrr: 0 },
-                      ]);
-                    }}
-                    className="px-3 py-1 bg-purple-50 hover:bg-purple-100 text-purple-700 font-bold text-xs rounded-lg transition-colors cursor-pointer flex items-center gap-1"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    افزودن شخص
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setIsPartyExcelModalOpen(true)}
+                      className="px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-bold text-xs rounded-lg transition-colors cursor-pointer flex items-center gap-1 border border-emerald-200"
+                    >
+                      <FileSpreadsheet className="w-3.5 h-3.5" />
+                      ورود اشخاص از اکسل
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleAddSimplePartyRow(false)}
+                      className="px-3 py-1.5 bg-purple-50 hover:bg-purple-100 text-purple-700 font-bold text-xs rounded-lg transition-colors cursor-pointer flex items-center gap-1"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      افزودن شخص
+                    </button>
+                  </div>
                 </div>
 
                 <div className="space-y-2">
@@ -2910,49 +3122,45 @@ export const AccountingManagementView: React.FC<AccountingManagementViewProps> =
                       </div>
                     ))
                   )}
+                  <div ref={simplePartiesBottomRef} />
+                  {simpleParties.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => handleAddSimplePartyRow(true)}
+                      className="w-full py-2.5 border border-dashed border-purple-300 bg-purple-50/50 hover:bg-purple-50 text-purple-700 font-bold text-xs rounded-xl transition-colors cursor-pointer flex items-center justify-center gap-1.5"
+                    >
+                      <Plus className="w-4 h-4" />
+                      <span>افزودن شخص جدید به لیست</span>
+                    </button>
+                  )}
                 </div>
               </div>
 
               {/* Card 3: Inventory Initial Stock */}
               <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs space-y-4">
-                <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                <div className="sticky top-[68px] z-20 bg-white/95 backdrop-blur-sm -mx-5 px-5 py-3.5 -mt-5 rounded-t-2xl flex items-center justify-between gap-3 border-b border-slate-100">
                   <h4 className="font-black text-xs text-slate-900 flex items-center gap-2">
                     <Boxes className="w-4 h-4 text-indigo-600" />
                     <span>۳. موجودی اول دوره کالاها در انبارها ({simpleInventory.length.toLocaleString('fa-IR')} مورد)</span>
                   </h4>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const availableItems = foundationData.items || [];
-                      if (availableItems.length === 0) {
-                        setFeedback({
-                          type: 'error',
-                          message: 'هنوز هیچ کالایی در بخش انبار و کالاها تعریف نشده است. ابتدا کالا را تعریف کنید.',
-                        });
-                        return;
-                      }
-                      const defaultWhId =
-                        foundationData.warehouses?.find((w) => w.isDefault)?.id ||
-                        foundationData.warehouses?.[0]?.id ||
-                        1;
-                      const firstItem =
-                        availableItems.find((i) => !simpleInventory.some((si) => si.itemId === i.id)) || availableItems[0];
-                      setSimpleInventory([
-                        ...simpleInventory,
-                        {
-                          itemId: firstItem.id,
-                          itemTitleFa: firstItem.titleFa,
-                          warehouseId: defaultWhId,
-                          qty: 1,
-                          unitCostIrr: firstItem.purchasePriceIrr || 0,
-                        },
-                      ]);
-                    }}
-                    className="px-3 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold text-xs rounded-lg transition-colors cursor-pointer flex items-center gap-1"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    افزودن کالا به انبار
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setIsItemExcelModalOpen(true)}
+                      className="px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-bold text-xs rounded-lg transition-colors cursor-pointer flex items-center gap-1 border border-emerald-200"
+                    >
+                      <FileSpreadsheet className="w-3.5 h-3.5" />
+                      ورود کالا از اکسل
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleAddSimpleInventoryRow(false)}
+                      className="px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold text-xs rounded-lg transition-colors cursor-pointer flex items-center gap-1"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      افزودن کالا به انبار
+                    </button>
+                  </div>
                 </div>
 
                 <div className="space-y-2">
@@ -3060,6 +3268,17 @@ export const AccountingManagementView: React.FC<AccountingManagementViewProps> =
                       </div>
                     ))
                   )}
+                  <div ref={simpleInventoryBottomRef} />
+                  {simpleInventory.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => handleAddSimpleInventoryRow(true)}
+                      className="w-full py-2.5 border border-dashed border-indigo-300 bg-indigo-50/50 hover:bg-indigo-50 text-indigo-700 font-bold text-xs rounded-xl transition-colors cursor-pointer flex items-center justify-center gap-1.5"
+                    >
+                      <Plus className="w-4 h-4" />
+                      <span>افزودن کالای جدید به انبار</span>
+                    </button>
+                  )}
                 </div>
               </div>
 
@@ -3078,39 +3297,54 @@ export const AccountingManagementView: React.FC<AccountingManagementViewProps> =
                 <button
                   type="button"
                   disabled={isSubmittingOpening}
-                  onClick={async () => {
-                    setIsSubmittingOpening(true);
-                    setFeedback(null);
-                    try {
-                      const res = await fetch('/api/accounting/opening-balance/simple-wizard', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({
-                          dateJalali: openingDateJalali,
-                          bankBalances: simpleBanks,
-                          cashBalances: simpleCashes,
-                          partyBalances: simpleParties,
-                          inventoryBalances: simpleInventory,
-                          notesFa: 'سند افتتاحیه اول دوره (ثبت‌شده از طریق فرم ساده و هوشمند)',
-                        }),
-                      });
-                      const data = await res.json();
-                      if (data.ok) {
-                        setFeedback({ type: 'success', message: data.messageFa || 'سند افتتاحیه با موفقیت ثبت شد.' });
-                        await onRefresh();
-                      } else {
-                        setFeedback({ type: 'error', message: data.messageFa || 'خطا در ثبت فرم ساده افتتاحیه.' });
-                      }
-                    } catch {
-                      setFeedback({ type: 'error', message: 'خطا در ارتباط با سرور.' });
-                    } finally {
-                      setIsSubmittingOpening(false);
-                    }
-                  }}
+                  onClick={handleSubmitSimpleOpeningVoucher}
                   className="px-6 py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs rounded-xl shadow-lg transition-all cursor-pointer"
                 >
                   {isSubmittingOpening ? 'در حال ثبت و موازنه...' : '⚡ ثبت و صدور هوشمند سند افتتاحیه'}
                 </button>
+              </div>
+
+              {/* Floating Sticky Action Bar (Always accessible without scrolling) */}
+              <div className="sticky bottom-20 md:bottom-4 z-20">
+                <div className="bg-slate-900/95 backdrop-blur-md text-white border border-slate-700/80 rounded-2xl shadow-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center gap-2.5 text-xs">
+                    <span className="font-bold text-slate-300">دسترسی سریع:</span>
+                    <span className="px-2.5 py-1 rounded-lg bg-slate-800 border border-slate-700 font-mono text-[11px] text-indigo-300">
+                      {simpleInventory.length.toLocaleString('fa-IR')} کالا
+                    </span>
+                    <span className="px-2.5 py-1 rounded-lg bg-slate-800 border border-slate-700 font-mono text-[11px] text-purple-300">
+                      {simpleParties.length.toLocaleString('fa-IR')} شخص
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleAddSimpleInventoryRow(true)}
+                      className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white font-extrabold text-xs rounded-xl shadow-md transition-all cursor-pointer flex items-center gap-1.5"
+                    >
+                      <Plus className="w-4 h-4" />
+                      <span>افزودن کالای جدید</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleAddSimplePartyRow(true)}
+                      className="px-3.5 py-2 bg-purple-600 hover:bg-purple-500 text-white font-bold text-xs rounded-xl shadow-sm transition-all cursor-pointer flex items-center gap-1.5"
+                    >
+                      <Plus className="w-4 h-4" />
+                      <span>افزودن شخص</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isSubmittingOpening}
+                      onClick={handleSubmitSimpleOpeningVoucher}
+                      className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-extrabold text-xs rounded-xl shadow-md transition-all cursor-pointer flex items-center gap-1.5"
+                    >
+                      <Check className="w-4 h-4" />
+                      <span>{isSubmittingOpening ? 'در حال ثبت...' : 'ثبت سند افتتاحیه'}</span>
+                    </button>
+                  </div>
+                </div>
               </div>
             </div>
           ) : (
@@ -3203,27 +3437,14 @@ export const AccountingManagementView: React.FC<AccountingManagementViewProps> =
           </div>
 
           {/* Interactive Draft Grid */}
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden space-y-4 p-5">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-xs space-y-4 p-5">
+            <div className="sticky top-[68px] z-20 bg-white/95 backdrop-blur-sm -mx-5 px-5 py-3.5 -mt-5 rounded-t-2xl flex flex-wrap items-center justify-between gap-3 border-b border-slate-200">
               <h4 className="font-extrabold text-sm text-slate-900">
-                جدول ردیفت‌های پیش‌نویس سند افتتاحیه ({openingItems.length} ردیف)
+                جدول ردیف‌های پیش‌نویس سند افتتاحیه ({openingItems.length.toLocaleString('fa-IR')} ردیف)
               </h4>
               <button
                 type="button"
-                onClick={() => {
-                  setOpeningItems((prev) => [
-                    ...prev,
-                    {
-                      type: 'GENERAL_ACCOUNT',
-                      code: `ROW-${prev.length + 1}`,
-                      titleFa: 'حساب عمومی جدید',
-                      accountCode: '10101',
-                      debitIrr: 0,
-                      creditIrr: 0,
-                      notesFa: 'ردیف دستی',
-                    },
-                  ]);
-                }}
+                onClick={() => handleAddExcelOpeningRow(false)}
                 className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-lg transition-colors cursor-pointer flex items-center gap-1.5"
               >
                 <Plus className="w-3.5 h-3.5" />
@@ -3344,9 +3565,21 @@ export const AccountingManagementView: React.FC<AccountingManagementViewProps> =
                       </tr>
                     ))
                   )}
+                  <tr ref={excelDraftBottomRef} />
                 </tbody>
               </table>
             </div>
+
+            {openingItems.length > 0 && (
+              <button
+                type="button"
+                onClick={() => handleAddExcelOpeningRow(true)}
+                className="w-full py-2.5 border border-dashed border-emerald-300 bg-emerald-50/50 hover:bg-emerald-50 text-emerald-700 font-bold text-xs rounded-xl transition-colors cursor-pointer flex items-center justify-center gap-1.5"
+              >
+                <Plus className="w-4 h-4" />
+                <span>افزودن ردیف دستی جدید به جدول</span>
+              </button>
+            )}
 
             {/* Validation & Balance Review Footer */}
             {(() => {
@@ -3421,6 +3654,26 @@ export const AccountingManagementView: React.FC<AccountingManagementViewProps> =
                 </div>
               );
             })()}
+          </div>
+
+          {/* Floating Sticky Action Bar for Advanced Grid */}
+          <div className="sticky bottom-20 md:bottom-4 z-20">
+            <div className="bg-slate-900/95 backdrop-blur-md text-white border border-slate-700/80 rounded-2xl shadow-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 text-xs">
+                <span className="font-bold text-slate-300">کنترل سریع پیش‌نویس:</span>
+                <span className="px-2.5 py-1 rounded-lg bg-slate-800 border border-slate-700 font-mono text-[11px] text-emerald-300">
+                  {openingItems.length.toLocaleString('fa-IR')} ردیف
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => handleAddExcelOpeningRow(true)}
+                className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-xs rounded-xl shadow-md transition-all cursor-pointer flex items-center gap-1.5"
+              >
+                <Plus className="w-4 h-4" />
+                <span>افزودن ردیف دستی جدید</span>
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -4910,6 +5163,34 @@ export const AccountingManagementView: React.FC<AccountingManagementViewProps> =
         onClose={() => {
           setDocIdToPermanent(null);
           setPermanentDocError(null);
+        }}
+      />
+
+      <SmartPartyExcelImportModal
+        isOpen={isPartyExcelModalOpen}
+        onClose={() => setIsPartyExcelModalOpen(false)}
+        existingParties={foundationData.parties || []}
+        displayCurrency={displayCurrency}
+        onSuccess={async (messageFa) => {
+          setFeedback({ type: 'success', message: messageFa });
+          await Promise.resolve(onRefresh());
+          refreshAccountingData();
+        }}
+      />
+
+      <SmartItemExcelImportModal
+        isOpen={isItemExcelModalOpen}
+        onClose={() => setIsItemExcelModalOpen(false)}
+        categories={foundationData.itemCategories || []}
+        brands={foundationData.itemBrands || []}
+        units={foundationData.itemUnits || []}
+        warehouses={foundationData.warehouses || []}
+        existingItems={foundationData.items || []}
+        displayCurrency={displayCurrency}
+        onSuccess={async (messageFa) => {
+          setFeedback({ type: 'success', message: messageFa });
+          await Promise.resolve(onRefresh());
+          refreshAccountingData();
         }}
       />
     </div>

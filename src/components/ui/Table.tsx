@@ -80,8 +80,8 @@ export const TableHead: React.FC<TableHeadProps> = ({
   ...props
 }) => (
   <th
-    className={`px-3.5 py-3 text-[11px] font-extrabold tracking-tight whitespace-nowrap ${
-      numeric ? 'text-left font-mono tabular-nums' : 'text-right'
+    className={`font-heading px-3.5 py-3 text-[11px] font-extrabold whitespace-nowrap ${
+      numeric ? 'text-left tabular-nums' : 'text-right'
     } ${className}`}
     {...props}
   >

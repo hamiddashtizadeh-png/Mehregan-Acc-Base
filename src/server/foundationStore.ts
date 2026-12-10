@@ -22,6 +22,7 @@ import {
   PartyRecord,
   PartyTransactionRecord,
   PartyPrimaryType,
+  PersonType,
   PartyStatus,
   DuplicateCandidate,
   DuplicateCheckResponse,
@@ -6060,6 +6061,226 @@ export class FoundationStore {
     };
   }
 
+  public importPartiesFromExcel(
+    data: {
+      parties: Array<{
+        fullName: string;
+        primaryType?: PartyPrimaryType;
+        personType?: PersonType;
+        mobile?: string;
+        phone?: string;
+        nationalId?: string;
+        economicCode?: string;
+        companyTitle?: string;
+        province?: string;
+        city?: string;
+        postalCode?: string;
+        addressFa?: string;
+        creditLimitIrr?: number;
+        notes?: string;
+        openingBalanceType?: 'DEBTOR' | 'CREDITOR';
+        openingBalanceIrr?: number;
+      }>;
+      defaultPrimaryType?: PartyPrimaryType;
+      duplicateStrategy?: 'UPDATE' | 'SKIP';
+      registerOpeningBalances?: boolean;
+    },
+    actorUserId: number = 1
+  ): {
+    ok: boolean;
+    createdCount: number;
+    updatedCount: number;
+    skippedCount: number;
+    openingBalancePostedCount: number;
+    openingBalanceDocNumber: string | null;
+    messageFa: string;
+  } {
+    const actorUser = this.getUserById(actorUserId) || this.getActiveUser();
+    const rawParties = Array.isArray(data?.parties) ? data.parties : [];
+    if (rawParties.length === 0) {
+      throw new Error('هیچ شخص معتبری برای ورود ارسال نشده است.');
+    }
+
+    const norm = (v: unknown) =>
+      String(v || '')
+        .replace(/ي/g, 'ی')
+        .replace(/ك/g, 'ک')
+        .replace(/\u200c/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .toLowerCase();
+
+    const defaultPrimaryType: PartyPrimaryType = data.defaultPrimaryType || 'CUSTOMER';
+    const duplicateStrategy = data.duplicateStrategy || 'UPDATE';
+    const registerOpeningBalances = data.registerOpeningBalances !== false;
+
+    let createdCount = 0;
+    let updatedCount = 0;
+    let skippedCount = 0;
+    const nowIso = new Date().toISOString();
+
+    const partyOpeningEntries: Array<{
+      party: PartyRecord;
+      type: 'DEBTOR' | 'CREDITOR';
+      amountIrr: number;
+    }> = [];
+
+    for (const row of rawParties) {
+      const fullNameClean = String(row.fullName || '').trim();
+      if (!fullNameClean) {
+        skippedCount++;
+        continue;
+      }
+
+      const nationalIdClean = row.nationalId ? String(row.nationalId).trim() : '';
+      const mobileClean = row.mobile ? String(row.mobile).trim() : '';
+      const mobileDigits = mobileClean.replace(/[\s\-+]/g, '');
+
+      let existing: PartyRecord | undefined;
+      if (nationalIdClean) {
+        existing = (this.dbState.parties || []).find(
+          (p) => p.nationalId && norm(p.nationalId) === norm(nationalIdClean)
+        );
+      }
+      if (!existing && mobileDigits.length >= 7) {
+        existing = (this.dbState.parties || []).find(
+          (p) => (p.mobile || '').replace(/[\s\-+]/g, '') === mobileDigits
+        );
+      }
+      if (!existing) {
+        existing = (this.dbState.parties || []).find((p) => norm(p.fullName) === norm(fullNameClean));
+      }
+
+      const primaryType: PartyPrimaryType = row.primaryType || defaultPrimaryType;
+      const personType: PersonType = row.personType || 'NATURAL';
+
+      let targetParty: PartyRecord;
+      if (existing) {
+        if (duplicateStrategy === 'SKIP') {
+          skippedCount++;
+          continue;
+        }
+        existing.fullName = fullNameClean;
+        if (row.primaryType) {
+          existing.primaryType = row.primaryType;
+          if (!existing.roles?.includes(row.primaryType)) {
+            existing.roles = [...(existing.roles || []), row.primaryType];
+          }
+        }
+        if (row.personType) existing.personType = row.personType;
+        if (mobileClean) existing.mobile = mobileClean;
+        if (row.phone) existing.phone = String(row.phone).trim();
+        if (nationalIdClean && !existing.nationalId) existing.nationalId = nationalIdClean;
+        if (row.economicCode) existing.economicCode = String(row.economicCode).trim();
+        if (row.companyTitle) existing.companyTitle = String(row.companyTitle).trim();
+        if (row.province) existing.province = String(row.province).trim();
+        if (row.city) existing.city = String(row.city).trim();
+        if (row.postalCode) existing.postalCode = String(row.postalCode).trim();
+        if (row.addressFa) existing.addressFa = String(row.addressFa).trim();
+        if (row.creditLimitIrr !== undefined && Number(row.creditLimitIrr) > 0) {
+          existing.creditLimitIrr = Math.round(Number(row.creditLimitIrr));
+        }
+        if (row.notes) existing.notes = String(row.notes).trim();
+        existing.updatedAt = nowIso;
+        targetParty = existing;
+        updatedCount++;
+      } else {
+        let nextId =
+          this.dbState.parties.length > 0 ? Math.max(...this.dbState.parties.map((p) => p.id)) + 1 : 1;
+        let partyCode = `PRT-${10000 + nextId}`;
+        while (this.dbState.parties.some((p) => p.partyCode === partyCode)) {
+          nextId++;
+          partyCode = `PRT-${10000 + nextId}`;
+        }
+
+        targetParty = {
+          id: nextId,
+          partyCode,
+          primaryType,
+          roles: [primaryType],
+          personType,
+          fullName: fullNameClean,
+          companyTitle: row.companyTitle ? String(row.companyTitle).trim() : null,
+          nationalId: nationalIdClean || null,
+          economicCode: row.economicCode ? String(row.economicCode).trim() : null,
+          registrationNumber: null,
+          mobile: mobileClean || '—',
+          phone: row.phone ? String(row.phone).trim() : null,
+          fax: null,
+          email: null,
+          province: row.province ? String(row.province).trim() : 'تهران',
+          city: row.city ? String(row.city).trim() : 'تهران',
+          postalCode: row.postalCode ? String(row.postalCode).trim() : null,
+          addressFa: row.addressFa ? String(row.addressFa).trim() : null,
+          status: 'ACTIVE',
+          creditLimitIrr: Math.max(0, Math.round(Number(row.creditLimitIrr || 0))),
+          installerSkills: null,
+          notes: row.notes ? String(row.notes).trim() : null,
+          isDemo: false,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        };
+        this.dbState.parties.push(targetParty);
+        createdCount++;
+      }
+
+      const amountIrr = Math.max(0, Math.round(Number(row.openingBalanceIrr || 0)));
+      if (registerOpeningBalances && amountIrr > 0) {
+        partyOpeningEntries.push({
+          party: targetParty,
+          type: row.openingBalanceType === 'CREDITOR' ? 'CREDITOR' : 'DEBTOR',
+          amountIrr,
+        });
+      }
+    }
+
+    let openingBalancePostedCount = 0;
+    let openingBalanceDocNumber: string | null = null;
+    if (registerOpeningBalances && partyOpeningEntries.length > 0) {
+      const merged = this.mergeEntriesIntoOpeningBalanceDoc(
+        { partyEntries: partyOpeningEntries },
+        actorUser.id
+      );
+      openingBalancePostedCount = merged.partyPostedCount;
+      openingBalanceDocNumber = merged.doc?.docNumber || null;
+    }
+
+    this.saveDbState();
+    this.recordAuditLog({
+      actorUserId: actorUser.id,
+      actorUsername: actorUser.username,
+      action: 'PARTIES_EXCEL_IMPORTED',
+      category: 'BUSINESS',
+      targetEntity: 'parties',
+      targetId: `BATCH-${createdCount + updatedCount}`,
+      status: 'SUCCESS',
+      detailsFa: `ورود هوشمند اشخاص از فایل اکسل: ${createdCount} شخص جدید، ${updatedCount} به‌روزرسانی، ${openingBalancePostedCount} مانده افتتاحیه.`,
+      metadata: {
+        createdCount,
+        updatedCount,
+        skippedCount,
+        openingBalancePostedCount,
+        openingBalanceDocNumber,
+      },
+    });
+
+    return {
+      ok: true,
+      createdCount,
+      updatedCount,
+      skippedCount,
+      openingBalancePostedCount,
+      openingBalanceDocNumber,
+      messageFa: `ورود اشخاص با موفقیت انجام شد: ${createdCount} شخص جدید ثبت و ${updatedCount} پرونده به‌روزرسانی شد${
+        openingBalancePostedCount > 0
+          ? ` و مانده حساب ${openingBalancePostedCount} شخص در سند افتتاحیه${
+              openingBalanceDocNumber ? ` (${openingBalanceDocNumber})` : ''
+            } ثبت گردید`
+          : ''
+      }.`,
+    };
+  }
+
   public updateParty(id: number, data: Partial<PartyRecord>, actorUserId: number): PartyRecord {
     const actorUser = this.getUserById(actorUserId) || this.getActiveUser();
     const partyIndex = this.dbState.parties.findIndex((p) => p.id === id);
@@ -6889,6 +7110,400 @@ export class FoundationStore {
     });
 
     return item;
+  }
+
+  public importItemsFromExcel(
+    data: {
+      items: Array<{
+        titleFa: string;
+        model?: string;
+        barcode?: string;
+        categoryName?: string;
+        brandName?: string;
+        unitName?: string;
+        purchasePriceIrr?: number;
+        salePriceIrr?: number;
+        initialStock?: number;
+        minStockAlert?: number;
+        warehouseName?: string;
+        isSerialized?: boolean;
+        hasMacAddress?: boolean;
+        notes?: string;
+        technicalSpecs?: Record<string, string>;
+      }>;
+      defaultCategoryId?: number;
+      defaultBrandId?: number;
+      defaultUnitId?: number;
+      targetWarehouseId?: number;
+      autoCreateMasterData?: boolean;
+      duplicateStrategy?: 'UPDATE' | 'SKIP';
+      importInitialStock?: boolean;
+      registerStockInOpeningBalance?: boolean;
+    },
+    actorUserId: number = 1
+  ): {
+    ok: boolean;
+    createdCount: number;
+    updatedCount: number;
+    skippedCount: number;
+    createdCategoriesCount: number;
+    createdBrandsCount: number;
+    createdUnitsCount: number;
+    stockDocsCreated: string[];
+    openingBalancePostedCount: number;
+    openingBalanceDocNumber: string | null;
+    messageFa: string;
+  } {
+    const actorUser = this.getUserById(actorUserId) || this.getActiveUser();
+    const rawItems = Array.isArray(data?.items) ? data.items : [];
+    if (rawItems.length === 0) {
+      throw new Error('هیچ کالای معتبری برای ورود ارسال نشده است.');
+    }
+
+    const norm = (v: unknown) =>
+      String(v || '')
+        .replace(/ي/g, 'ی')
+        .replace(/ك/g, 'ک')
+        .replace(/\u200c/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .toLowerCase();
+
+    const autoCreateMasterData = data.autoCreateMasterData !== false;
+    const duplicateStrategy = data.duplicateStrategy || 'UPDATE';
+    const importInitialStock = data.importInitialStock !== false;
+    const registerStockInOpeningBalance = data.registerStockInOpeningBalance ?? importInitialStock;
+
+    const fallbackCategory =
+      this.dbState.itemCategories.find((c) => c.id === Number(data.defaultCategoryId)) ||
+      this.dbState.itemCategories[0];
+    const fallbackBrand =
+      this.dbState.itemBrands.find((b) => b.id === Number(data.defaultBrandId)) ||
+      this.dbState.itemBrands[0];
+    const fallbackUnit =
+      this.dbState.itemUnits.find((u) => u.id === Number(data.defaultUnitId)) ||
+      this.dbState.itemUnits[0];
+    const fallbackWarehouse =
+      this.dbState.warehouses.find((w) => w.id === Number(data.targetWarehouseId) && w.status === 'ACTIVE') ||
+      this.dbState.warehouses.find((w) => w.status === 'ACTIVE') ||
+      this.dbState.warehouses[0];
+
+    if (!fallbackCategory || !fallbackBrand || !fallbackUnit) {
+      throw new Error('حداقل یک دسته‌بندی، برند و واحد سنجش پایه باید در سیستم تعریف شده باشد.');
+    }
+
+    let createdCategoriesCount = 0;
+    let createdBrandsCount = 0;
+    let createdUnitsCount = 0;
+
+    const resolveCategoryId = (catName?: string): number => {
+      const clean = String(catName || '').trim();
+      const target = norm(clean);
+      if (!target) return fallbackCategory.id;
+      const found = this.dbState.itemCategories.find(
+        (c) => norm(c.nameFa) === target || norm(c.titleFa) === target || norm(c.code) === target
+      );
+      if (found) return found.id;
+      if (!autoCreateMasterData) return fallbackCategory.id;
+
+      const newCatId =
+        this.dbState.itemCategories.length > 0
+          ? Math.max(...this.dbState.itemCategories.map((c) => c.id)) + 1
+          : 1;
+      const code = `CAT-${newCatId}`;
+      const newCat: ItemCategoryRecord = {
+        id: newCatId,
+        code,
+        categoryCode: code,
+        nameFa: clean,
+        titleFa: clean,
+        descriptionFa: 'ایجاد خودکار هنگام ورود از اکسل',
+        isActive: true,
+        createdAt: new Date().toISOString(),
+      };
+      this.dbState.itemCategories.push(newCat);
+      createdCategoriesCount++;
+      return newCat.id;
+    };
+
+    const resolveBrandId = (brandName?: string): number => {
+      const clean = String(brandName || '').trim();
+      const target = norm(clean);
+      if (!target) return fallbackBrand.id;
+      const found = this.dbState.itemBrands.find(
+        (b) => norm(b.nameFa) === target || norm(b.nameEn) === target || norm(b.code) === target
+      );
+      if (found) return found.id;
+      if (!autoCreateMasterData) return fallbackBrand.id;
+
+      const newBrandId =
+        this.dbState.itemBrands.length > 0
+          ? Math.max(...this.dbState.itemBrands.map((b) => b.id)) + 1
+          : 1;
+      const code = `BRD-${newBrandId}`;
+      const enMatch = clean.match(/\(([A-Za-z0-9\s\-]+)\)/);
+      const newBrand: ItemBrandRecord = {
+        id: newBrandId,
+        code,
+        nameEn: enMatch ? enMatch[1].trim() : '',
+        nameFa: clean,
+        originCountryFa: null,
+        isActive: true,
+        createdAt: new Date().toISOString(),
+      };
+      this.dbState.itemBrands.push(newBrand);
+      createdBrandsCount++;
+      return newBrand.id;
+    };
+
+    const resolveUnitId = (unitName?: string): number => {
+      const clean = String(unitName || '').trim();
+      const target = norm(clean);
+      if (!target) return fallbackUnit.id;
+      const found = this.dbState.itemUnits.find(
+        (u) => norm(u.nameFa) === target || norm(u.code) === target
+      );
+      if (found) return found.id;
+      if (!autoCreateMasterData) return fallbackUnit.id;
+
+      const newUnitId =
+        this.dbState.itemUnits.length > 0
+          ? Math.max(...this.dbState.itemUnits.map((u) => u.id)) + 1
+          : 1;
+      const code = `UNIT-${newUnitId}`;
+      const allowDecimals = /متر|کیلو|گرم|لیتر|تن|meter|kg|liter/i.test(clean);
+      const newUnit: ItemUnitRecord = {
+        id: newUnitId,
+        code,
+        nameFa: clean,
+        allowDecimals,
+        createdAt: new Date().toISOString(),
+      };
+      this.dbState.itemUnits.push(newUnit);
+      createdUnitsCount++;
+      return newUnit.id;
+    };
+
+    const resolveWarehouseId = (whName?: string): number | null => {
+      const target = norm(whName);
+      if (!target) return fallbackWarehouse ? fallbackWarehouse.id : null;
+      const found = this.dbState.warehouses.find(
+        (w) =>
+          w.status === 'ACTIVE' &&
+          (norm(w.titleFa) === target || norm(w.warehouseCode) === target)
+      );
+      return found ? found.id : fallbackWarehouse ? fallbackWarehouse.id : null;
+    };
+
+    let createdCount = 0;
+    let updatedCount = 0;
+    let skippedCount = 0;
+    const nowIso = new Date().toISOString();
+
+    const stockLinesByWarehouse = new Map<
+      number,
+      Array<{ itemId: number; quantity: number; unitCostIrr: number; serialNumbers?: string[]; notesFa: string }>
+    >();
+    const importedOpeningInventoryEntries: Array<{
+      item: ItemRecord;
+      warehouseId: number;
+      qty: number;
+      unitCostIrr: number;
+    }> = [];
+
+    for (const row of rawItems) {
+      const titleClean = String(row.titleFa || '').trim();
+      if (!titleClean) {
+        skippedCount++;
+        continue;
+      }
+
+      const modelClean = String(row.model || '').trim() || 'استاندارد';
+      const barcodeClean = row.barcode ? String(row.barcode).trim() : '';
+      const categoryId = resolveCategoryId(row.categoryName);
+      const brandId = resolveBrandId(row.brandName);
+      const unitId = resolveUnitId(row.unitName);
+      const whId = resolveWarehouseId(row.warehouseName);
+
+      const purchasePriceIrr = Math.max(0, Math.round(Number(row.purchasePriceIrr || 0)));
+      const salePriceIrr = Math.max(0, Math.round(Number(row.salePriceIrr || 0)));
+      const minStockAlert = Math.max(0, Number(row.minStockAlert !== undefined ? row.minStockAlert : 5));
+      const initialStock = Math.max(0, Number(row.initialStock || 0));
+
+      // Duplicate lookup: barcode first, then normalized titleFa + model
+      let existing = barcodeClean
+        ? this.dbState.items.find((i) => i.barcode && norm(i.barcode) === norm(barcodeClean))
+        : undefined;
+      if (!existing) {
+        existing = this.dbState.items.find(
+          (i) =>
+            norm(i.titleFa) === norm(titleClean) &&
+            (norm(i.model) === norm(modelClean) || modelClean === 'استاندارد')
+        );
+      }
+
+      let targetItem: ItemRecord;
+      if (existing) {
+        if (duplicateStrategy === 'SKIP') {
+          skippedCount++;
+          continue;
+        }
+        existing.titleFa = titleClean;
+        if (modelClean !== 'استاندارد') existing.model = modelClean;
+        if (row.categoryName) existing.categoryId = categoryId;
+        if (row.brandName) existing.brandId = brandId;
+        if (row.unitName) existing.unitId = unitId;
+        if (whId) existing.defaultWarehouseId = whId;
+        if (purchasePriceIrr > 0) existing.purchasePriceIrr = purchasePriceIrr;
+        if (salePriceIrr > 0) existing.salePriceIrr = salePriceIrr;
+        if (row.minStockAlert !== undefined) existing.minStockAlert = minStockAlert;
+        if (row.isSerialized !== undefined) existing.isSerialized = Boolean(row.isSerialized);
+        if (row.hasMacAddress !== undefined) existing.hasMacAddress = Boolean(row.hasMacAddress);
+        if (row.notes) existing.notes = String(row.notes).trim();
+        if (row.technicalSpecs && Object.keys(row.technicalSpecs).length > 0) {
+          existing.technicalSpecs = { ...(existing.technicalSpecs || {}), ...row.technicalSpecs };
+        }
+        existing.updatedAt = nowIso;
+        targetItem = existing;
+        updatedCount++;
+      } else {
+        let nextId =
+          this.dbState.items.length > 0 ? Math.max(...this.dbState.items.map((i) => i.id)) + 1 : 1;
+        let itemCode = `ITM-${10000 + nextId}`;
+        while (this.dbState.items.some((i) => i.itemCode === itemCode)) {
+          nextId++;
+          itemCode = `ITM-${10000 + nextId}`;
+        }
+
+        // Prevent accidental duplicate barcode collision
+        const safeBarcode =
+          barcodeClean && !this.dbState.items.some((i) => i.barcode && norm(i.barcode) === norm(barcodeClean))
+            ? barcodeClean
+            : null;
+
+        targetItem = {
+          id: nextId,
+          itemCode,
+          barcode: safeBarcode,
+          titleFa: titleClean,
+          model: modelClean,
+          categoryId,
+          brandId,
+          unitId,
+          defaultWarehouseId: whId,
+          isSerialized: Boolean(row.isSerialized),
+          hasMacAddress: Boolean(row.hasMacAddress),
+          technicalSpecs: row.technicalSpecs || {},
+          minStockAlert,
+          maxStockLevel: null,
+          purchasePriceIrr,
+          salePriceIrr,
+          status: 'ACTIVE',
+          notes: row.notes ? String(row.notes).trim() : null,
+          isDemo: false,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        };
+        this.dbState.items.push(targetItem);
+        createdCount++;
+      }
+
+      if (importInitialStock && initialStock > 0 && whId) {
+        const list = stockLinesByWarehouse.get(whId) || [];
+        let serialNumbers: string[] | undefined;
+        const effectiveQty = targetItem.isSerialized ? Math.max(1, Math.round(initialStock)) : initialStock;
+        if (targetItem.isSerialized) {
+          serialNumbers = Array.from({ length: effectiveQty }, (_, idx) =>
+            `INIT-${targetItem.itemCode}-${Date.now().toString(36).slice(-4).toUpperCase()}-${idx + 1}`
+          );
+        }
+        list.push({
+          itemId: targetItem.id,
+          quantity: effectiveQty,
+          unitCostIrr: targetItem.purchasePriceIrr || 0,
+          serialNumbers,
+          notesFa: 'موجودی اولیه واردشده از فایل اکسل [OPENING-STOCK]',
+        });
+        stockLinesByWarehouse.set(whId, list);
+        importedOpeningInventoryEntries.push({
+          item: targetItem,
+          warehouseId: whId,
+          qty: effectiveQty,
+          unitCostIrr: targetItem.purchasePriceIrr || 0,
+        });
+      }
+    }
+
+    const stockDocsCreated: string[] = [];
+    for (const [whId, lines] of stockLinesByWarehouse.entries()) {
+      if (lines.length === 0) continue;
+      const doc = this.createInventoryDocument(
+        {
+          docType: 'ADJUSTMENT_IN',
+          targetWarehouseId: whId,
+          lines,
+          notesFa: `ثبت خودکار موجودی اولیه بابت ورود گروهی ${lines.length} کالا از فایل اکسل [OPENING-STOCK]`,
+        },
+        actorUser.id
+      );
+      stockDocsCreated.push(doc.docNumber);
+    }
+
+    let openingBalancePostedCount = 0;
+    let openingBalanceDocNumber: string | null = null;
+    if (registerStockInOpeningBalance && importedOpeningInventoryEntries.length > 0) {
+      const merged = this.mergeEntriesIntoOpeningBalanceDoc(
+        { inventoryEntries: importedOpeningInventoryEntries },
+        actorUser.id
+      );
+      openingBalancePostedCount = merged.inventoryPostedCount;
+      openingBalanceDocNumber = merged.doc?.docNumber || null;
+    }
+
+    this.saveDbState();
+    this.recordAuditLog({
+      actorUserId: actorUser.id,
+      actorUsername: actorUser.username,
+      action: 'ITEMS_EXCEL_IMPORTED',
+      category: 'SETTINGS',
+      targetEntity: 'items',
+      targetId: `BATCH-${createdCount + updatedCount}`,
+      status: 'SUCCESS',
+      detailsFa: `ورود هوشمند کالا از فایل اکسل: ${createdCount} کالای جدید، ${updatedCount} به‌روزرسانی، ${skippedCount} رد شده.`,
+      metadata: {
+        createdCount,
+        updatedCount,
+        skippedCount,
+        createdCategoriesCount,
+        createdBrandsCount,
+        createdUnitsCount,
+        stockDocsCreated,
+        openingBalancePostedCount,
+        openingBalanceDocNumber,
+      },
+    });
+
+    return {
+      ok: true,
+      createdCount,
+      updatedCount,
+      skippedCount,
+      createdCategoriesCount,
+      createdBrandsCount,
+      createdUnitsCount,
+      stockDocsCreated,
+      openingBalancePostedCount,
+      openingBalanceDocNumber,
+      messageFa: `ورود هوشمند با موفقیت انجام شد: ${createdCount} کالای جدید ثبت و ${updatedCount} کالا به‌روزرسانی شد${
+        stockDocsCreated.length > 0 ? `، سند انبار (${stockDocsCreated.join('، ')}) صادر شد` : ''
+      }${
+        openingBalancePostedCount > 0
+          ? ` و موجودی ${openingBalancePostedCount} کالا به سند افتتاحیه${
+              openingBalanceDocNumber ? ` (${openingBalanceDocNumber})` : ''
+            } اضافه گردید`
+          : ''
+      }.`,
+    };
   }
 
   public toggleItemStatus(id: number, actorUserId: number): ItemRecord {
@@ -17161,6 +17776,195 @@ export class FoundationStore {
       entry,
       document: doc,
     };
+  }
+
+  private mergeEntriesIntoOpeningBalanceDoc(
+    params: {
+      inventoryEntries?: Array<{ item: ItemRecord; warehouseId: number; qty: number; unitCostIrr: number }>;
+      partyEntries?: Array<{ party: PartyRecord; type: 'DEBTOR' | 'CREDITOR'; amountIrr: number }>;
+      dateJalali?: string;
+    },
+    actorUserId: number = 1
+  ): { doc: AccountingDocumentRecord | null; inventoryPostedCount: number; partyPostedCount: number } {
+    const existingDoc = this.getOpeningBalanceDoc();
+    const activeYear = (this.dbState.fiscalYears || []).find((y) => y.status === 'OPEN') || (this.dbState.fiscalYears || [])[0];
+    const openPeriod = (this.dbState.accountingPeriods || []).find((p) => p.status === 'OPEN');
+    let dateJalali =
+      params.dateJalali || existingDoc?.dateJalali || openPeriod?.startDateJalali || activeYear?.startDateJalali || '1405/01/01';
+    if (!this.validateDocumentDateForPosting(dateJalali).valid && openPeriod?.startDateJalali) {
+      dateJalali = openPeriod.startDateJalali;
+    }
+
+    let partyPostedCount = 0;
+    for (const pEntry of params.partyEntries || []) {
+      // Remove any previous OPENING-101 transaction for this party to avoid duplicates
+      this.dbState.partyTransactions = (this.dbState.partyTransactions || []).filter(
+        (t) => !(t.partyId === pEntry.party.id && t.referenceNumber === 'OPENING-101')
+      );
+      if (pEntry.amountIrr > 0) {
+        const partyTxId =
+          (this.dbState.partyTransactions || []).length > 0
+            ? Math.max(...this.dbState.partyTransactions.map((t) => t.id)) + 1
+            : 1;
+        this.dbState.partyTransactions.push({
+          id: partyTxId,
+          partyId: pEntry.party.id,
+          recordType: pEntry.type === 'DEBTOR' ? 'OPENING_DEBIT' : 'OPENING_CREDIT',
+          referenceNumber: 'OPENING-101',
+          titleFa: `مانده افتتاحیه - ${pEntry.party.fullName}`,
+          amountIrr: pEntry.amountIrr,
+          dateJalali,
+          status: 'COMPLETED',
+          notesFa: 'مانده افتتاحیه اول دوره (ورود از اکسل)',
+          createdAt: new Date().toISOString(),
+        });
+        partyPostedCount++;
+      }
+    }
+
+    if (!this.isDoubleEntryAccountingEnabled()) {
+      return { doc: null, inventoryPostedCount: 0, partyPostedCount };
+    }
+
+    const mergedLines: Array<{
+      accountCode: string;
+      accountTitleFa: string;
+      detailId?: number | null;
+      detailType?: 'PARTY' | 'CASH_BOX' | 'BANK_ACCOUNT' | 'COST_CENTER' | null;
+      detailTitleFa?: string | null;
+      debitIrr: number;
+      creditIrr: number;
+      descriptionFa: string;
+    }> = (existingDoc?.lines || [])
+      .filter((l) => !(l.accountCode === '30101' && l.detailTitleFa?.includes('CAP-30101')))
+      .map((l) => ({
+        accountCode: l.accountCode,
+        accountTitleFa: l.accountTitleFa,
+        detailId: l.detailId ?? null,
+        detailType: l.detailType ?? null,
+        detailTitleFa: l.detailTitleFa ?? null,
+        debitIrr: Number(l.debitIrr) || 0,
+        creditIrr: Number(l.creditIrr) || 0,
+        descriptionFa: l.descriptionFa || 'مانده افتتاحیه',
+      }));
+
+    let inventoryPostedCount = 0;
+    for (const inv of params.inventoryEntries || []) {
+      const idTag = `[کد: ITM-${inv.item.id}]`;
+      const codeTag = `[کد: ${inv.item.itemCode}]`;
+      for (let i = mergedLines.length - 1; i >= 0; i--) {
+        const line = mergedLines[i];
+        if (
+          line.accountCode === '10401' &&
+          (line.detailTitleFa?.includes(idTag) ||
+            line.detailTitleFa?.includes(codeTag) ||
+            line.accountTitleFa === inv.item.titleFa)
+        ) {
+          mergedLines.splice(i, 1);
+        }
+      }
+
+      const lineAmountIrr = Math.round(inv.qty * inv.unitCostIrr);
+      if (inv.qty > 0 && lineAmountIrr > 0) {
+        mergedLines.push({
+          accountCode: '10401',
+          accountTitleFa: inv.item.titleFa,
+          detailTitleFa: `${idTag} ${inv.item.titleFa}`,
+          debitIrr: lineAmountIrr,
+          creditIrr: 0,
+          descriptionFa: `موجودی اولیه انبار (${inv.qty} عدد) - ورود از اکسل`,
+        });
+        inventoryPostedCount++;
+      }
+    }
+
+    for (const pEntry of params.partyEntries || []) {
+      const idTag = `[کد: PRT-${pEntry.party.id}]`;
+      const codeTag = `[کد: ${pEntry.party.partyCode}]`;
+      for (let i = mergedLines.length - 1; i >= 0; i--) {
+        const line = mergedLines[i];
+        if (
+          (line.accountCode === '10301' || line.accountCode === '20101') &&
+          (line.detailTitleFa?.includes(idTag) ||
+            line.detailTitleFa?.includes(codeTag) ||
+            line.detailId === pEntry.party.id ||
+            line.accountTitleFa === pEntry.party.fullName)
+        ) {
+          mergedLines.splice(i, 1);
+        }
+      }
+
+      if (pEntry.amountIrr > 0) {
+        const isDebtor = pEntry.type === 'DEBTOR';
+        mergedLines.push({
+          accountCode: isDebtor ? '10301' : '20101',
+          accountTitleFa: pEntry.party.fullName,
+          detailId: pEntry.party.id,
+          detailType: 'PARTY',
+          detailTitleFa: `${idTag} ${pEntry.party.fullName}`,
+          debitIrr: isDebtor ? pEntry.amountIrr : 0,
+          creditIrr: isDebtor ? 0 : pEntry.amountIrr,
+          descriptionFa: isDebtor ? 'طلب اولیه از شخص (ورود از اکسل)' : 'بدهی اولیه به شخص (ورود از اکسل)',
+        });
+      }
+    }
+
+    const sumDebit = mergedLines.reduce((s, l) => s + (Number(l.debitIrr) || 0), 0);
+    const sumCredit = mergedLines.reduce((s, l) => s + (Number(l.creditIrr) || 0), 0);
+
+    if (mergedLines.length === 0 || (sumDebit <= 0 && sumCredit <= 0)) {
+      return { doc: existingDoc, inventoryPostedCount: 0, partyPostedCount };
+    }
+
+    if (sumDebit > sumCredit) {
+      mergedLines.push({
+        accountCode: '30101',
+        accountTitleFa: 'سرمایه اولیه مالکان و تراز افتتاحیه',
+        detailTitleFa: '[کد: CAP-30101] سرمایه اولیه مالکان و تراز افتتاحیه',
+        debitIrr: 0,
+        creditIrr: sumDebit - sumCredit,
+        descriptionFa: 'سرمایه بابت موازنه خودکار سند افتتاحیه',
+      });
+    } else if (sumCredit > sumDebit) {
+      mergedLines.push({
+        accountCode: '30101',
+        accountTitleFa: 'سرمایه اولیه مالکان و تراز افتتاحیه',
+        detailTitleFa: '[کد: CAP-30101] سرمایه اولیه مالکان و تراز افتتاحیه',
+        debitIrr: sumCredit - sumDebit,
+        creditIrr: 0,
+        descriptionFa: 'تعدیل بابت موازنه خودکار سند افتتاحیه',
+      });
+    }
+
+    const finalDebit = mergedLines.reduce((s, l) => s + (Number(l.debitIrr) || 0), 0);
+    const finalCredit = mergedLines.reduce((s, l) => s + (Number(l.creditIrr) || 0), 0);
+    if (finalDebit <= 0 || finalDebit !== finalCredit || !this.validateDocumentDateForPosting(dateJalali).valid) {
+      return { doc: existingDoc, inventoryPostedCount: 0, partyPostedCount };
+    }
+
+    const existingIndex = (this.dbState.accountingDocuments || []).findIndex(
+      (d) => d.docNumber === 'DOC-OPENING-101' || d.sourceDocType === 'CLOSING_PERIOD' || d.referenceNumber === 'EXCEL-IMPORT-101'
+    );
+    if (existingIndex >= 0) {
+      this.dbState.accountingDocuments.splice(existingIndex, 1);
+    }
+
+    const doc = this.createAccountingDocument(
+      {
+        docNumber: 'DOC-OPENING-101',
+        docType: 'CLOSING',
+        sourceDocType: 'CLOSING_PERIOD',
+        sourceDocId: 101,
+        dateJalali,
+        referenceNumber: existingDoc?.referenceNumber || 'EXCEL-IMPORT-101',
+        descriptionFa: existingDoc?.descriptionFa || 'سند افتتاحیه سال مالی (به‌روزرسانی خودکار از اکسل)',
+        lines: mergedLines,
+        status: 'PERMANENT',
+      },
+      actorUserId
+    );
+
+    return { doc, inventoryPostedCount, partyPostedCount };
   }
 
   public importOpeningBalances(

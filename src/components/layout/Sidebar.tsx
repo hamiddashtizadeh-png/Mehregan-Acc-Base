@@ -633,7 +633,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               م
             </div>
             <div className="min-w-0">
-              <span className="font-black text-xs text-slate-900 dark:text-white block truncate tracking-tight">
+              <span className="font-heading font-black text-xs text-slate-900 dark:text-white block truncate tracking-tight">
                 {foundationData?.settings?.companyName || 'حسابداری مهرگان'}
               </span>
               <span
@@ -685,7 +685,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               >
                 {!collapsed && (
                   <div
-                    className={`px-2 pt-0.5 pb-1 text-[10px] font-black tracking-tight flex items-center justify-between ${groupStyle.headerClass}`}
+                    className={`font-heading px-2 pt-0.5 pb-1 text-[10px] font-black tracking-tight flex items-center justify-between ${groupStyle.headerClass}`}
                   >
                     <span>{group.titleFa}</span>
                   </div>
@@ -784,7 +784,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         >
                           <PieChart className="w-4 h-4 stroke-[2.2]" />
                         </span>
-                        <span className="truncate">گزارش‌های جامع</span>
+                        <span className="font-heading truncate">گزارش‌های جامع</span>
                       </span>
                       <span className="flex items-center gap-1.5 shrink-0">
                         <span className="text-[10px] font-bold text-violet-600/80 dark:text-violet-300/80 tabular-nums">

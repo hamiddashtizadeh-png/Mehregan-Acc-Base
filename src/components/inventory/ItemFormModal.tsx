@@ -9,6 +9,7 @@ import {
   AlertTriangle,
   Sliders,
   FileText,
+  FileSpreadsheet,
   ShieldCheck,
   Check,
 } from 'lucide-react';
@@ -63,6 +64,7 @@ interface ItemFormModalProps {
   onSubmit: (e: React.FormEvent) => Promise<void>;
   isSubmitting: boolean;
   onQuickAdd: (type: 'CATEGORY' | 'WAREHOUSE' | 'BRAND' | 'UNIT') => void;
+  onOpenExcelImport?: () => void;
   enableHardwareMacTracking?: boolean;
   displayCurrency?: DisplayCurrencyMode;
 }
@@ -80,6 +82,7 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({
   onSubmit,
   isSubmitting,
   onQuickAdd,
+  onOpenExcelImport,
   enableHardwareMacTracking = true,
   displayCurrency = 'IRT',
 }) => {
@@ -104,6 +107,29 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({
       }
     >
       <form onSubmit={onSubmit} className="space-y-5">
+        {!editingItem && onOpenExcelImport && (
+          <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200/80 dark:border-emerald-800/60">
+            <div className="flex items-center gap-2 text-xs text-emerald-900 dark:text-emerald-200">
+              <FileSpreadsheet className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+              <span>
+                قصد انتقال لیست کالاها از نرم‌افزار دیگر یا فایل اکسل را دارید؟
+              </span>
+            </div>
+            <Button
+              type="button"
+              variant="success"
+              size="sm"
+              onClick={() => {
+                onClose();
+                onOpenExcelImport();
+              }}
+              leftIcon={<FileSpreadsheet className="w-3.5 h-3.5" />}
+            >
+              ورود هوشمند از اکسل
+            </Button>
+          </div>
+        )}
+
         {/* Navigation Tabs inside Form */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 p-1 bg-slate-100 dark:bg-slate-800 rounded-2xl">
           <button

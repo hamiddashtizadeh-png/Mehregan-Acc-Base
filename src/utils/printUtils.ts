@@ -16,8 +16,35 @@ export function generatePrintDocumentHtml(options: {
   <meta charset="utf-8">
   <title>${title}</title>
   <style>
-    @import url('https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.003/Vazirmatn-font-face.css');
-    
+    @font-face {
+      font-family: 'Vazirmatn';
+      font-style: normal;
+      font-weight: 100 900;
+      font-display: swap;
+      src: url('/fonts/vazirmatn-arabic-wght-normal.woff2') format('woff2');
+    }
+    @font-face {
+      font-family: 'Vazirmatn';
+      font-style: normal;
+      font-weight: 100 900;
+      font-display: swap;
+      src: url('/fonts/vazirmatn-latin-wght-normal.woff2') format('woff2');
+    }
+    @font-face {
+      font-family: 'Estedad';
+      font-style: normal;
+      font-weight: 100 900;
+      font-display: swap;
+      src: url('/fonts/estedad-arabic-wght-normal.woff2') format('woff2');
+    }
+    @font-face {
+      font-family: 'Estedad';
+      font-style: normal;
+      font-weight: 100 900;
+      font-display: swap;
+      src: url('/fonts/estedad-latin-wght-normal.woff2') format('woff2');
+    }
+
     @page {
       size: ${isThermal ? '80mm auto' : 'A4 portrait'};
       margin: ${isThermal ? '0mm' : '8mm'};
@@ -35,10 +62,16 @@ export function generatePrintDocumentHtml(options: {
       background: #ffffff;
       color: #0f172a;
       direction: rtl;
-      font-family: 'Vazirmatn', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Tahoma, sans-serif;
+      font-family: 'Vazirmatn', system-ui, -apple-system, 'Segoe UI', Tahoma, sans-serif;
       font-size: ${isThermal ? '11px' : '11px'};
-      line-height: 1.35;
+      line-height: 1.4;
       overflow-x: hidden;
+      font-synthesis: none;
+    }
+
+    h1, h2, h3, h4, h5, h6, th {
+      font-family: 'Estedad', 'Vazirmatn', sans-serif;
+      letter-spacing: 0;
     }
 
     .printable-sheet {
@@ -226,7 +259,7 @@ export async function triggerTabPrintFlow(activeTab: string, foundationData?: an
       return printHtmlContent({
         title: `گزارش فاکتورهای فروش - ${companyName}`,
         bodyHtml: `
-          <div style="direction: rtl; font-family: Tahoma, sans-serif; font-size: 11px;">
+          <div style="direction: rtl; font-family: 'Vazirmatn', sans-serif; font-size: 11px;">
             <div style="display: flex; justify-content: space-between; border-bottom: 2px solid #0284c7; padding-bottom: 10px; margin-bottom: 15px;">
               <div>
                 <h2 style="margin: 0; color: #0369a1; font-size: 16px;">گزارش رسمی فروش و صورت‌حساب‌ها</h2>
@@ -274,7 +307,7 @@ export async function triggerTabPrintFlow(activeTab: string, foundationData?: an
       return printHtmlContent({
         title: `کاتالوگ و موجودی انبار - ${companyName}`,
         bodyHtml: `
-          <div style="direction: rtl; font-family: Tahoma, sans-serif; font-size: 11px;">
+          <div style="direction: rtl; font-family: 'Vazirmatn', sans-serif; font-size: 11px;">
             <div style="display: flex; justify-content: space-between; border-bottom: 2px solid #059669; padding-bottom: 10px; margin-bottom: 15px;">
               <div>
                 <h2 style="margin: 0; color: #047857; font-size: 16px;">فهرست موجودی انبار و کاتالوگ اقلام</h2>
@@ -321,7 +354,7 @@ export async function triggerTabPrintFlow(activeTab: string, foundationData?: an
       return printHtmlContent({
         title: `دفتر اشخاص و طرفین تجاری - ${companyName}`,
         bodyHtml: `
-          <div style="direction: rtl; font-family: Tahoma, sans-serif; font-size: 11px;">
+          <div style="direction: rtl; font-family: 'Vazirmatn', sans-serif; font-size: 11px;">
             <div style="display: flex; justify-content: space-between; border-bottom: 2px solid #7c3aed; padding-bottom: 10px; margin-bottom: 15px;">
               <div>
                 <h2 style="margin: 0; color: #6d28d9; font-size: 16px;">دفتر تفصیلی اشخاص و طرف‌های تجاری</h2>
@@ -359,7 +392,7 @@ export async function triggerTabPrintFlow(activeTab: string, foundationData?: an
         return printHtmlContent({
           title: `گزارش چاپی سامانه مهرگان - ${activeTab}`,
           bodyHtml: `
-            <div style="direction: rtl; font-family: Tahoma, sans-serif; font-size: 11px;">
+            <div style="direction: rtl; font-family: 'Vazirmatn', sans-serif; font-size: 11px;">
               <div style="border-bottom: 2px solid #0284c7; padding-bottom: 8px; margin-bottom: 14px; display: flex; justify-content: space-between;">
                 <div>
                   <h2 style="margin: 0; color: #0284c7; font-size: 15px;">${companyName}</h2>
