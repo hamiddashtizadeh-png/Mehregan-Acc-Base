@@ -25,6 +25,13 @@ import {
 } from '../types/foundation';
 import { Card, Button, FeedbackDialog } from './ui';
 import { PriceInput } from './PriceInput';
+import {
+  getDisplayCurrencyMode,
+  getCurrencyLabel,
+  irrToDisplayAmount,
+  displayAmountToIrr,
+  formatIrrDisplay,
+} from '../utils/currencyUtils';
 
 interface WholesaleDistributionViewProps {
   foundationData: FoundationDataResponse;
@@ -35,6 +42,8 @@ export const WholesaleDistributionView: React.FC<WholesaleDistributionViewProps>
   foundationData,
   onRefresh,
 }) => {
+  const displayCurrency = getDisplayCurrencyMode(foundationData.settings);
+  const currLabel = getCurrencyLabel(displayCurrency);
   const [activeSubTab, setActiveSubTab] = useState<'NEW_ORDER' | 'ORDERS_LIST' | 'DISPATCHES' | 'PRICE_TIERS'>('NEW_ORDER');
 
   // New Wholesale Order Form State
@@ -382,21 +391,21 @@ export const WholesaleDistributionView: React.FC<WholesaleDistributionViewProps>
                   <div className="bg-white p-3 rounded-xl border border-slate-200">
                     <span className="text-slate-500 block text-[11px]">سقف اعتبار باز:</span>
                     <span className="font-black text-slate-800 text-sm">
-                      {creditLimitIrr.toLocaleString('fa-IR')} <span className="text-[10px] font-normal">ریال</span>
+                      {formatIrrDisplay(creditLimitIrr, displayCurrency, { withUnit: false })} <span className="text-[10px] font-normal">{currLabel}</span>
                     </span>
                   </div>
 
                   <div className="bg-white p-3 rounded-xl border border-slate-200">
                     <span className="text-slate-500 block text-[11px]">مانده بدهی فعلی:</span>
                     <span className="font-black text-amber-700 text-sm">
-                      {currentDebtIrr.toLocaleString('fa-IR')} <span className="text-[10px] font-normal">ریال</span>
+                      {formatIrrDisplay(currentDebtIrr, displayCurrency, { withUnit: false })} <span className="text-[10px] font-normal">{currLabel}</span>
                     </span>
                   </div>
 
                   <div className={`p-3 rounded-xl border ${isCreditExceeded ? 'bg-rose-50 border-rose-300' : 'bg-emerald-50 border-emerald-300'}`}>
                     <span className="text-slate-600 block text-[11px]">بدهی کل پس از ثبت این فاکتور:</span>
                     <span className={`font-black text-sm ${isCreditExceeded ? 'text-rose-700' : 'text-emerald-800'}`}>
-                      {projectedDebtIrr.toLocaleString('fa-IR')} <span className="text-[10px] font-normal">ریال</span>
+                      {formatIrrDisplay(projectedDebtIrr, displayCurrency, { withUnit: false })} <span className="text-[10px] font-normal">{currLabel}</span>
                     </span>
                   </div>
                 </div>
@@ -517,9 +526,9 @@ export const WholesaleDistributionView: React.FC<WholesaleDistributionViewProps>
                     <th className="py-2.5 px-3 font-bold text-center">تعداد جزء (تک)</th>
                     <th className="py-2.5 px-3 font-bold text-center">کل تعداد جزء</th>
                     <th className="py-2.5 px-3 font-bold">سطح قیمت</th>
-                    <th className="py-2.5 px-3 font-bold text-left">نرخ واحد (ریال)</th>
+                    <th className="py-2.5 px-3 font-bold text-left">نرخ واحد ({currLabel})</th>
                     <th className="py-2.5 px-3 font-bold text-center">تخفیف %</th>
-                    <th className="py-2.5 px-3 font-bold text-left">مبلغ کل ردیف (ریال)</th>
+                    <th className="py-2.5 px-3 font-bold text-left">مبلغ کل ردیف ({currLabel})</th>
                     <th className="py-2.5 px-2 text-center w-10">حذف</th>
                   </tr>
                 </thead>
@@ -598,7 +607,7 @@ export const WholesaleDistributionView: React.FC<WholesaleDistributionViewProps>
                       </td>
 
                       <td className="py-2 px-3 text-left font-bold text-slate-700">
-                        {line.tierUnitPrice.toLocaleString('fa-IR')}
+                        {formatIrrDisplay(line.tierUnitPrice, displayCurrency, { withUnit: false })}
                       </td>
 
                       <td className="py-2 px-3 text-center">
@@ -617,7 +626,7 @@ export const WholesaleDistributionView: React.FC<WholesaleDistributionViewProps>
                       </td>
 
                       <td className="py-2 px-3 text-left font-black text-emerald-800">
-                        {line.netTotal.toLocaleString('fa-IR')}
+                        {formatIrrDisplay(line.netTotal, displayCurrency, { withUnit: false })}
                       </td>
 
                       <td className="py-2 px-2 text-center">
@@ -651,16 +660,16 @@ export const WholesaleDistributionView: React.FC<WholesaleDistributionViewProps>
 
                 <div className="bg-slate-50 px-3 py-2 rounded-xl border border-slate-200">
                   <span className="text-slate-500">تخفیف کل تیراژ: </span>
-                  <span className="font-black text-rose-700">{totalDiscountIrr.toLocaleString('fa-IR')} ریال</span>
+                  <span className="font-black text-rose-700">{formatIrrDisplay(totalDiscountIrr, displayCurrency)}</span>
                 </div>
 
                 <div className="flex items-center gap-2">
                   <span className="text-slate-600 font-bold">کرایه حمل / توزیع:</span>
                   <PriceInput
-                    value={shippingFee}
-                    onChange={(val) => setShippingFee(val)}
+                    value={irrToDisplayAmount(shippingFee, displayCurrency)}
+                    onChange={(val) => setShippingFee(displayAmountToIrr(val, displayCurrency))}
                     className="w-32 px-2 py-1 text-xs text-left font-bold"
-                    unit="ریال"
+                    unit={currLabel}
                   />
                 </div>
               </div>
@@ -669,7 +678,7 @@ export const WholesaleDistributionView: React.FC<WholesaleDistributionViewProps>
                 <div className="text-left">
                   <span className="text-[11px] text-slate-500 block">مبلغ نهایی قابل پرداخت:</span>
                   <span className="text-base font-black text-emerald-800">
-                    {totalPayableIrr.toLocaleString('fa-IR')} <span className="text-xs font-normal">ریال</span>
+                    {formatIrrDisplay(totalPayableIrr, displayCurrency, { withUnit: false })} <span className="text-xs font-normal">{currLabel}</span>
                   </span>
                 </div>
 
@@ -729,7 +738,7 @@ export const WholesaleDistributionView: React.FC<WholesaleDistributionViewProps>
                   <th className="py-2.5 px-3 font-bold">ویزیتور</th>
                   <th className="py-2.5 px-3 font-bold text-center">کارتن‌ها</th>
                   <th className="py-2.5 px-3 font-bold text-center">شرایط پرداخت</th>
-                  <th className="py-2.5 px-3 font-bold text-left">مبلغ سفارش (ریال)</th>
+                  <th className="py-2.5 px-3 font-bold text-left">مبلغ سفارش ({currLabel})</th>
                   <th className="py-2.5 px-3 font-bold text-center">وضعیت خروج</th>
                   <th className="py-2.5 px-3 font-bold text-center">عملیات</th>
                 </tr>
@@ -760,7 +769,7 @@ export const WholesaleDistributionView: React.FC<WholesaleDistributionViewProps>
                       </span>
                     </td>
                     <td className="py-2.5 px-3 text-left font-black text-emerald-800">
-                      {order.totalPayableIrr.toLocaleString('fa-IR')}
+                      {formatIrrDisplay(order.totalPayableIrr, displayCurrency, { withUnit: false })}
                     </td>
                     <td className="py-2.5 px-3 text-center">
                       <span
@@ -940,14 +949,14 @@ export const WholesaleDistributionView: React.FC<WholesaleDistributionViewProps>
                       </td>
                       <td className="py-2.5 px-3 text-center">{item.unitNameFa || 'عدد'}</td>
                       <td className="py-2.5 px-3 text-center font-bold text-teal-800">{packRatio} در کارتن</td>
-                      <td className="py-2.5 px-3 text-left">{consumer.toLocaleString('fa-IR')}</td>
-                      <td className="py-2.5 px-3 text-left">{retail.toLocaleString('fa-IR')}</td>
+                      <td className="py-2.5 px-3 text-left">{formatIrrDisplay(consumer, displayCurrency, { withUnit: false })}</td>
+                      <td className="py-2.5 px-3 text-left">{formatIrrDisplay(retail, displayCurrency, { withUnit: false })}</td>
                       <td className="py-2.5 px-3 text-left font-black text-teal-900 bg-teal-50/50">
-                        {wholesale.toLocaleString('fa-IR')}
+                        {formatIrrDisplay(wholesale, displayCurrency, { withUnit: false })}
                       </td>
-                      <td className="py-2.5 px-3 text-left text-slate-700">{vip.toLocaleString('fa-IR')}</td>
+                      <td className="py-2.5 px-3 text-left text-slate-700">{formatIrrDisplay(vip, displayCurrency, { withUnit: false })}</td>
                       <td className="py-2.5 px-3 text-left font-black text-emerald-800 bg-emerald-50/50">
-                        {packTotal.toLocaleString('fa-IR')}
+                        {formatIrrDisplay(packTotal, displayCurrency, { withUnit: false })}
                       </td>
                     </tr>
                   );
@@ -992,7 +1001,7 @@ export const WholesaleDistributionView: React.FC<WholesaleDistributionViewProps>
               <div className="flex justify-between">
                 <span className="text-teal-900 font-bold">مبلغ سفارش:</span>
                 <span className="font-black text-emerald-800">
-                  {selectedOrderForDispatch.totalPayableIrr.toLocaleString('fa-IR')} ریال
+                  {formatIrrDisplay(selectedOrderForDispatch.totalPayableIrr, displayCurrency)}
                 </span>
               </div>
             </div>

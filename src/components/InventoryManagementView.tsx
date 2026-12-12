@@ -52,8 +52,6 @@ import {
 import { QuickMasterModal, QuickAddButton, QuickMasterType } from './QuickMasterModal';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 import { PriceInput } from './PriceInput';
-import { useColumnResizable } from '../hooks/useColumnResizable';
-import { ResizableTh } from './ui/ResizableTh';
 import {
   Button,
   Input,
@@ -136,19 +134,19 @@ export function InventoryManagementView({ foundationData, onRefresh }: Inventory
   const [loading, setLoading] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
-  // Column Resizing Hook
-  const { columnWidths: itemColWidths, startResizing: startItemResize } = useColumnResizable({
-    code: 110,
-    title: 220,
-    model: 130,
-    catBrand: 140,
-    tracking: 110,
-    stock: 120,
-    buyPrice: 130,
-    sellPrice: 130,
-    status: 90,
-    actions: 130,
+  // Extended summary cards toggle (Serials & Warehouses - hidden by default per user preference)
+  const [showExtendedSummaryCards, setShowExtendedSummaryCards] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    try {
+      return window.localStorage.getItem('mehregan_inv_extended_summary') === '1';
+    } catch {
+      return false;
+    }
   });
+
+  // Catalog Pagination
+  const [itemPage, setItemPage] = useState<number>(1);
+  const [itemPageSize, setItemPageSize] = useState<number | 'ALL'>(25);
 
   // Delete State
   const [itemToDelete, setItemToDelete] = useState<ItemRecord | null>(null);
@@ -165,7 +163,11 @@ export function InventoryManagementView({ foundationData, onRefresh }: Inventory
   const [documents, setDocuments] = useState<InventoryDocumentRecord[]>([]);
   const [summaryStats, setSummaryStats] = useState({
     totalItemsCount: 0,
+    itemsWithStockCount: 0,
+    totalStockQty: 0,
     totalValuationIrr: 0,
+    totalPurchaseValuationIrr: 0,
+    totalSaleValuationIrr: 0,
     lowStockItemsCount: 0,
     activeSerialsCount: 0,
     warehousesCount: 0,
@@ -433,6 +435,82 @@ export function InventoryManagementView({ foundationData, onRefresh }: Inventory
       return true;
     });
   }, [items, selectedCategoryFilter, selectedBrandFilter, onlyLowStockFilter, itemSearch]);
+
+  const inventoryValuationMetrics = useMemo(() => {
+    let allStockQty = 0;
+    let allItemsWithStock = 0;
+    let allPurchaseIrr = 0;
+    let allSaleIrr = 0;
+    for (const item of items) {
+      const stock = Number(item.totalStock) || 0;
+      if (stock > 0) {
+        allStockQty += stock;
+        allItemsWithStock++;
+        allPurchaseIrr += Math.round(stock * (Number(item.purchasePriceIrr) || 0));
+        allSaleIrr += Math.round(stock * (Number(item.salePriceIrr) || 0));
+      }
+    }
+
+    let filteredStockQty = 0;
+    let filteredPurchaseIrr = 0;
+    let filteredSaleIrr = 0;
+    for (const item of filteredItems) {
+      const stock = Number(item.totalStock) || 0;
+      if (stock > 0) {
+        filteredStockQty += stock;
+        filteredPurchaseIrr += Math.round(stock * (Number(item.purchasePriceIrr) || 0));
+        filteredSaleIrr += Math.round(stock * (Number(item.salePriceIrr) || 0));
+      }
+    }
+
+    const totalStockQty = items.length > 0 ? allStockQty : (summaryStats.totalStockQty || 0);
+    const itemsWithStockCount = items.length > 0 ? allItemsWithStock : (summaryStats.itemsWithStockCount || 0);
+    const totalPurchaseValuationIrr =
+      allPurchaseIrr > 0 || items.length > 0
+        ? allPurchaseIrr
+        : (summaryStats.totalPurchaseValuationIrr || summaryStats.totalValuationIrr || 0);
+    const totalSaleValuationIrr =
+      allSaleIrr > 0 || items.length > 0
+        ? allSaleIrr
+        : (summaryStats.totalSaleValuationIrr || 0);
+
+    return {
+      totalStockQty,
+      itemsWithStockCount,
+      totalPurchaseValuationIrr,
+      totalSaleValuationIrr,
+      filteredStockQty,
+      filteredPurchaseIrr,
+      filteredSaleIrr,
+      isFiltered: filteredItems.length !== items.length,
+    };
+  }, [items, filteredItems, summaryStats]);
+
+  useEffect(() => {
+    setItemPage(1);
+  }, [itemSearch, selectedCategoryFilter, selectedBrandFilter, onlyLowStockFilter, itemPageSize]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      window.localStorage.setItem('mehregan_inv_extended_summary', showExtendedSummaryCards ? '1' : '0');
+    } catch {
+      // ignore
+    }
+  }, [showExtendedSummaryCards]);
+
+  const totalItemPages = useMemo(() => {
+    if (itemPageSize === 'ALL') return 1;
+    return Math.max(1, Math.ceil(filteredItems.length / itemPageSize));
+  }, [filteredItems.length, itemPageSize]);
+
+  const safeItemPage = Math.min(itemPage, totalItemPages);
+
+  const paginatedItems = useMemo(() => {
+    if (itemPageSize === 'ALL') return filteredItems;
+    const start = (safeItemPage - 1) * itemPageSize;
+    return filteredItems.slice(start, start + itemPageSize);
+  }, [filteredItems, itemPageSize, safeItemPage]);
 
   const filteredSerials = useMemo(() => {
     return serials.filter((s) => {
@@ -791,63 +869,123 @@ export function InventoryManagementView({ foundationData, onRefresh }: Inventory
       <FeedbackDialog feedback={feedback} onClose={() => setFeedback(null)} />
 
       {/* --------------------------------------------------------------------- */}
-      {/* 1. TOP STATISTICAL DASHBOARD (کارت‌های آماری - مخفی پیش‌فرض)            */}
+      {/* 1. TOP STATISTICAL DASHBOARD (خلاصه گزارش + ارزش خرید/فروش + بخش مخفی) */}
       {/* --------------------------------------------------------------------- */}
       <CollapsibleReportSummary
         label="خلاصه گزارش"
-        subtitleFa="تعداد اقلام کاتالوگ، ارزش موجودی انبار، نقطه سفارش و سریال‌ها"
+        subtitleFa="اقلام، موجودی کل، ارزش خرید و فروش موجودی و نقطه سفارش"
       >
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
-          {/* Total Catalog Items */}
-          <StatCard
-            title="کل اقلام کاتالوگ"
-            value={items.length.toLocaleString('fa-IR')}
-            unit="قلم کالا"
-            icon={<Boxes className="w-5 h-5 text-indigo-500" />}
-            description={`${items.filter((i) => i.status === 'ACTIVE').length.toLocaleString('fa-IR')} کالا در حال گردش`}
-            variant="primary"
-          />
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+            <div className="text-xs text-slate-600 dark:text-slate-400">
+              <span>
+                مجموع موجودی فعلی انبارها:{' '}
+                <strong className="font-mono text-slate-900 dark:text-slate-100">
+                  {inventoryValuationMetrics.totalStockQty.toLocaleString('fa-IR')}
+                </strong>{' '}
+                عدد در{' '}
+                <strong className="font-mono text-slate-900 dark:text-slate-100">
+                  {inventoryValuationMetrics.itemsWithStockCount.toLocaleString('fa-IR')}
+                </strong>{' '}
+                قلم کالا
+              </span>
+              {inventoryValuationMetrics.isFiltered && (
+                <span className="text-blue-600 dark:text-blue-400 font-bold mr-2">
+                  · فیلتر فعلی: {inventoryValuationMetrics.filteredStockQty.toLocaleString('fa-IR')} عدد (خرید{' '}
+                  {irrToDisplayAmount(inventoryValuationMetrics.filteredPurchaseIrr, displayCurrency).toLocaleString('fa-IR')} / فروش{' '}
+                  {irrToDisplayAmount(inventoryValuationMetrics.filteredSaleIrr, displayCurrency).toLocaleString('fa-IR')} {currShort})
+                </span>
+              )}
+            </div>
 
-          {/* Total Stock Valuation */}
-          <StatCard
-            title="ارزش موجودی انبار"
-            value={irrToDisplayAmount(summaryStats.totalValuationIrr, displayCurrency).toLocaleString('fa-IR')}
-            unit={currLabel}
-            icon={<DollarSign className="w-5 h-5 text-emerald-500" />}
-            description={displayCurrency === 'IRR' ? `${irrToDisplayAmount(summaryStats.totalValuationIrr, 'IRT').toLocaleString('fa-IR')} تومان` : `${summaryStats.totalValuationIrr.toLocaleString('fa-IR')} ریال`}
-            variant="emerald"
-            valueClassName="text-[22px] font-mono not-italic font-bold"
-          />
+            <label className="inline-flex items-center gap-2 select-none cursor-pointer rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors">
+              <input
+                type="checkbox"
+                checked={showExtendedSummaryCards}
+                onChange={(e) => setShowExtendedSummaryCards(e.target.checked)}
+                className="h-3.5 w-3.5 rounded border-slate-300 text-purple-600 focus:ring-purple-500 cursor-pointer accent-purple-600"
+              />
+              <span>نمایش واحدهای سریال‌دار و انبارهای فعال</span>
+            </label>
+          </div>
 
-          {/* Low Stock Warning */}
-          <StatCard
-            title="هشدار نقطه سفارش"
-            value={summaryStats.lowStockItemsCount.toLocaleString('fa-IR')}
-            unit="قلم بحرانی"
-            icon={<AlertTriangle className="w-5 h-5 text-amber-500" />}
-            description="اقلام نیازمند صدور سفارش خرید"
-            variant={summaryStats.lowStockItemsCount > 0 ? 'warning' : 'default'}
-          />
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+            {/* Total Catalog Items */}
+            <StatCard
+              title="کل اقلام و موجودی کل"
+              value={inventoryValuationMetrics.totalStockQty.toLocaleString('fa-IR')}
+              unit="عدد / واحد موجود"
+              icon={<Boxes className="w-5 h-5" />}
+              description={`${items.length.toLocaleString('fa-IR')} قلم در کاتالوگ · ${inventoryValuationMetrics.itemsWithStockCount.toLocaleString('fa-IR')} قلم دارای موجودی`}
+              color="blue"
+            />
 
-          {/* Serialized Units */}
-          <StatCard
-            title="واحدهای سریال‌دار"
-            value={summaryStats.activeSerialsCount.toLocaleString('fa-IR')}
-            unit="دستگاه فعال"
-            icon={<Barcode className="w-5 h-5 text-purple-500" />}
-            description="موجود در انبارها با شناسه یکتا"
-            variant="purple"
-          />
+            {/* Total Purchase Valuation */}
+            <StatCard
+              title="ارزش کل خرید موجودی فعلی"
+              value={irrToDisplayAmount(inventoryValuationMetrics.totalPurchaseValuationIrr, displayCurrency).toLocaleString('fa-IR')}
+              unit={currLabel}
+              icon={<DollarSign className="w-5 h-5" />}
+              description={
+                displayCurrency === 'IRT'
+                  ? `معادل ${inventoryValuationMetrics.totalPurchaseValuationIrr.toLocaleString('fa-IR')} ریال`
+                  : `معادل ${irrToDisplayAmount(inventoryValuationMetrics.totalPurchaseValuationIrr, 'IRT').toLocaleString('fa-IR')} تومان`
+              }
+              color="emerald"
+            />
 
-          {/* Warehouses Count */}
-          <StatCard
-            title="انبارها و شعب فعال"
-            value={warehouses.length.toLocaleString('fa-IR')}
-            unit="انبار مستقل"
-            icon={<Warehouse className="w-5 h-5 text-blue-500" />}
-            description="مرکزی، خدمات، ترانزیت و پروژه‌ها"
-            variant="default"
-          />
+            {/* Total Sale Valuation */}
+            <StatCard
+              title="ارزش کل فروش موجودی فعلی"
+              value={irrToDisplayAmount(inventoryValuationMetrics.totalSaleValuationIrr, displayCurrency).toLocaleString('fa-IR')}
+              unit={currLabel}
+              icon={<TrendingUp className="w-5 h-5" />}
+              description={
+                displayCurrency === 'IRT'
+                  ? `معادل ${inventoryValuationMetrics.totalSaleValuationIrr.toLocaleString('fa-IR')} ریال`
+                  : `معادل ${irrToDisplayAmount(inventoryValuationMetrics.totalSaleValuationIrr, 'IRT').toLocaleString('fa-IR')} تومان`
+              }
+              color="cyan"
+            />
+
+            {/* Low Stock Warning */}
+            <StatCard
+              title="هشدار نقطه سفارش"
+              value={summaryStats.lowStockItemsCount.toLocaleString('fa-IR')}
+              unit="قلم بحرانی"
+              icon={<AlertTriangle className="w-5 h-5" />}
+              description={onlyLowStockFilter ? 'فیلتر کم‌موجودی فعال است (کلیک برای لغو)' : 'کلیک برای فیلتر اقلام نیازمند خرید'}
+              color={summaryStats.lowStockItemsCount > 0 ? 'amber' : 'slate'}
+              onClick={() => {
+                setSubTab('ITEMS');
+                setOnlyLowStockFilter((prev) => !prev);
+              }}
+            />
+          </div>
+
+          {showExtendedSummaryCards && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 pt-1">
+              {/* Serialized Units */}
+              <StatCard
+                title="واحدهای سریال‌دار"
+                value={summaryStats.activeSerialsCount.toLocaleString('fa-IR')}
+                unit="دستگاه فعال"
+                icon={<Barcode className="w-5 h-5" />}
+                description="موجود در انبارها با شناسه یکتا"
+                color="purple"
+              />
+
+              {/* Warehouses Count */}
+              <StatCard
+                title="انبارها و شعب فعال"
+                value={warehouses.length.toLocaleString('fa-IR')}
+                unit="انبار مستقل"
+                icon={<Warehouse className="w-5 h-5" />}
+                description="مرکزی، خدمات، ترانزیت و پروژه‌ها"
+                color="slate"
+              />
+            </div>
+          )}
         </div>
       </CollapsibleReportSummary>
 
@@ -977,7 +1115,8 @@ export function InventoryManagementView({ foundationData, onRefresh }: Inventory
       {/* SUBTAB 1: ITEMS & CATALOG (کالاها و کاتالوگ انبار)                     */}
       {/* --------------------------------------------------------------------- */}
       {subTab === 'ITEMS' && (
-        <Card>
+        <div className="space-y-4">
+          <Card>
           <CardHeader className="p-4 sm:p-5 border-b border-slate-100 dark:border-slate-800 space-y-3">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="space-y-1">
@@ -1060,7 +1199,7 @@ export function InventoryManagementView({ foundationData, onRefresh }: Inventory
                       exportData,
                       {
                         docNumber: `REP-STOCK-${Date.now().toString().slice(-6)}`,
-                        summaryFa: `تعداد اقلام فهرست‌شده: ${filteredItems.length} قلم کالا | مجموع ارزش موجودی: ${irrToDisplayAmount(filteredItems.reduce((acc, i) => acc + (i.totalStock || 0) * (i.purchasePriceIrr || 0), 0), displayCurrency).toLocaleString('fa-IR')} ${currLabel}`,
+                        summaryFa: `اقلام: ${filteredItems.length} قلم (${inventoryValuationMetrics.filteredStockQty.toLocaleString('fa-IR')} عدد) | ارزش خرید: ${irrToDisplayAmount(inventoryValuationMetrics.filteredPurchaseIrr, displayCurrency).toLocaleString('fa-IR')} ${currLabel} | ارزش فروش: ${irrToDisplayAmount(inventoryValuationMetrics.filteredSaleIrr, displayCurrency).toLocaleString('fa-IR')} ${currLabel}`,
                       }
                     );
                   }}
@@ -1112,8 +1251,8 @@ export function InventoryManagementView({ foundationData, onRefresh }: Inventory
               </div>
             </div>
 
-            {/* Checkbox Filter */}
-            <div className="flex items-center gap-2 pt-1">
+            {/* Checkbox Filter & Page Size Selector */}
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
               <label className="flex items-center gap-2 text-xs font-bold text-slate-700 dark:text-slate-300 cursor-pointer select-none">
                 <input
                   type="checkbox"
@@ -1126,6 +1265,22 @@ export function InventoryManagementView({ foundationData, onRefresh }: Inventory
                   فقط کالاهای رو به اتمام (زیر نقطه سفارش انبار)
                 </span>
               </label>
+
+              <div className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400">
+                <span className="font-semibold whitespace-nowrap">نمایش در صفحه:</span>
+                <select
+                  value={itemPageSize}
+                  onChange={(e) =>
+                    setItemPageSize(e.target.value === 'ALL' ? 'ALL' : Number(e.target.value))
+                  }
+                  className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2 py-1 text-xs font-bold text-slate-800 dark:text-slate-100 cursor-pointer"
+                >
+                  <option value={25}>۲۵ ردیف</option>
+                  <option value={50}>۵۰ ردیف</option>
+                  <option value={100}>۱۰۰ ردیف</option>
+                  <option value="ALL">همه ({filteredItems.length.toLocaleString('fa-IR')})</option>
+                </select>
+              </div>
             </div>
           </CardHeader>
 
@@ -1136,185 +1291,199 @@ export function InventoryManagementView({ foundationData, onRefresh }: Inventory
               </div>
             ) : (
               <>
-                {/* Desktop Professional Resizable Table */}
-                <div className="hidden md:block overflow-x-auto">
-                  <Table>
-                    <TableHeader>
+                {/* Desktop Compact Responsive Table (Zero Horizontal Scroll) */}
+                <div className="hidden md:block">
+                  <Table
+                    wrapperClassName="max-h-[62vh] overflow-y-auto overflow-x-hidden rounded-none border-0"
+                    className="w-full table-fixed"
+                  >
+                    <TableHeader className="sticky top-0 z-10 bg-slate-50/95 dark:bg-slate-800/95 backdrop-blur-xs">
                       <TableRow>
-                        <ResizableTh colKey="code" width={itemColWidths.code} onStartResize={startItemResize}>
-                          کد / بارکد
-                        </ResizableTh>
-                        <ResizableTh colKey="title" width={itemColWidths.title} onStartResize={startItemResize}>
-                          عنوان و مشخصات کالا
-                        </ResizableTh>
-                        <ResizableTh colKey="model" width={itemColWidths.model} onStartResize={startItemResize}>
-                          مدل سخت‌افزاری
-                        </ResizableTh>
-                        <ResizableTh colKey="catBrand" width={itemColWidths.catBrand} onStartResize={startItemResize}>
-                          دسته‌بندی / برند
-                        </ResizableTh>
-                        <ResizableTh colKey="tracking" width={itemColWidths.tracking} onStartResize={startItemResize} className="text-center">
-                          نوع رهگیری
-                        </ResizableTh>
-                        <ResizableTh colKey="stock" width={itemColWidths.stock} onStartResize={startItemResize} className="text-center">
-                          موجودی کل
-                        </ResizableTh>
-                        <ResizableTh colKey="buyPrice" width={itemColWidths.buyPrice} onStartResize={startItemResize} className="text-left">
-                          قیمت خرید ({currLabel})
-                        </ResizableTh>
-                        <ResizableTh colKey="sellPrice" width={itemColWidths.sellPrice} onStartResize={startItemResize} className="text-left">
-                          قیمت فروش ({currLabel})
-                        </ResizableTh>
-                        <ResizableTh colKey="status" width={itemColWidths.status} onStartResize={startItemResize} className="text-center">
-                          وضعیت
-                        </ResizableTh>
-                        <ResizableTh colKey="actions" width={itemColWidths.actions} onStartResize={startItemResize} className="text-center">
-                          عملیات
-                        </ResizableTh>
+                        <TableHead className="px-3 py-2.5">شرح کالا، کد و مشخصات</TableHead>
+                        <TableHead className="w-[120px] px-2.5 py-2.5">دسته و برند</TableHead>
+                        <TableHead className="w-[88px] px-2 py-2.5 text-center">موجودی</TableHead>
+                        <TableHead numeric className="w-[104px] px-2.5 py-2.5">
+                          خرید ({currShort})
+                        </TableHead>
+                        <TableHead numeric className="w-[104px] px-2.5 py-2.5">
+                          فروش ({currShort})
+                        </TableHead>
+                        <TableHead className="w-[136px] px-2 py-2.5 text-center">عملیات</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {filteredItems.map((item) => (
-                        <TableRow key={item.id}>
-                          <TableCell className="font-mono font-bold text-slate-900 dark:text-slate-100">
-                            <div>{item.itemCode}</div>
-                            {item.barcode && <div className="text-[10px] text-slate-400 font-normal">{item.barcode}</div>}
-                          </TableCell>
+                      {paginatedItems.map((item) => {
+                        const catName =
+                          item.categoryNameFa ||
+                          categories.find((c) => c.id === item.categoryId)?.nameFa ||
+                          '-';
+                        const brandName =
+                          item.brandName ||
+                          brands.find((b) => b.id === item.brandId)?.nameFa ||
+                          '-';
+                        const hasDistinctModel =
+                          Boolean(item.model) &&
+                          item.model.trim().toLowerCase() !== item.titleFa.trim().toLowerCase();
 
-                          <TableCell>
-                            <div className="font-bold text-slate-900 dark:text-slate-100">{item.titleFa}</div>
-                            {item.technicalSpecs && (
-                              <div className="text-[10px] text-slate-500 flex flex-wrap gap-1 mt-0.5">
-                                {item.technicalSpecs.resolution && <span>• {String(item.technicalSpecs.resolution)}</span>}
-                                {item.technicalSpecs.lens && <span>• {String(item.technicalSpecs.lens)}</span>}
-                                {item.technicalSpecs.poe && <span className="text-emerald-600 font-bold">• PoE</span>}
+                        return (
+                          <TableRow
+                            key={item.id}
+                            className={item.status !== 'ACTIVE' ? 'opacity-65 bg-slate-50/60 dark:bg-slate-900/40' : ''}
+                          >
+                            <TableCell className="px-3 py-2 min-w-0">
+                              <div
+                                className="font-bold text-slate-900 dark:text-slate-100 truncate leading-snug"
+                                title={item.titleFa}
+                              >
+                                {item.titleFa}
                               </div>
-                            )}
-                          </TableCell>
-
-                          <TableCell className="font-mono font-bold text-blue-700 dark:text-blue-400">
-                            {item.model}
-                          </TableCell>
-
-                          <TableCell>
-                            <div className="font-semibold text-slate-800 dark:text-slate-200">
-                              {item.categoryNameFa || categories.find((c) => c.id === item.categoryId)?.nameFa}
-                            </div>
-                            <div className="text-[10px] text-slate-500">
-                              {item.brandName || brands.find((b) => b.id === item.brandId)?.nameFa}
-                            </div>
-                          </TableCell>
-
-                          <TableCell className="text-center">
-                            {item.isSerialized ? (
-                              <Badge variant="purple" size="sm">
-                                <Barcode className="w-3 h-3 inline ml-1" />
-                                سریال‌دار {item.hasMacAddress ? '+ MAC' : ''}
-                              </Badge>
-                            ) : (
-                              <Badge variant="neutral" size="sm">
-                                تعدادی / متر
-                              </Badge>
-                            )}
-                          </TableCell>
-
-                          <TableCell className="text-center">
-                            <div className="flex items-center justify-center gap-1 font-mono">
-                              <span
-                                className={`text-sm font-black ${
-                                  item.isLowStock ? 'text-amber-600 dark:text-amber-400' : 'text-slate-900 dark:text-slate-100'
-                                }`}
-                              >
-                                {(item.totalStock ?? 0).toLocaleString('fa-IR')}
-                              </span>
-                              <span className="text-[10px] text-slate-500 font-sans">{item.unitNameFa}</span>
-                            </div>
-                            {item.isLowStock && (
-                              <div className="text-[9px] font-bold text-amber-600 flex items-center justify-center gap-0.5 mt-0.5">
-                                <AlertTriangle className="w-3 h-3 inline" />
-                                نقطه سفارش ({item.minStockAlert})
-                              </div>
-                            )}
-                          </TableCell>
-
-                          <TableCell className="text-left font-mono">
-                            {irrToDisplayAmount(item.purchasePriceIrr || 0, displayCurrency).toLocaleString('fa-IR')}
-                          </TableCell>
-
-                          <TableCell className="text-left font-mono font-black text-emerald-700 dark:text-emerald-400">
-                            {irrToDisplayAmount(item.salePriceIrr || 0, displayCurrency).toLocaleString('fa-IR')}
-                          </TableCell>
-
-                          <TableCell className="text-center">
-                            <Badge variant={item.status === 'ACTIVE' ? 'success' : 'neutral'} size="sm">
-                              {item.status === 'ACTIVE' ? 'فعال' : 'غیرفعال'}
-                            </Badge>
-                          </TableCell>
-
-                          <TableCell className="text-center">
-                            <div className="flex items-center justify-center gap-1">
-                              <Button
-                                type="button"
-                                variant="subtle"
-                                size="sm"
-                                className="h-7 px-2 text-[11px] text-blue-700"
-                                onClick={() => {
-                                  setSelectedKardexItemId(item.id);
-                                  setSubTab('KARDEX');
-                                  loadKardexForItem(item.id, selectedKardexWarehouseId);
-                                }}
-                                title="مشاهده کاردکس کالا"
-                              >
-                                کاردکس
-                              </Button>
-
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="sm"
-                                className="h-7 w-7 p-0 text-slate-500 hover:text-slate-800"
-                                onClick={() => openEditItemModal(item)}
-                                title="ویرایش کالا"
-                              >
-                                <Edit2 className="w-3.5 h-3.5" />
-                              </Button>
-
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="sm"
-                                className="h-7 w-7 p-0 text-slate-500 hover:text-slate-800"
-                                onClick={() => handleToggleItemStatus(item)}
-                                title={item.status === 'ACTIVE' ? 'غیرفعال‌سازی' : 'فعال‌سازی'}
-                              >
-                                {item.status === 'ACTIVE' ? (
-                                  <XCircle className="w-3.5 h-3.5 text-rose-500" />
-                                ) : (
-                                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
+                              <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5 flex items-center gap-1">
+                                <span className="font-mono font-semibold text-slate-600 dark:text-slate-300">
+                                  {item.itemCode}
+                                </span>
+                                {hasDistinctModel && (
+                                  <>
+                                    <span aria-hidden="true">·</span>
+                                    <span className="font-mono text-blue-700 dark:text-blue-400 truncate">
+                                      {item.model}
+                                    </span>
+                                  </>
                                 )}
-                              </Button>
+                                {item.barcode && (
+                                  <>
+                                    <span aria-hidden="true">·</span>
+                                    <span className="font-mono">{item.barcode}</span>
+                                  </>
+                                )}
+                                {item.isSerialized && (
+                                  <>
+                                    <span aria-hidden="true">·</span>
+                                    <span className="text-purple-700 dark:text-purple-400 font-semibold">
+                                      سریال‌دار{item.hasMacAddress ? '+MAC' : ''}
+                                    </span>
+                                  </>
+                                )}
+                                {item.status !== 'ACTIVE' && (
+                                  <>
+                                    <span aria-hidden="true">·</span>
+                                    <span className="text-rose-600 dark:text-rose-400 font-bold">
+                                      غیرفعال
+                                    </span>
+                                  </>
+                                )}
+                              </div>
+                            </TableCell>
 
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="sm"
-                                className="h-7 w-7 p-0 text-slate-400 hover:text-rose-600 hover:bg-rose-50"
-                                onClick={() => handleDeleteItem(item)}
-                                title="حذف کالا"
+                            <TableCell className="px-2.5 py-2 min-w-0">
+                              <div
+                                className="font-semibold text-slate-800 dark:text-slate-200 truncate"
+                                title={catName}
                               >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </Button>
-                            </div>
-                          </TableCell>
-                        </TableRow>
-                      ))}
+                                {catName}
+                              </div>
+                              <div
+                                className="text-[11px] text-slate-500 dark:text-slate-400 truncate"
+                                title={brandName}
+                              >
+                                {brandName}
+                              </div>
+                            </TableCell>
+
+                            <TableCell className="px-2 py-2 text-center">
+                              <div className="flex items-center justify-center gap-1 font-mono tabular-nums">
+                                <span
+                                  className={`text-xs font-black ${
+                                    item.isLowStock
+                                      ? 'text-amber-600 dark:text-amber-400'
+                                      : 'text-slate-900 dark:text-slate-100'
+                                  }`}
+                                >
+                                  {(item.totalStock ?? 0).toLocaleString('fa-IR')}
+                                </span>
+                                <span className="text-[10px] text-slate-500 font-sans truncate">
+                                  {item.unitNameFa}
+                                </span>
+                              </div>
+                              {item.isLowStock && (
+                                <div className="text-[10px] font-bold text-amber-600 dark:text-amber-400 truncate">
+                                  حداقل {item.minStockAlert}
+                                </div>
+                              )}
+                            </TableCell>
+
+                            <TableCell numeric className="px-2.5 py-2 text-left text-slate-700 dark:text-slate-300 truncate">
+                              {irrToDisplayAmount(item.purchasePriceIrr || 0, displayCurrency).toLocaleString('fa-IR')}
+                            </TableCell>
+
+                            <TableCell numeric className="px-2.5 py-2 text-left font-black text-emerald-700 dark:text-emerald-400 truncate">
+                              {irrToDisplayAmount(item.salePriceIrr || 0, displayCurrency).toLocaleString('fa-IR')}
+                            </TableCell>
+
+                            <TableCell className="px-2 py-2 text-center">
+                              <div className="flex items-center justify-center gap-0.5">
+                                <Button
+                                  type="button"
+                                  variant="subtle"
+                                  size="sm"
+                                  className="h-7 px-2 text-[11px] text-blue-700 dark:text-blue-300 whitespace-nowrap"
+                                  onClick={() => {
+                                    setSelectedKardexItemId(item.id);
+                                    setSubTab('KARDEX');
+                                    loadKardexForItem(item.id, selectedKardexWarehouseId);
+                                  }}
+                                  title="مشاهده کاردکس کالا"
+                                >
+                                  کاردکس
+                                </Button>
+
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  className="h-7 w-7 p-0 text-slate-500 hover:text-slate-800 shrink-0"
+                                  onClick={() => openEditItemModal(item)}
+                                  title="ویرایش کالا"
+                                >
+                                  <Edit2 className="w-3.5 h-3.5" />
+                                </Button>
+
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  className="h-7 w-7 p-0 text-slate-500 hover:text-slate-800 shrink-0"
+                                  onClick={() => handleToggleItemStatus(item)}
+                                  title={item.status === 'ACTIVE' ? 'غیرفعال‌سازی' : 'فعال‌سازی'}
+                                >
+                                  {item.status === 'ACTIVE' ? (
+                                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
+                                  ) : (
+                                    <XCircle className="w-3.5 h-3.5 text-rose-500" />
+                                  )}
+                                </Button>
+
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  className="h-7 w-7 p-0 text-slate-400 hover:text-rose-600 hover:bg-rose-50 shrink-0"
+                                  onClick={() => handleDeleteItem(item)}
+                                  title="حذف کالا"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </Button>
+                              </div>
+                            </TableCell>
+                          </TableRow>
+                        );
+                      })}
                     </TableBody>
                   </Table>
                 </div>
 
                 {/* Mobile Responsive Cards Grid (No Horizontal Scroll) */}
                 <div className="md:hidden p-3.5 space-y-3">
-                  {filteredItems.map((item) => (
+                  {paginatedItems.map((item) => (
                     <ItemCardMobile
                       key={item.id}
                       item={item}
@@ -1332,10 +1501,92 @@ export function InventoryManagementView({ foundationData, onRefresh }: Inventory
                     />
                   ))}
                 </div>
+
+                {/* Pagination Bar */}
+                <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 border-t border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/60 text-xs">
+                  <div className="text-slate-600 dark:text-slate-400 font-medium">
+                    نمایش{' '}
+                    <strong className="font-mono text-slate-900 dark:text-slate-100">
+                      {(itemPageSize === 'ALL' ? 1 : (safeItemPage - 1) * itemPageSize + 1).toLocaleString('fa-IR')}
+                    </strong>{' '}
+                    تا{' '}
+                    <strong className="font-mono text-slate-900 dark:text-slate-100">
+                      {(itemPageSize === 'ALL'
+                        ? filteredItems.length
+                        : Math.min(safeItemPage * itemPageSize, filteredItems.length)
+                      ).toLocaleString('fa-IR')}
+                    </strong>{' '}
+                    از{' '}
+                    <strong className="font-mono text-slate-900 dark:text-slate-100">
+                      {filteredItems.length.toLocaleString('fa-IR')}
+                    </strong>{' '}
+                    قلم کالا
+                  </div>
+
+                  {totalItemPages > 1 && (
+                    <div className="flex items-center gap-1">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-7 px-2.5 text-xs"
+                        disabled={safeItemPage <= 1}
+                        onClick={() => setItemPage((p) => Math.max(1, p - 1))}
+                      >
+                        قبلی
+                      </Button>
+
+                      {Array.from({ length: totalItemPages }, (_, idx) => idx + 1)
+                        .filter(
+                          (p) =>
+                            p === 1 ||
+                            p === totalItemPages ||
+                            Math.abs(p - safeItemPage) <= 1
+                        )
+                        .reduce<Array<number | 'ellipsis'>>((acc, p, idx, arr) => {
+                          if (idx > 0 && p - arr[idx - 1] > 1) acc.push('ellipsis');
+                          acc.push(p);
+                          return acc;
+                        }, [])
+                        .map((entry, idx) =>
+                          entry === 'ellipsis' ? (
+                            <span key={`el-${idx}`} className="px-1.5 text-slate-400">
+                              ...
+                            </span>
+                          ) : (
+                            <button
+                              key={entry}
+                              type="button"
+                              onClick={() => setItemPage(entry)}
+                              className={`h-7 min-w-[28px] px-2 rounded-lg text-xs font-mono font-bold transition-colors cursor-pointer ${
+                                entry === safeItemPage
+                                  ? 'bg-blue-600 text-white'
+                                  : 'bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700'
+                              }`}
+                            >
+                              {entry.toLocaleString('fa-IR')}
+                            </button>
+                          )
+                        )}
+
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-7 px-2.5 text-xs"
+                        disabled={safeItemPage >= totalItemPages}
+                        onClick={() => setItemPage((p) => Math.min(totalItemPages, p + 1))}
+                      >
+                        بعدی
+                      </Button>
+                    </div>
+                  )}
+                </div>
               </>
             )}
           </CardContent>
         </Card>
+        </div>
       )}
 
       {/* --------------------------------------------------------------------- */}

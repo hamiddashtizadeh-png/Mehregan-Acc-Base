@@ -63,6 +63,7 @@ import {
   getCurrencyLabel,
   irrToDisplayAmount,
   displayAmountToIrr,
+  formatIrrDisplay,
   formatCounterUnitEquivalent,
 } from '../utils/currencyUtils';
 
@@ -230,28 +231,90 @@ export const AccountingManagementView: React.FC<AccountingManagementViewProps> =
   const [dimensionSearch, setDimensionSearch] = useState('');
 
   // Stage 12 & Opening Balance State
-  const [openingItems, setOpeningItems] = useState<OpeningBalanceImportItem[]>(() => {
-    const docLines = foundationData.openingBalanceDoc?.lines || [];
-    if (docLines.length > 0) {
-      return docLines.map((l, idx) => ({
-        type:
-          l.accountCode === '10301' || l.accountCode === '20101'
-            ? 'PARTY'
-            : l.accountCode === '10401'
-            ? 'INVENTORY'
-            : l.accountCode === '10101' || l.accountCode === '10102' || l.accountCode === '10201'
-            ? 'BANK_CASH'
-            : 'GENERAL_ACCOUNT',
-        code: `ROW-${idx + 1}`,
+  const mapOpeningDocLinesToDraftItems = (
+    docLines: AccountingDocumentRecord['lines']
+  ): OpeningBalanceImportItem[] => {
+    const defaultWhId =
+      foundationData.warehouses?.find((w) => w.isDefault)?.id || foundationData.warehouses?.[0]?.id || 1;
+    return (docLines || []).map((l, idx) => {
+      const acc = l.accountCode;
+      if (acc === '10401') {
+        const idMatch = l.detailTitleFa?.match(/\[کد:\s*ITM-(\d+)\]/i);
+        const parsedId = idMatch ? Number(idMatch[1]) : 0;
+        const matchedItem =
+          (foundationData.items || []).find((i) => i.id === parsedId) ||
+          (foundationData.items || []).find((i) => l.accountTitleFa && i.titleFa === l.accountTitleFa);
+        const whMatch = l.descriptionFa?.match(/\[انبار:\s*(\d+)\]/);
+        const whId = whMatch ? Number(whMatch[1]) : defaultWhId;
+        const qtyMatch = l.descriptionFa?.match(/\((\d+(?:\.\d+)?)/);
+        const qty = qtyMatch ? Math.max(1, Number(qtyMatch[1])) : 1;
+        const debitIrr = Number(l.debitIrr) || 0;
+        return {
+          type: 'INVENTORY',
+          refId: matchedItem?.id,
+          code: matchedItem ? `ITM-${matchedItem.id}` : `ROW-${idx + 1}`,
+          titleFa: matchedItem?.titleFa || l.accountTitleFa || l.detailTitleFa || 'کالای افتتاحیه',
+          accountCode: acc,
+          debitIrr,
+          creditIrr: Number(l.creditIrr) || 0,
+          warehouseId: whId,
+          qty,
+          unitCostIrr: qty > 0 ? Math.round(debitIrr / qty) : matchedItem?.purchasePriceIrr || 0,
+          notesFa: l.descriptionFa || '',
+        };
+      }
+      if (acc === '10301' || acc === '20101') {
+        const idMatch = l.detailTitleFa?.match(/\[کد:\s*PRT-(\d+)\]/i);
+        const parsedId = idMatch ? Number(idMatch[1]) : 0;
+        const matchedParty =
+          (foundationData.parties || []).find((p) => p.id === parsedId) ||
+          (foundationData.parties || []).find((p) => l.accountTitleFa && p.fullName === l.accountTitleFa);
+        return {
+          type: 'PARTY',
+          refId: matchedParty?.id,
+          code: matchedParty ? `PRT-${matchedParty.id}` : `ROW-${idx + 1}`,
+          titleFa: matchedParty?.fullName || l.accountTitleFa || l.detailTitleFa || 'شخص افتتاحیه',
+          accountCode: acc,
+          debitIrr: Number(l.debitIrr) || 0,
+          creditIrr: Number(l.creditIrr) || 0,
+          notesFa: l.descriptionFa || '',
+        };
+      }
+      if (acc === '10101' || acc === '10102' || acc === '10201') {
+        const bankMatch = l.detailTitleFa?.match(/\[کد:\s*BANK-(\d+)\]/i);
+        const cashMatch = l.detailTitleFa?.match(/\[کد:\s*CASH-(\d+)\]/i);
+        const refId = bankMatch ? Number(bankMatch[1]) : cashMatch ? Number(cashMatch[1]) : undefined;
+        const code = bankMatch
+          ? `BANK-${bankMatch[1]}`
+          : cashMatch
+          ? `CASH-${cashMatch[1]}`
+          : `ROW-${idx + 1}`;
+        return {
+          type: 'BANK_CASH',
+          refId,
+          code,
+          titleFa: l.accountTitleFa || l.detailTitleFa || 'بانک/صندوق',
+          accountCode: acc,
+          debitIrr: Number(l.debitIrr) || 0,
+          creditIrr: Number(l.creditIrr) || 0,
+          notesFa: l.descriptionFa || '',
+        };
+      }
+      return {
+        type: 'GENERAL_ACCOUNT',
+        code: l.detailTitleFa?.includes('CAP-30101') ? 'CAP-30101' : `ROW-${idx + 1}`,
         titleFa: l.accountTitleFa || l.detailTitleFa || 'حساب افتتاحیه',
-        accountCode: l.accountCode,
+        accountCode: acc,
         debitIrr: Number(l.debitIrr) || 0,
         creditIrr: Number(l.creditIrr) || 0,
         notesFa: l.descriptionFa || '',
-      }));
-    }
-    return [];
-  });
+      };
+    });
+  };
+
+  const [openingItems, setOpeningItems] = useState<OpeningBalanceImportItem[]>(() =>
+    mapOpeningDocLinesToDraftItems(foundationData.openingBalanceDoc?.lines || [])
+  );
   const [openingDateJalali, setOpeningDateJalali] = useState('1405/01/01');
   const [openingDescFa, setOpeningDescFa] = useState('سند افتتاحیه سال مالی');
   const [excelPasteText, setExcelPasteText] = useState('');
@@ -313,7 +376,7 @@ export const AccountingManagementView: React.FC<AccountingManagementViewProps> =
     if (docLines.length === 0) return [];
     const defaultWhId =
       foundationData.warehouses?.find((w) => w.isDefault)?.id || foundationData.warehouses?.[0]?.id || 1;
-    const seen = new Set<number>();
+    const seen = new Set<string>();
     const result: Array<{ itemId: number; itemTitleFa: string; warehouseId: number; qty: number; unitCostIrr: number }> = [];
     for (const line of docLines) {
       if (line.accountCode === '10401') {
@@ -324,17 +387,22 @@ export const AccountingManagementView: React.FC<AccountingManagementViewProps> =
         const matchedItem =
           (foundationData.items || []).find((i) => i.id === parsedId) ||
           (foundationData.items || []).find((i) => line.accountTitleFa && i.titleFa === line.accountTitleFa);
-        if (matchedItem && !seen.has(matchedItem.id)) {
-          seen.add(matchedItem.id);
-          const qtyMatch = line.descriptionFa?.match(/\((\d+)/);
-          const qty = qtyMatch ? Math.max(1, Number(qtyMatch[1])) : 1;
-          result.push({
-            itemId: matchedItem.id,
-            itemTitleFa: matchedItem.titleFa,
-            warehouseId: defaultWhId,
-            qty,
-            unitCostIrr: Math.round(amountIrr / qty),
-          });
+        if (matchedItem) {
+          const whMatch = line.descriptionFa?.match(/\[انبار:\s*(\d+)\]/);
+          const whId = whMatch ? Number(whMatch[1]) : defaultWhId;
+          const dedupeKey = `${matchedItem.id}:${whId}`;
+          if (!seen.has(dedupeKey)) {
+            seen.add(dedupeKey);
+            const qtyMatch = line.descriptionFa?.match(/\((\d+(?:\.\d+)?)/);
+            const qty = qtyMatch ? Math.max(1, Number(qtyMatch[1])) : 1;
+            result.push({
+              itemId: matchedItem.id,
+              itemTitleFa: matchedItem.titleFa,
+              warehouseId: whId,
+              qty,
+              unitCostIrr: Math.round(amountIrr / qty),
+            });
+          }
         }
       }
     }
@@ -358,24 +426,7 @@ export const AccountingManagementView: React.FC<AccountingManagementViewProps> =
     lastOpeningDocSigRef.current = nextSig;
 
     // Sync Excel Advanced grid
-    setOpeningItems(
-      docLines.map((l, idx) => ({
-        type:
-          l.accountCode === '10301' || l.accountCode === '20101'
-            ? 'PARTY'
-            : l.accountCode === '10401'
-            ? 'INVENTORY'
-            : l.accountCode === '10101' || l.accountCode === '10102' || l.accountCode === '10201'
-            ? 'BANK_CASH'
-            : 'GENERAL_ACCOUNT',
-        code: `ROW-${idx + 1}`,
-        titleFa: l.accountTitleFa || l.detailTitleFa || 'حساب افتتاحیه',
-        accountCode: l.accountCode,
-        debitIrr: Number(l.debitIrr) || 0,
-        creditIrr: Number(l.creditIrr) || 0,
-        notesFa: l.descriptionFa || '',
-      }))
-    );
+    setOpeningItems(mapOpeningDocLinesToDraftItems(docLines));
 
     // Sync Simple Wizard Parties
     const seenParties = new Set<string>();
@@ -414,7 +465,7 @@ export const AccountingManagementView: React.FC<AccountingManagementViewProps> =
     // Sync Simple Wizard Inventory
     const defaultWhId =
       foundationData.warehouses?.find((w) => w.isDefault)?.id || foundationData.warehouses?.[0]?.id || 1;
-    const seenItems = new Set<number>();
+    const seenItems = new Set<string>();
     const nextSimpleInventory: Array<{
       itemId: number;
       itemTitleFa: string;
@@ -431,17 +482,22 @@ export const AccountingManagementView: React.FC<AccountingManagementViewProps> =
         const matchedItem =
           (foundationData.items || []).find((i) => i.id === parsedId) ||
           (foundationData.items || []).find((i) => line.accountTitleFa && i.titleFa === line.accountTitleFa);
-        if (matchedItem && !seenItems.has(matchedItem.id)) {
-          seenItems.add(matchedItem.id);
-          const qtyMatch = line.descriptionFa?.match(/\((\d+)/);
-          const qty = qtyMatch ? Math.max(1, Number(qtyMatch[1])) : 1;
-          nextSimpleInventory.push({
-            itemId: matchedItem.id,
-            itemTitleFa: matchedItem.titleFa,
-            warehouseId: defaultWhId,
-            qty,
-            unitCostIrr: Math.round(amountIrr / qty),
-          });
+        if (matchedItem) {
+          const whMatch = line.descriptionFa?.match(/\[انبار:\s*(\d+)\]/);
+          const whId = whMatch ? Number(whMatch[1]) : defaultWhId;
+          const dedupeKey = `${matchedItem.id}:${whId}`;
+          if (!seenItems.has(dedupeKey)) {
+            seenItems.add(dedupeKey);
+            const qtyMatch = line.descriptionFa?.match(/\((\d+(?:\.\d+)?)/);
+            const qty = qtyMatch ? Math.max(1, Number(qtyMatch[1])) : 1;
+            nextSimpleInventory.push({
+              itemId: matchedItem.id,
+              itemTitleFa: matchedItem.titleFa,
+              warehouseId: whId,
+              qty,
+              unitCostIrr: Math.round(amountIrr / qty),
+            });
+          }
         }
       }
     }
@@ -3460,8 +3516,8 @@ export const AccountingManagementView: React.FC<AccountingManagementViewProps> =
                     <th className="p-2.5">نوع بخش</th>
                     <th className="p-2.5">کد حساب</th>
                     <th className="p-2.5">عنوان حساب / نام شخص / انبار / بانک</th>
-                    <th className="p-2.5 text-left">مبلغ بدهکار (ریال)</th>
-                    <th className="p-2.5 text-left">مبلغ بستانکار (ریال)</th>
+                    <th className="p-2.5 text-left">مبلغ بدهکار ({currLabel})</th>
+                    <th className="p-2.5 text-left">مبلغ بستانکار ({currLabel})</th>
                     <th className="p-2.5">شرح ردیف</th>
                     <th className="p-2.5 text-center w-12">حذف</th>
                   </tr>
@@ -3521,10 +3577,10 @@ export const AccountingManagementView: React.FC<AccountingManagementViewProps> =
                         </td>
                         <td className="p-2.5">
                           <PriceInput
-                            value={item.debitIrr}
+                            value={irrToDisplayAmount(item.debitIrr, displayCurrency)}
                             onChange={(val) => {
                               const next = [...openingItems];
-                              next[idx].debitIrr = val;
+                              next[idx].debitIrr = displayAmountToIrr(val, displayCurrency);
                               setOpeningItems(next);
                             }}
                             className="w-32 p-1 text-[11px]"
@@ -3532,10 +3588,10 @@ export const AccountingManagementView: React.FC<AccountingManagementViewProps> =
                         </td>
                         <td className="p-2.5">
                           <PriceInput
-                            value={item.creditIrr}
+                            value={irrToDisplayAmount(item.creditIrr, displayCurrency)}
                             onChange={(val) => {
                               const next = [...openingItems];
-                              next[idx].creditIrr = val;
+                              next[idx].creditIrr = displayAmountToIrr(val, displayCurrency);
                               setOpeningItems(next);
                             }}
                             className="w-32 p-1 text-[11px]"
@@ -3592,21 +3648,21 @@ export const AccountingManagementView: React.FC<AccountingManagementViewProps> =
                 <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 flex flex-wrap items-center justify-between gap-4">
                   <div className="flex flex-wrap items-center gap-6 text-xs">
                     <div>
-                      <span className="text-slate-500 block">جمع بدهکار (ریال):</span>
+                      <span className="text-slate-500 block">جمع بدهکار ({currLabel}):</span>
                       <span className="font-mono font-black text-emerald-700 text-sm" dir="ltr">
-                        {totalDeb.toLocaleString('fa-IR')}
+                        {formatIrrDisplay(totalDeb, displayCurrency, { withUnit: false })}
                       </span>
                     </div>
                     <div>
-                      <span className="text-slate-500 block">جمع بستانکار (ریال):</span>
+                      <span className="text-slate-500 block">جمع بستانکار ({currLabel}):</span>
                       <span className="font-mono font-black text-purple-700 text-sm" dir="ltr">
-                        {totalCred.toLocaleString('fa-IR')}
+                        {formatIrrDisplay(totalCred, displayCurrency, { withUnit: false })}
                       </span>
                     </div>
                     <div>
                       <span className="text-slate-500 block">اختلاف تراز:</span>
                       <span className={`font-mono font-black text-sm ${isBalanced ? 'text-emerald-600' : 'text-rose-600'}`} dir="ltr">
-                        {diff.toLocaleString('fa-IR')} ریال
+                        {formatIrrDisplay(diff, displayCurrency)}
                       </span>
                     </div>
                     <div>
@@ -3724,19 +3780,19 @@ export const AccountingManagementView: React.FC<AccountingManagementViewProps> =
                 <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs space-y-1">
                   <span className="text-slate-500 block font-semibold">بهای تمام‌شده کل دارایی‌ها:</span>
                   <span className="text-base font-mono font-extrabold text-slate-900" dir="ltr">
-                    {totalCost.toLocaleString('fa-IR')} <small className="text-[10px]">ریال</small>
+                    {formatIrrDisplay(totalCost, displayCurrency, { withUnit: false })} <small className="text-[10px]">{currLabel}</small>
                   </span>
                 </div>
                 <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs space-y-1">
                   <span className="text-slate-500 block font-semibold">مجموع استهلاک انباشته:</span>
                   <span className="text-base font-mono font-extrabold text-rose-700" dir="ltr">
-                    {totalDep.toLocaleString('fa-IR')} <small className="text-[10px]">ریال</small>
+                    {formatIrrDisplay(totalDep, displayCurrency, { withUnit: false })} <small className="text-[10px]">{currLabel}</small>
                   </span>
                 </div>
                 <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs space-y-1">
                   <span className="text-slate-500 block font-semibold">خالص ارزش دفتری (Book Value):</span>
                   <span className="text-base font-mono font-extrabold text-indigo-700" dir="ltr">
-                    {totalBook.toLocaleString('fa-IR')} <small className="text-[10px]">ریال</small>
+                    {formatIrrDisplay(totalBook, displayCurrency, { withUnit: false })} <small className="text-[10px]">{currLabel}</small>
                   </span>
                 </div>
               </div>
@@ -3766,8 +3822,8 @@ export const AccountingManagementView: React.FC<AccountingManagementViewProps> =
                     <th className="p-3">کد اموال</th>
                     <th className="p-3">عنوان دارایی</th>
                     <th className="p-3 text-center">تاریخ خرید</th>
-                    <th className="p-3 text-left">بهای تمام‌شده (ریال)</th>
-                    <th className="p-3 text-left">ارزش اسقاط (ریال)</th>
+                    <th className="p-3 text-left">بهای تمام‌شده ({currLabel})</th>
+                    <th className="p-3 text-left">ارزش اسقاط ({currLabel})</th>
                     <th className="p-3 text-center">عمر مفید</th>
                     <th className="p-3 text-left text-rose-700">استهلاک انباشته</th>
                     <th className="p-3 text-left text-indigo-800 font-black">ارزش دفتری</th>
@@ -3804,17 +3860,17 @@ export const AccountingManagementView: React.FC<AccountingManagementViewProps> =
                           </td>
                           <td className="p-3 text-center font-mono">{asset.purchaseDateJalali}</td>
                           <td className="p-3 text-left font-mono font-bold">
-                            {asset.purchaseCostIrr.toLocaleString('fa-IR')}
+                            {formatIrrDisplay(asset.purchaseCostIrr, displayCurrency, { withUnit: false })}
                           </td>
                           <td className="p-3 text-left font-mono text-slate-500">
-                            {asset.salvageValueIrr.toLocaleString('fa-IR')}
+                            {formatIrrDisplay(asset.salvageValueIrr, displayCurrency, { withUnit: false })}
                           </td>
                           <td className="p-3 text-center font-bold">{asset.usefulLifeYears} سال</td>
                           <td className="p-3 text-left font-mono text-rose-700">
-                            {asset.accumulatedDepreciationIrr.toLocaleString('fa-IR')}
+                            {formatIrrDisplay(asset.accumulatedDepreciationIrr, displayCurrency, { withUnit: false })}
                           </td>
                           <td className="p-3 text-left font-mono font-black text-indigo-800">
-                            {asset.bookValueIrr.toLocaleString('fa-IR')}
+                            {formatIrrDisplay(asset.bookValueIrr, displayCurrency, { withUnit: false })}
                           </td>
                           <td className="p-3 text-center">
                             <span
@@ -4628,8 +4684,8 @@ export const AccountingManagementView: React.FC<AccountingManagementViewProps> =
                         <th className="p-2 w-52">سرفصل حساب (معین)</th>
                         <th className="p-2 w-36">تفصیلی / طرف حساب</th>
                         <th className="p-2">شرح آرتیکل</th>
-                        <th className="p-2 w-32 text-left text-emerald-800">بدهکار (ریال)</th>
-                        <th className="p-2 w-32 text-left text-blue-800">بستانکار (ریال)</th>
+                        <th className="p-2 w-32 text-left text-emerald-800">بدهکار ({currLabel})</th>
+                        <th className="p-2 w-32 text-left text-blue-800">بستانکار ({currLabel})</th>
                         <th className="p-2 text-center w-10">حذف</th>
                       </tr>
                     </thead>
@@ -4696,11 +4752,12 @@ export const AccountingManagementView: React.FC<AccountingManagementViewProps> =
                           <td className="p-2">
                             <PriceInput
                               min={0}
-                              value={line.debitIrr}
+                              value={irrToDisplayAmount(line.debitIrr, displayCurrency)}
                               onChange={(val) => {
+                                const valIrr = displayAmountToIrr(val, displayCurrency);
                                 setNewDocLines((prev) =>
                                   prev.map((l, i) =>
-                                    i === idx ? { ...l, debitIrr: val, creditIrr: val > 0 ? 0 : l.creditIrr } : l
+                                    i === idx ? { ...l, debitIrr: valIrr, creditIrr: valIrr > 0 ? 0 : l.creditIrr } : l
                                   )
                                 );
                               }}
@@ -4711,11 +4768,12 @@ export const AccountingManagementView: React.FC<AccountingManagementViewProps> =
                           <td className="p-2">
                             <PriceInput
                               min={0}
-                              value={line.creditIrr}
+                              value={irrToDisplayAmount(line.creditIrr, displayCurrency)}
                               onChange={(val) => {
+                                const valIrr = displayAmountToIrr(val, displayCurrency);
                                 setNewDocLines((prev) =>
                                   prev.map((l, i) =>
-                                    i === idx ? { ...l, creditIrr: val, debitIrr: val > 0 ? 0 : l.debitIrr } : l
+                                    i === idx ? { ...l, creditIrr: valIrr, debitIrr: valIrr > 0 ? 0 : l.debitIrr } : l
                                   )
                                 );
                               }}
@@ -4743,10 +4801,10 @@ export const AccountingManagementView: React.FC<AccountingManagementViewProps> =
                           جمع ستون‌ها و کنترل تراز:
                         </td>
                         <td className="p-2 text-left font-mono text-emerald-800 text-xs">
-                          {newDocTotalDebit.toLocaleString()}
+                          {formatIrrDisplay(newDocTotalDebit, displayCurrency, { withUnit: false })}
                         </td>
                         <td className="p-2 text-left font-mono text-blue-800 text-xs">
-                          {newDocTotalCredit.toLocaleString()}
+                          {formatIrrDisplay(newDocTotalCredit, displayCurrency, { withUnit: false })}
                         </td>
                         <td />
                       </tr>
@@ -4773,13 +4831,13 @@ export const AccountingManagementView: React.FC<AccountingManagementViewProps> =
                     <>
                       <AlertTriangle className="w-5 h-5 text-rose-600" />
                       <span>
-                        سند نامتراز است! اختلاف بدهکار و بستانکار: {newDocDifference.toLocaleString()} ریال
+                        سند نامتراز است! اختلاف بدهکار و بستانکار: {formatIrrDisplay(newDocDifference, displayCurrency)}
                       </span>
                     </>
                   )}
                 </div>
                 <span className="font-mono">
-                  تراز: {newDocTotalDebit.toLocaleString()} = {newDocTotalCredit.toLocaleString()}
+                  تراز: {formatIrrDisplay(newDocTotalDebit, displayCurrency, { withUnit: false })} = {formatIrrDisplay(newDocTotalCredit, displayCurrency, { withUnit: false })}
                 </span>
               </div>
 
@@ -4998,22 +5056,32 @@ export const AccountingManagementView: React.FC<AccountingManagementViewProps> =
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">بهای تمام‌شده خرید (ریال):</label>
+                  <label className="block font-bold text-slate-700 mb-1">بهای تمام‌شده خرید ({currLabel}):</label>
                   <PriceInput
                     required
-                    value={newAssetForm.purchaseCostIrr}
-                    onChange={(val) => setNewAssetForm({ ...newAssetForm, purchaseCostIrr: val })}
+                    value={irrToDisplayAmount(newAssetForm.purchaseCostIrr, displayCurrency)}
+                    onChange={(val) =>
+                      setNewAssetForm({
+                        ...newAssetForm,
+                        purchaseCostIrr: displayAmountToIrr(val, displayCurrency),
+                      })
+                    }
                     className="w-full text-xs"
-                    unit="ریال"
+                    unit={currLabel}
                   />
                 </div>
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">ارزش اسقاط (ریال):</label>
+                  <label className="block font-bold text-slate-700 mb-1">ارزش اسقاط ({currLabel}):</label>
                   <PriceInput
-                    value={newAssetForm.salvageValueIrr}
-                    onChange={(val) => setNewAssetForm({ ...newAssetForm, salvageValueIrr: val })}
+                    value={irrToDisplayAmount(newAssetForm.salvageValueIrr, displayCurrency)}
+                    onChange={(val) =>
+                      setNewAssetForm({
+                        ...newAssetForm,
+                        salvageValueIrr: displayAmountToIrr(val, displayCurrency),
+                      })
+                    }
                     className="w-full text-xs"
-                    unit="ریال"
+                    unit={currLabel}
                   />
                 </div>
               </div>

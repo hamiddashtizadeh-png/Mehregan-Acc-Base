@@ -59,6 +59,14 @@ import {
   ServiceItemsChecklistEditor,
   EditableServiceItemRow,
 } from './services/ServiceItemsChecklistEditor';
+import {
+  getDisplayCurrencyMode,
+  getCurrencyLabel,
+  irrToDisplayAmount,
+  displayAmountToIrr,
+  formatIrrDisplay,
+  formatCounterUnitEquivalent,
+} from '../utils/currencyUtils';
 
 interface InstallationManagementViewProps {
   foundationData: FoundationDataResponse;
@@ -69,6 +77,8 @@ export const InstallationManagementView: React.FC<InstallationManagementViewProp
   foundationData,
   onRefresh,
 }) => {
+  const displayCurrency = getDisplayCurrencyMode(foundationData.settings);
+  const currLabel = getCurrencyLabel(displayCurrency);
   const parties = foundationData.parties || [];
   const salesInvoices = foundationData.salesInvoices || [];
 
@@ -986,7 +996,7 @@ export const InstallationManagementView: React.FC<InstallationManagementViewProp
       type: 'PROJECT',
       title: 'تایید حذف پروژه CCTV',
       message: `آیا از حذف کامل پروژه «${prj.titleFa}» با کد ${prj.projectCode} اطمینان دارید؟`,
-      details: `عنوان: ${prj.titleFa}\nمشتری: ${prj.customerTitleFa || '-'}\nمبلغ قرارداد: ${(prj.contractAmountIrr / 10).toLocaleString('fa-IR')} تومان`,
+      details: `عنوان: ${prj.titleFa}\nمشتری: ${prj.customerTitleFa || '-'}\nمبلغ قرارداد: ${formatIrrDisplay(prj.contractAmountIrr, displayCurrency)}`,
       id: prj.id,
     });
   };
@@ -1441,7 +1451,7 @@ export const InstallationManagementView: React.FC<InstallationManagementViewProp
                         <div className="flex items-center justify-between text-xs pt-2 border-t border-slate-100 font-mono">
                           <span className="text-slate-500">مبلغ قرارداد:</span>
                           <span className="font-bold text-slate-900">
-                            {prj.contractAmountIrr.toLocaleString()} ریال
+                            {formatIrrDisplay(prj.contractAmountIrr, displayCurrency)}
                           </span>
                         </div>
                       )}
@@ -1661,15 +1671,15 @@ export const InstallationManagementView: React.FC<InstallationManagementViewProp
                 <div className="text-[11px] text-slate-600 font-mono space-y-1">
                   <div className="flex justify-between">
                     <span>مبلغ قرارداد:</span>
-                    <span>{p.contractAmountIrr.toLocaleString()} ریال</span>
+                    <span>{formatIrrDisplay(p.contractAmountIrr, displayCurrency)}</span>
                   </div>
                   <div className="flex justify-between text-rose-700">
                     <span>هزینه کالا و مواد:</span>
-                    <span>{p.consumedMaterialsCostIrr.toLocaleString()} ریال</span>
+                    <span>{formatIrrDisplay(p.consumedMaterialsCostIrr, displayCurrency)}</span>
                   </div>
                   <div className="flex justify-between text-emerald-700 font-bold pt-1 border-t">
                     <span>سود خالص:</span>
-                    <span>{p.netProfitIrr.toLocaleString()} ریال ({p.netMarginPct}%)</span>
+                    <span>{formatIrrDisplay(p.netProfitIrr, displayCurrency)} ({p.netMarginPct}%)</span>
                   </div>
                 </div>
               </div>
@@ -1684,19 +1694,19 @@ export const InstallationManagementView: React.FC<InstallationManagementViewProp
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs font-mono">
                 <div className="bg-white p-3 rounded-xl border border-emerald-200">
                   <span className="text-slate-500 block text-[11px]">مبلغ کل قرارداد</span>
-                  <strong className="text-slate-900">{selectedProfitability.contractAmountIrr.toLocaleString()} ریال</strong>
+                  <strong className="text-slate-900">{formatIrrDisplay(selectedProfitability.contractAmountIrr, displayCurrency)}</strong>
                 </div>
                 <div className="bg-white p-3 rounded-xl border border-rose-200">
                   <span className="text-slate-500 block text-[11px]">ارزش اقلام مصرفی</span>
-                  <strong className="text-rose-700">{selectedProfitability.totalMaterialCostIrr.toLocaleString()} ریال</strong>
+                  <strong className="text-rose-700">{formatIrrDisplay(selectedProfitability.totalMaterialCostIrr, displayCurrency)}</strong>
                 </div>
                 <div className="bg-white p-3 rounded-xl border border-amber-200">
                   <span className="text-slate-500 block text-[11px]">دستمزد و هزینه‌ها</span>
-                  <strong className="text-amber-800">{(selectedProfitability.installerWagesIrr + selectedProfitability.allocatedExpensesIrr).toLocaleString()} ریال</strong>
+                  <strong className="text-amber-800">{formatIrrDisplay(selectedProfitability.installerWagesIrr + selectedProfitability.allocatedExpensesIrr, displayCurrency)}</strong>
                 </div>
                 <div className="bg-white p-3 rounded-xl border border-emerald-300">
                   <span className="text-slate-500 block text-[11px]">سود خالص نهایی</span>
-                  <strong className="text-emerald-800">{selectedProfitability.netProfitIrr.toLocaleString()} ریال</strong>
+                  <strong className="text-emerald-800">{formatIrrDisplay(selectedProfitability.netProfitIrr, displayCurrency)}</strong>
                 </div>
               </div>
             </div>
@@ -1898,11 +1908,11 @@ export const InstallationManagementView: React.FC<InstallationManagementViewProp
                           )}
                         </td>
                         <td className="px-4 py-3 font-mono font-bold text-slate-900">
-                          {j.totalCostIrr.toLocaleString()}{' '}
-                          <span className="text-[10px] text-slate-500 font-normal">ریال</span>
+                          {formatIrrDisplay(j.totalCostIrr, displayCurrency, { withUnit: false })}{' '}
+                          <span className="text-[10px] text-slate-500 font-normal">{currLabel}</span>
                           {j.paidAmountIrr > 0 && (
                             <div className="text-[10px] text-emerald-600 font-normal">
-                              دریافتی: {j.paidAmountIrr.toLocaleString()}
+                              دریافتی: {formatIrrDisplay(j.paidAmountIrr, displayCurrency)}
                             </div>
                           )}
                         </td>
@@ -2289,13 +2299,18 @@ export const InstallationManagementView: React.FC<InstallationManagementViewProp
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      مبلغ کل قرارداد (ریال)
+                      مبلغ کل قرارداد ({currLabel})
                     </label>
                     <PriceInput
-                      value={newPrjForm.contractAmountIrr}
-                      onChange={(val) => setNewPrjForm({ ...newPrjForm, contractAmountIrr: val })}
+                      value={irrToDisplayAmount(newPrjForm.contractAmountIrr, displayCurrency)}
+                      onChange={(val) =>
+                        setNewPrjForm({
+                          ...newPrjForm,
+                          contractAmountIrr: displayAmountToIrr(val, displayCurrency),
+                        })
+                      }
                       className="w-full text-xs font-mono font-bold"
-                      unit="ریال"
+                      unit={currLabel}
                     />
                   </div>
 
@@ -2812,6 +2827,7 @@ export const InstallationManagementView: React.FC<InstallationManagementViewProp
                 onTemplatesChanged={onRefresh}
                 titleFa="اقلام هزینه‌های نصب و تجهیزات متفرقه (فاکتور ساده خدمات)"
                 invoiceMode={true}
+                displayCurrency={displayCurrency}
                 invoiceFooterHintFa={
                   installerId && salesInvoiceId
                     ? 'جمع کل مستقیماً به حساب بستانکاری نصاب منظور شده و اقلام به فاکتور اصلی اضافه می‌شود.'
@@ -2933,20 +2949,30 @@ export const InstallationManagementView: React.FC<InstallationManagementViewProp
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">اجرت پایه خدمات (ریال)</label>
+                  <label className="block font-semibold text-slate-700 mb-1">اجرت پایه خدمات ({currLabel})</label>
                   <PriceInput
-                    value={editJobForm.serviceFeeIrr}
-                    onChange={(val) => setEditJobForm({ ...editJobForm, serviceFeeIrr: val })}
-                    unit="ریال"
+                    value={irrToDisplayAmount(editJobForm.serviceFeeIrr, displayCurrency)}
+                    onChange={(val) =>
+                      setEditJobForm({
+                        ...editJobForm,
+                        serviceFeeIrr: displayAmountToIrr(val, displayCurrency),
+                      })
+                    }
+                    unit={currLabel}
                     className="w-full font-mono font-bold"
                   />
                 </div>
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">هزینه‌های جانبی (ریال)</label>
+                  <label className="block font-semibold text-slate-700 mb-1">هزینه‌های جانبی ({currLabel})</label>
                   <PriceInput
-                    value={editJobForm.additionalExpensesIrr}
-                    onChange={(val) => setEditJobForm({ ...editJobForm, additionalExpensesIrr: val })}
-                    unit="ریال"
+                    value={irrToDisplayAmount(editJobForm.additionalExpensesIrr, displayCurrency)}
+                    onChange={(val) =>
+                      setEditJobForm({
+                        ...editJobForm,
+                        additionalExpensesIrr: displayAmountToIrr(val, displayCurrency),
+                      })
+                    }
+                    unit={currLabel}
                     className="w-full font-mono font-bold"
                   />
                 </div>
@@ -2998,7 +3024,22 @@ export const InstallationManagementView: React.FC<InstallationManagementViewProp
 
               <ServiceItemsChecklistEditor
                 items={editJobForm.items}
-                onChange={(nextItems) => setEditJobForm({ ...editJobForm, items: nextItems })}
+                onChange={(nextItems) => {
+                  const prevSum = editJobForm.items.reduce(
+                    (s, row) => s + Math.round((Number(row.quantity) || 0) * (Number(row.unitPriceIrr) || 0)),
+                    0
+                  );
+                  const nextSum = nextItems.reduce(
+                    (s, row) => s + Math.round((Number(row.quantity) || 0) * (Number(row.unitPriceIrr) || 0)),
+                    0
+                  );
+                  setEditJobForm((prev) => ({
+                    ...prev,
+                    items: nextItems,
+                    serviceFeeIrr:
+                      nextSum > 0 || (prevSum > 0 && nextSum === 0) ? nextSum : prev.serviceFeeIrr,
+                  }));
+                }}
                 catalogItems={foundationData.items || []}
                 templates={foundationData.serviceItemTemplates || []}
                 defaultTemplateName={editJobForm.titleFa}
@@ -3008,6 +3049,8 @@ export const InstallationManagementView: React.FC<InstallationManagementViewProp
                 onChangeTemplateName={setEditJobTemplateName}
                 onTemplatesChanged={onRefresh}
                 titleFa="ویرایش لیست اقلام و تجهیزات سفارش (ورود دستی یا الگو)"
+                invoiceMode={true}
+                displayCurrency={displayCurrency}
               />
 
               <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-200">
@@ -3106,13 +3149,13 @@ export const InstallationManagementView: React.FC<InstallationManagementViewProp
 
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  مبلغ دریافتی بابت اجرت و خدمات (ریال)
+                  مبلغ دریافتی بابت اجرت و خدمات ({currLabel})
                 </label>
                 <PriceInput
-                  value={updatePaidAmountIrr}
-                  onChange={(val) => setUpdatePaidAmountIrr(val)}
+                  value={irrToDisplayAmount(updatePaidAmountIrr, displayCurrency)}
+                  onChange={(val) => setUpdatePaidAmountIrr(displayAmountToIrr(val, displayCurrency))}
                   className="w-full text-xs font-mono"
-                  unit="ریال"
+                  unit={currLabel}
                 />
               </div>
 
@@ -3192,21 +3235,21 @@ export const InstallationManagementView: React.FC<InstallationManagementViewProp
                           <thead>
                             <tr style="background: #f1f5f9;">
                               <th style="border: 1px solid #cbd5e1; padding: 6px; text-align: right;">شرح خدمات و پروژه‌ها</th>
-                              <th style="border: 1px solid #cbd5e1; padding: 6px; text-align: left; width: 130px;">مبلغ (ریال)</th>
+                              <th style="border: 1px solid #cbd5e1; padding: 6px; text-align: left; width: 130px;">مبلغ (${currLabel})</th>
                             </tr>
                           </thead>
                           <tbody>
                             <tr>
                               <td style="border: 1px solid #cbd5e1; padding: 6px;">عنوان پروژه: ${printJob.titleFa} - اجرت پایه نصب</td>
-                              <td style="border: 1px solid #cbd5e1; padding: 6px; text-align: left;">${printJob.serviceFeeIrr.toLocaleString()}</td>
+                              <td style="border: 1px solid #cbd5e1; padding: 6px; text-align: left;">${formatIrrDisplay(printJob.serviceFeeIrr, displayCurrency, { withUnit: false })}</td>
                             </tr>
                             <tr>
                               <td style="border: 1px solid #cbd5e1; padding: 6px;">هزینه‌های جانبی و ایاب و ذهاب</td>
-                              <td style="border: 1px solid #cbd5e1; padding: 6px; text-align: left;">${printJob.additionalExpensesIrr.toLocaleString()}</td>
+                              <td style="border: 1px solid #cbd5e1; padding: 6px; text-align: left;">${formatIrrDisplay(printJob.additionalExpensesIrr, displayCurrency, { withUnit: false })}</td>
                             </tr>
                             <tr style="font-weight: 800; background: #eef2ff;">
                               <td style="border: 1px solid #cbd5e1; padding: 8px;">جمع کل خدمات:</td>
-                              <td style="border: 1px solid #cbd5e1; padding: 8px; text-align: left; color: #312e81;">${printJob.totalCostIrr.toLocaleString()} ریال</td>
+                              <td style="border: 1px solid #cbd5e1; padding: 8px; text-align: left; color: #312e81;">${formatIrrDisplay(printJob.totalCostIrr, displayCurrency)}</td>
                             </tr>
                           </tbody>
                         </table>
@@ -3279,15 +3322,15 @@ export const InstallationManagementView: React.FC<InstallationManagementViewProp
                 </div>
                 <div className="flex justify-between py-1 border-b font-mono">
                   <span>اجرت پایه نصب:</span>
-                  <span>{printJob.serviceFeeIrr.toLocaleString()} ریال</span>
+                  <span>{formatIrrDisplay(printJob.serviceFeeIrr, displayCurrency)}</span>
                 </div>
                 <div className="flex justify-between py-1 border-b font-mono">
                   <span>هزینه‌های جانبی:</span>
-                  <span>{printJob.additionalExpensesIrr.toLocaleString()} ریال</span>
+                  <span>{formatIrrDisplay(printJob.additionalExpensesIrr, displayCurrency)}</span>
                 </div>
                 <div className="flex justify-between py-1 font-bold font-mono text-indigo-950 text-sm">
                   <span>جمع کل خدمات:</span>
-                  <span>{printJob.totalCostIrr.toLocaleString()} ریال</span>
+                  <span>{formatIrrDisplay(printJob.totalCostIrr, displayCurrency)}</span>
                 </div>
               </div>
 
@@ -3301,7 +3344,7 @@ export const InstallationManagementView: React.FC<InstallationManagementViewProp
                         <th className="py-1.5 px-2">شرح کالا / قطعه</th>
                         <th className="py-1.5 px-2 text-center">تعداد</th>
                         <th className="py-1.5 px-2 text-center">واحد</th>
-                        <th className="py-1.5 px-2 text-left">مبلغ کل (ریال)</th>
+                        <th className="py-1.5 px-2 text-left">مبلغ کل ({currLabel})</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -3312,7 +3355,7 @@ export const InstallationManagementView: React.FC<InstallationManagementViewProp
                           <td className="py-1.5 px-2 text-center font-mono">{it.quantity}</td>
                           <td className="py-1.5 px-2 text-center">{it.unitFa || 'عدد'}</td>
                           <td className="py-1.5 px-2 text-left font-mono">
-                            {(it.totalPriceIrr || 0).toLocaleString('fa-IR')}
+                            {formatIrrDisplay(it.totalPriceIrr || 0, displayCurrency, { withUnit: false })}
                           </td>
                         </tr>
                       ))}
@@ -3397,39 +3440,45 @@ export const InstallationManagementView: React.FC<InstallationManagementViewProp
 
                       <div>
                         <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                          قیمت واحد فروش (ریال):
+                          قیمت واحد فروش ({currLabel}):
                         </label>
                         <PriceInput
-                          value={pi.unitPriceIrr}
+                          value={irrToDisplayAmount(pi.unitPriceIrr, displayCurrency)}
                           onChange={(val) => {
+                            const nextIrr = displayAmountToIrr(val, displayCurrency);
                             setPricingItems((prev) =>
-                              prev.map((item, i) => (i === idx ? { ...item, unitPriceIrr: val } : item))
+                              prev.map((item, i) => (i === idx ? { ...item, unitPriceIrr: nextIrr } : item))
                             );
                           }}
                           className="w-full text-xs font-mono font-bold"
-                          unit="ریال"
+                          unit={currLabel}
                         />
                         <div className="text-[10px] text-slate-500 mt-0.5 text-left font-mono">
-                          جمع این ردیف: {((pi.quantity || 0) * (pi.unitPriceIrr || 0)).toLocaleString()} ریال ({Math.round(((pi.quantity || 0) * (pi.unitPriceIrr || 0)) / 10).toLocaleString()} تومان)
+                          جمع این ردیف: {formatIrrDisplay((pi.quantity || 0) * (pi.unitPriceIrr || 0), displayCurrency)}{' '}
+                          {((pi.quantity || 0) * (pi.unitPriceIrr || 0)) > 0
+                            ? `(${formatCounterUnitEquivalent((pi.quantity || 0) * (pi.unitPriceIrr || 0), displayCurrency)})`
+                            : ''}
                         </div>
                       </div>
                     </div>
                   ))}
                 </div>
 
-                <div className="p-3 bg-indigo-50 border border-indigo-200 rounded-xl flex items-center justify-between font-bold text-indigo-950">
-                  <span>جمع کل فاکتور صادر شده:</span>
-                  <span className="font-mono text-sm">
-                    {pricingItems
-                      .reduce((sum, item) => sum + (item.quantity || 0) * (item.unitPriceIrr || 0), 0)
-                      .toLocaleString()}{' '}
-                    ریال (
-                    {Math.round(
-                      pricingItems.reduce((sum, item) => sum + (item.quantity || 0) * (item.unitPriceIrr || 0), 0) / 10
-                    ).toLocaleString()}{' '}
-                    تومان)
-                  </span>
-                </div>
+                {(() => {
+                  const totalPricingIrr = pricingItems.reduce(
+                    (sum, item) => sum + (item.quantity || 0) * (item.unitPriceIrr || 0),
+                    0
+                  );
+                  return (
+                    <div className="p-3 bg-indigo-50 border border-indigo-200 rounded-xl flex items-center justify-between font-bold text-indigo-950">
+                      <span>جمع کل فاکتور صادر شده:</span>
+                      <span className="font-mono text-sm">
+                        {formatIrrDisplay(totalPricingIrr, displayCurrency)}
+                        {totalPricingIrr > 0 ? ` (${formatCounterUnitEquivalent(totalPricingIrr, displayCurrency)})` : ''}
+                      </span>
+                    </div>
+                  );
+                })()}
               </div>
 
               <div className="px-6 py-4 border-t border-slate-200 bg-slate-50 shrink-0 flex items-center justify-end gap-3">

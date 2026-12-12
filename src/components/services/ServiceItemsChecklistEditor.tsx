@@ -12,6 +12,13 @@ import {
   ServiceItemListTemplate,
 } from '../../types/foundation';
 import { PriceInput } from '../PriceInput';
+import {
+  DisplayCurrencyMode,
+  getCurrencyLabel,
+  irrToDisplayAmount,
+  displayAmountToIrr,
+  formatIrrDisplay,
+} from '../../utils/currencyUtils';
 
 export interface EditableServiceItemRow {
   itemId: number;
@@ -35,6 +42,7 @@ interface ServiceItemsChecklistEditorProps {
   titleFa?: string;
   invoiceMode?: boolean;
   invoiceFooterHintFa?: string;
+  displayCurrency?: DisplayCurrencyMode;
 }
 
 const DEFAULT_UNITS = ['مورد', 'عدد', 'متر', 'ساعت', 'بسته', 'دستگاه', 'رول', 'جفت', 'ست'];
@@ -53,8 +61,10 @@ export const ServiceItemsChecklistEditor: React.FC<ServiceItemsChecklistEditorPr
   titleFa = 'لیست اقلام و تجهیزات مورد نیاز (ورود دستی یا انتخاب الگو)',
   invoiceMode = false,
   invoiceFooterHintFa,
+  displayCurrency = 'IRT',
 }) => {
   const uid = useId();
+  const currLabel = getCurrencyLabel(displayCurrency);
   const datalistId = `svc-catalog-items-${uid}`;
   const [selectedTemplateId, setSelectedTemplateId] = useState<string>('');
   const [savingTpl, setSavingTpl] = useState(false);
@@ -275,8 +285,8 @@ export const ServiceItemsChecklistEditor: React.FC<ServiceItemsChecklistEditorPr
                 <th className="py-2 px-2">شرح هزینه نصب / تجهیزات متفرقه</th>
                 <th className="py-2 px-2 text-center w-20">تعداد</th>
                 <th className="py-2 px-2 text-center w-24">واحد</th>
-                <th className="py-2 px-2 text-center w-36">مبلغ واحد / فی (ریال)</th>
-                <th className="py-2 px-2 text-left w-32">جمع ردیف (ریال)</th>
+                <th className="py-2 px-2 text-center w-36">مبلغ واحد / فی ({currLabel})</th>
+                <th className="py-2 px-2 text-left w-32">جمع ردیف ({currLabel})</th>
                 <th className="py-2 px-2 text-center w-10"></th>
               </tr>
             </thead>
@@ -325,14 +335,18 @@ export const ServiceItemsChecklistEditor: React.FC<ServiceItemsChecklistEditorPr
                     </td>
                     <td className="py-1.5 px-2">
                       <PriceInput
-                        value={row.unitPriceIrr}
-                        onChange={(val) => handleUpdateRow(idx, { unitPriceIrr: val })}
-                        placeholder="فی (ریال)"
+                        value={irrToDisplayAmount(row.unitPriceIrr, displayCurrency)}
+                        onChange={(val) =>
+                          handleUpdateRow(idx, {
+                            unitPriceIrr: displayAmountToIrr(val, displayCurrency),
+                          })
+                        }
+                        placeholder={`فی (${currLabel})`}
                         className="w-full px-2 py-1 text-[11px] font-mono"
                       />
                     </td>
                     <td className="py-1.5 px-2 text-left font-mono font-black text-emerald-800 dark:text-emerald-300 whitespace-nowrap">
-                      {rowTotalIrr.toLocaleString('fa-IR')}
+                      {formatIrrDisplay(rowTotalIrr, displayCurrency, { withUnit: false })}
                     </td>
                     <td className="py-1.5 px-2 text-center">
                       <button
@@ -398,9 +412,13 @@ export const ServiceItemsChecklistEditor: React.FC<ServiceItemsChecklistEditorPr
 
               <div className="col-span-3 sm:col-span-2">
                 <PriceInput
-                  value={row.unitPriceIrr}
-                  onChange={(val) => handleUpdateRow(idx, { unitPriceIrr: val })}
-                  placeholder="فی (ریال)"
+                  value={irrToDisplayAmount(row.unitPriceIrr, displayCurrency)}
+                  onChange={(val) =>
+                    handleUpdateRow(idx, {
+                      unitPriceIrr: displayAmountToIrr(val, displayCurrency),
+                    })
+                  }
+                  placeholder={`فی (${currLabel})`}
                   className="w-full px-2 py-1 text-[11px] font-mono"
                 />
               </div>
@@ -435,10 +453,12 @@ export const ServiceItemsChecklistEditor: React.FC<ServiceItemsChecklistEditorPr
           </div>
           <div className="text-left font-mono">
             <div className="text-sm font-black text-emerald-900 dark:text-emerald-200">
-              {grandTotalIrr.toLocaleString('fa-IR')} ریال
+              {formatIrrDisplay(grandTotalIrr, displayCurrency)}
             </div>
             <div className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
-              ({Math.round(grandTotalIrr / 10).toLocaleString('fa-IR')} تومان)
+              {displayCurrency === 'IRT'
+                ? `(${Math.round(grandTotalIrr).toLocaleString('fa-IR')} ریال)`
+                : `(${Math.round(grandTotalIrr / 10).toLocaleString('fa-IR')} تومان)`}
             </div>
           </div>
         </div>

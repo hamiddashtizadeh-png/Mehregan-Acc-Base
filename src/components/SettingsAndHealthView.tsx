@@ -49,6 +49,13 @@ import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 import { Badge, FeedbackDialog } from './ui';
 import { apiFetch } from '../utils/apiClient';
 import { AutoBackupPanel } from './AutoBackupPanel';
+import {
+  getDisplayCurrencyMode,
+  getCurrencyLabel,
+  irrToDisplayAmount,
+  displayAmountToIrr,
+  formatIrrDisplay,
+} from '../utils/currencyUtils';
 
 async function parseJsonResponseSafe<T = Record<string, any>>(res: Response, fallbackMsg: string): Promise<T> {
   const rawText = await res.text();
@@ -306,6 +313,8 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
   foundationData,
   onRefresh,
 }) => {
+  const activeCurrency = getDisplayCurrencyMode(foundationData.settings);
+  const currLabel = getCurrencyLabel(activeCurrency);
   const [activeTab, setActiveTab] = useState<SettingsTab>('profile_ai');
 
   // Database Backup & Restore state
@@ -1353,7 +1362,10 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
                         bankNameFa: formData.get('bankNameFa'),
                         accountNumber: formData.get('accountNumber'),
                         shabaNumber: formData.get('shabaNumber'),
-                        balanceIrr: Number(formData.get('balanceIrr') || 0),
+                        balanceIrr: displayAmountToIrr(
+                          Number(formData.get('balanceIrr') || 0),
+                          activeCurrency
+                        ),
                       }),
                     });
                     const data = await res.json();
@@ -1399,7 +1411,7 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
                     type="number"
                     name="balanceIrr"
                     dir="ltr"
-                    placeholder="موجودی اول دوره (ریال)"
+                    placeholder={`موجودی اول دوره (${currLabel})`}
                     className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 p-2 text-xs font-mono text-slate-900 dark:text-slate-100"
                   />
                 </div>
@@ -1419,7 +1431,7 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
                     <div>
                       <div className="font-bold text-slate-900 dark:text-slate-100">{b.bankNameFa}</div>
                       <div className="font-mono text-slate-500 dark:text-slate-400 text-[10px]" dir="ltr">
-                        حساب: {b.accountNumber} · موجودی: {(b.balanceIrr || 0).toLocaleString('fa-IR')} ریال
+                        حساب: {b.accountNumber} · موجودی: {formatIrrDisplay(b.balanceIrr || 0, activeCurrency)}
                       </div>
                     </div>
                     <div className="flex items-center gap-1">
@@ -1680,7 +1692,10 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
                       headers: { 'Content-Type': 'application/json' },
                       body: JSON.stringify({
                         titleFa: formData.get('titleFa'),
-                        balanceIrr: Number(formData.get('balanceIrr') || 0),
+                        balanceIrr: displayAmountToIrr(
+                          Number(formData.get('balanceIrr') || 0),
+                          activeCurrency
+                        ),
                       }),
                     });
                     const data = await res.json();
@@ -1708,7 +1723,7 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
                   type="number"
                   name="balanceIrr"
                   dir="ltr"
-                  placeholder="موجودی اولیه صندوق (ریال)"
+                  placeholder={`موجودی اولیه صندوق (${currLabel})`}
                   className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 p-2 text-xs font-mono text-slate-900 dark:text-slate-100"
                 />
                 <button
@@ -1727,7 +1742,7 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
                     <div>
                       <div className="font-bold text-slate-900 dark:text-slate-100">[{cb.boxCode}] {cb.titleFa}</div>
                       <div className="font-mono text-slate-500 dark:text-slate-400 text-[10px]" dir="ltr">
-                        موجودی: {(cb.balanceIrr || 0).toLocaleString('fa-IR')} ریال
+                        موجودی: {formatIrrDisplay(cb.balanceIrr || 0, activeCurrency)}
                       </div>
                     </div>
                     <div className="flex items-center gap-1">
@@ -2394,12 +2409,17 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
                 <input type="text" dir="ltr" value={editingBank.accountNumber} onChange={(e) => setEditingBank({ ...editingBank, accountNumber: e.target.value })} className="w-full border border-slate-300 dark:border-slate-700 dark:bg-slate-800 rounded-xl p-2.5 font-mono text-xs text-slate-900 dark:text-slate-100" required />
               </div>
               <div>
-                <label className="block text-slate-600 dark:text-slate-400 mb-1 font-semibold">موجودی (ریال):</label>
+                <label className="block text-slate-600 dark:text-slate-400 mb-1 font-semibold">موجودی ({currLabel}):</label>
                 <PriceInput
-                  value={editingBank.balanceIrr}
-                  onChange={(val) => setEditingBank({ ...editingBank, balanceIrr: val })}
+                  value={irrToDisplayAmount(editingBank.balanceIrr, activeCurrency)}
+                  onChange={(val) =>
+                    setEditingBank({
+                      ...editingBank,
+                      balanceIrr: displayAmountToIrr(val, activeCurrency),
+                    })
+                  }
                   className="w-full text-xs"
-                  unit="ریال"
+                  unit={currLabel}
                 />
               </div>
               <div className="flex justify-end gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
@@ -2506,12 +2526,17 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
                 <input type="text" value={editingCashBox.titleFa} onChange={(e) => setEditingCashBox({ ...editingCashBox, titleFa: e.target.value })} className="w-full border border-slate-300 dark:border-slate-700 dark:bg-slate-800 rounded-xl p-2.5 text-xs text-slate-900 dark:text-slate-100" required />
               </div>
               <div>
-                <label className="block text-slate-600 dark:text-slate-400 mb-1 font-semibold">موجودی اولیه (ریال):</label>
+                <label className="block text-slate-600 dark:text-slate-400 mb-1 font-semibold">موجودی اولیه ({currLabel}):</label>
                 <PriceInput
-                  value={editingCashBox.balanceIrr}
-                  onChange={(val) => setEditingCashBox({ ...editingCashBox, balanceIrr: val })}
+                  value={irrToDisplayAmount(editingCashBox.balanceIrr, activeCurrency)}
+                  onChange={(val) =>
+                    setEditingCashBox({
+                      ...editingCashBox,
+                      balanceIrr: displayAmountToIrr(val, activeCurrency),
+                    })
+                  }
                   className="w-full text-xs"
-                  unit="ریال"
+                  unit={currLabel}
                 />
               </div>
               <div className="flex justify-end gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">

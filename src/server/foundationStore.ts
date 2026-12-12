@@ -4365,7 +4365,22 @@ export class FoundationStore {
             }
           }
 
+          // 6. Reconcile & deduplicate repeated [OPENING-STOCK] inventory documents, orphaned deleted installation lines, and missing item costs
+          if (this.reconcileAndDeduplicateOpeningStockDocuments(parsed)) {
+            dirty = true;
+          }
+
       if (dirty) {
+        const savedRef = this.dbState;
+        this.dbState = parsed;
+        try {
+          for (const party of parsed.parties || []) {
+            party.transactionsSummary = this.calculatePartyTransactionsSummary(party.id);
+            (party as any).currentBalanceIrr = party.transactionsSummary.netBalanceIrr;
+          }
+        } finally {
+          this.dbState = savedRef;
+        }
         this.saveDbState(parsed);
       }
       return parsed;
@@ -6766,19 +6781,88 @@ export class FoundationStore {
     return true;
   }
 
+  private getEffectivePurchasePriceIrr(
+    item: ItemRecord,
+    state: FoundationDatabaseState = this.dbState
+  ): number {
+    const directBuy = Number(item.purchasePriceIrr) || 0;
+    if (directBuy > 0) return directBuy;
+
+    let inboundCostSum = 0;
+    let inboundQtySum = 0;
+    for (const doc of state.inventoryDocuments || []) {
+      if (doc.status !== 'CONFIRMED') continue;
+      if (
+        doc.docType !== 'INBOUND_PURCHASE' &&
+        doc.docType !== 'ADJUSTMENT_IN' &&
+        doc.docType !== 'INBOUND_RETURN'
+      ) {
+        continue;
+      }
+      for (const line of doc.lines || []) {
+        if (Number(line.itemId) !== Number(item.id)) continue;
+        const unitCost = Number(line.unitCostIrr) || 0;
+        const qty = Number(line.quantity) || 0;
+        if (unitCost > 0 && qty > 0) {
+          inboundCostSum += unitCost * qty;
+          inboundQtySum += qty;
+        }
+      }
+    }
+    if (inboundQtySum > 0 && inboundCostSum > 0) {
+      return Math.round(inboundCostSum / inboundQtySum);
+    }
+
+    let serialCostSum = 0;
+    let serialCount = 0;
+    for (const s of state.itemSerials || []) {
+      if (Number(s.itemId) === Number(item.id) && Number(s.unitCostIrr) > 0) {
+        serialCostSum += Number(s.unitCostIrr);
+        serialCount++;
+      }
+    }
+    if (serialCount > 0) {
+      return Math.round(serialCostSum / serialCount);
+    }
+
+    const openingDoc = (state.accountingDocuments || []).find(
+      (d) =>
+        d.docNumber === 'DOC-OPENING-101' ||
+        d.sourceDocType === 'CLOSING_PERIOD' ||
+        d.referenceNumber === 'EXCEL-IMPORT-101'
+    );
+    if (openingDoc) {
+      for (const line of openingDoc.lines || []) {
+        if (line.accountCode !== '10401') continue;
+        const debitIrr = Number(line.debitIrr) || 0;
+        if (debitIrr <= 0) continue;
+        const idMatch = line.detailTitleFa?.match(/\[کد:\s*ITM-(\d+)\]/i);
+        const matchesId = idMatch && Number(idMatch[1]) === Number(item.id);
+        const matchesTitle =
+          line.accountTitleFa && item.titleFa && line.accountTitleFa.trim() === item.titleFa.trim();
+        if (!matchesId && !matchesTitle) continue;
+        const qtyMatch = line.descriptionFa?.match(/\((\d+(?:\.\d+)?)/);
+        const qty = qtyMatch ? Number(qtyMatch[1]) : 0;
+        if (qty > 0) {
+          return Math.round(debitIrr / qty);
+        }
+      }
+    }
+
+    return 0;
+  }
+
   public getWarehouses(): WarehouseRecord[] {
-    // Enrich warehouses with live statistics
-    const docs = this.dbState.inventoryDocuments.filter((d) => d.status === 'CONFIRMED');
     return this.dbState.warehouses.map((wh) => {
-      // Calculate total items count and valuation for this warehouse
       let totalQty = 0;
       let totalValuationIrr = 0;
 
       for (const item of this.dbState.items) {
         const stock = this.getItemStockInWarehouse(item.id, wh.id);
         if (stock > 0) {
+          const effectiveBuy = this.getEffectivePurchasePriceIrr(item);
           totalQty += stock;
-          totalValuationIrr += stock * item.purchasePriceIrr;
+          totalValuationIrr += stock * effectiveBuy;
         }
       }
 
@@ -6930,9 +7014,11 @@ export class FoundationStore {
       .map((item) => {
         const { totalStock, warehouseStocks, activeSerialsCount } = this.getItemStock(item.id);
         const isLowStock = totalStock <= Number(item.minStockAlert || 0);
+        const effectivePurchasePriceIrr = this.getEffectivePurchasePriceIrr(item);
 
         return {
           ...item,
+          purchasePriceIrr: effectivePurchasePriceIrr,
           categoryNameFa: catMap.get(item.categoryId) || 'دسته‌بندی نامشخص',
           brandName: brandMap.get(item.brandId) || 'برند نامشخص',
           unitNameFa: unitMap.get(item.unitId) || 'عدد',
@@ -7300,7 +7386,12 @@ export class FoundationStore {
     let skippedCount = 0;
     const nowIso = new Date().toISOString();
 
-    const stockLinesByWarehouse = new Map<
+    const recordedOpeningMap = this.getRecordedOpeningStockMap();
+    const inboundStockLinesByWarehouse = new Map<
+      number,
+      Array<{ itemId: number; quantity: number; unitCostIrr: number; serialNumbers?: string[]; notesFa: string }>
+    >();
+    const outboundStockLinesByWarehouse = new Map<
       number,
       Array<{ itemId: number; quantity: number; unitCostIrr: number; serialNumbers?: string[]; notesFa: string }>
     >();
@@ -7409,33 +7500,67 @@ export class FoundationStore {
       }
 
       if (importInitialStock && initialStock > 0 && whId) {
-        const list = stockLinesByWarehouse.get(whId) || [];
-        let serialNumbers: string[] | undefined;
         const effectiveQty = targetItem.isSerialized ? Math.max(1, Math.round(initialStock)) : initialStock;
-        if (targetItem.isSerialized) {
-          serialNumbers = Array.from({ length: effectiveQty }, (_, idx) =>
-            `INIT-${targetItem.itemCode}-${Date.now().toString(36).slice(-4).toUpperCase()}-${idx + 1}`
-          );
+        const stockKey = `${targetItem.id}:${whId}`;
+        const recordedQty = recordedOpeningMap.get(stockKey) || 0;
+        const delta = effectiveQty - recordedQty;
+        recordedOpeningMap.set(stockKey, effectiveQty);
+
+        if (delta > 0) {
+          const list = inboundStockLinesByWarehouse.get(whId) || [];
+          let serialNumbers: string[] | undefined;
+          if (targetItem.isSerialized) {
+            serialNumbers = this.generateUniqueOpeningSerials(targetItem, delta, 'INIT');
+          }
+          list.push({
+            itemId: targetItem.id,
+            quantity: delta,
+            unitCostIrr: targetItem.purchasePriceIrr || 0,
+            serialNumbers,
+            notesFa: 'موجودی اولیه واردشده از فایل اکسل [OPENING-STOCK]',
+          });
+          inboundStockLinesByWarehouse.set(whId, list);
+        } else if (delta < 0) {
+          const currentWhStock = this.getItemStockInWarehouse(targetItem.id, whId);
+          let reduceQty = Math.min(Math.abs(delta), Math.max(0, currentWhStock));
+          let serialNumbers: string[] | undefined;
+          if (targetItem.isSerialized && reduceQty > 0) {
+            const inStockSerials = this.pickOpeningInStockSerials(targetItem.id, whId, reduceQty);
+            reduceQty = Math.min(reduceQty, inStockSerials.length);
+            serialNumbers = inStockSerials.slice(0, reduceQty);
+          }
+          if (reduceQty > 0) {
+            const outList = outboundStockLinesByWarehouse.get(whId) || [];
+            outList.push({
+              itemId: targetItem.id,
+              quantity: reduceQty,
+              unitCostIrr: targetItem.purchasePriceIrr || 0,
+              serialNumbers,
+              notesFa: 'اصلاح کاهش موجودی اولیه از فایل اکسل [OPENING-STOCK]',
+            });
+            outboundStockLinesByWarehouse.set(whId, outList);
+          }
         }
-        list.push({
-          itemId: targetItem.id,
-          quantity: effectiveQty,
-          unitCostIrr: targetItem.purchasePriceIrr || 0,
-          serialNumbers,
-          notesFa: 'موجودی اولیه واردشده از فایل اکسل [OPENING-STOCK]',
-        });
-        stockLinesByWarehouse.set(whId, list);
-        importedOpeningInventoryEntries.push({
+
+        const existingEntryIdx = importedOpeningInventoryEntries.findIndex(
+          (e) => e.item.id === targetItem.id && e.warehouseId === whId
+        );
+        const nextEntry = {
           item: targetItem,
           warehouseId: whId,
           qty: effectiveQty,
           unitCostIrr: targetItem.purchasePriceIrr || 0,
-        });
+        };
+        if (existingEntryIdx >= 0) {
+          importedOpeningInventoryEntries[existingEntryIdx] = nextEntry;
+        } else {
+          importedOpeningInventoryEntries.push(nextEntry);
+        }
       }
     }
 
     const stockDocsCreated: string[] = [];
-    for (const [whId, lines] of stockLinesByWarehouse.entries()) {
+    for (const [whId, lines] of inboundStockLinesByWarehouse.entries()) {
       if (lines.length === 0) continue;
       const doc = this.createInventoryDocument(
         {
@@ -7443,6 +7568,19 @@ export class FoundationStore {
           targetWarehouseId: whId,
           lines,
           notesFa: `ثبت خودکار موجودی اولیه بابت ورود گروهی ${lines.length} کالا از فایل اکسل [OPENING-STOCK]`,
+        },
+        actorUser.id
+      );
+      stockDocsCreated.push(doc.docNumber);
+    }
+    for (const [whId, lines] of outboundStockLinesByWarehouse.entries()) {
+      if (lines.length === 0) continue;
+      const doc = this.createInventoryDocument(
+        {
+          docType: 'ADJUSTMENT_OUT',
+          sourceWarehouseId: whId,
+          lines,
+          notesFa: `اصلاح کاهش موجودی اولیه بابت به‌روزرسانی ${lines.length} کالا از فایل اکسل [OPENING-STOCK]`,
         },
         actorUser.id
       );
@@ -8080,18 +8218,29 @@ export class FoundationStore {
 
   public getInventorySummary(): {
     totalItemsCount: number;
+    itemsWithStockCount: number;
+    totalStockQty: number;
     totalValuationIrr: number;
+    totalPurchaseValuationIrr: number;
+    totalSaleValuationIrr: number;
     lowStockItemsCount: number;
     activeSerialsCount: number;
     warehousesCount: number;
   } {
     const items = this.getItems();
-    let totalValuationIrr = 0;
+    let totalPurchaseValuationIrr = 0;
+    let totalSaleValuationIrr = 0;
+    let totalStockQty = 0;
+    let itemsWithStockCount = 0;
     let lowStockItemsCount = 0;
 
     for (const item of items) {
-      if (item.totalStock && item.totalStock > 0) {
-        totalValuationIrr += item.totalStock * item.purchasePriceIrr;
+      const stock = Number(item.totalStock) || 0;
+      if (stock > 0) {
+        totalStockQty += stock;
+        itemsWithStockCount++;
+        totalPurchaseValuationIrr += Math.round(stock * (Number(item.purchasePriceIrr) || 0));
+        totalSaleValuationIrr += Math.round(stock * (Number(item.salePriceIrr) || 0));
       }
       if (item.isLowStock) {
         lowStockItemsCount++;
@@ -8102,7 +8251,11 @@ export class FoundationStore {
 
     return {
       totalItemsCount: items.length,
-      totalValuationIrr,
+      itemsWithStockCount,
+      totalStockQty,
+      totalValuationIrr: totalPurchaseValuationIrr,
+      totalPurchaseValuationIrr,
+      totalSaleValuationIrr,
       lowStockItemsCount,
       activeSerialsCount,
       warehousesCount: this.dbState.warehouses.length,
@@ -9380,8 +9533,18 @@ export class FoundationStore {
     const paymentMethodMap: 'CASH' | 'BANK_TRANSFER' | 'POS' | 'CHEQUE' =
       data.paymentMethod === 'CASH' ? 'CASH' : data.paymentMethod === 'CHEQUE' ? 'CHEQUE' : 'BANK_TRANSFER';
 
+    const nowIso = new Date().toISOString();
+    const nextId =
+      this.dbState.purchasePayments.length > 0
+        ? Math.max(...this.dbState.purchasePayments.map((p) => p.id)) + 1
+        : 1;
+    const paymentNumber = `PAY-1405-${1000 + nextId}`;
+    const resolvedSourceLabel =
+      data.sourceAccountOrBank || (sourceCashBoxId ? 'صندوق' : 'بانک');
+    const resolvedTrackingRef = data.trackingReference || paymentNumber;
+
     // Record treasury outflow with balance validation FIRST (throws if balance is insufficient, preventing partial updates)
-    this.createTreasuryTransaction(
+    const treasuryTx = this.createTreasuryTransaction(
       {
         txType: 'PAYMENT',
         dateJalali: data.paymentDateJalali || '1405/01/20',
@@ -9390,18 +9553,13 @@ export class FoundationStore {
         paymentMethod: paymentMethodMap,
         sourceCashBoxId,
         sourceBankAccountId,
-        notesFa: data.notesFa || `پرداخت به تأمین‌کننده (${supplier.fullName}) - پیگیری ${data.trackingReference}`,
+        notesFa:
+          data.notesFa ||
+          `پرداخت به تأمین‌کننده (${supplier.fullName}) ${invoice ? `بابت فاکتور خرید ${invoice.invoiceNumber} ` : ''}[${paymentNumber}] - پیگیری ${resolvedTrackingRef}`,
         skipPartyTx: true, // We append to partyTransactions below once
       },
       actorUserId
     );
-
-    const nowIso = new Date().toISOString();
-    const nextId =
-      this.dbState.purchasePayments.length > 0
-        ? Math.max(...this.dbState.purchasePayments.map((p) => p.id)) + 1
-        : 1;
-    const paymentNumber = `PAY-1405-${1000 + nextId}`;
 
     // Update invoice debt if linked
     if (invoice) {
@@ -9409,12 +9567,6 @@ export class FoundationStore {
       invoice.remainingDebtIrr -= amount;
       invoice.status = invoice.remainingDebtIrr === 0 ? 'PAID' : 'PARTIALLY_PAID';
       invoice.updatedAt = nowIso;
-    }
-
-    // Update supplier balance in Parties cache
-    if (supplier.transactionsSummary) {
-      supplier.transactionsSummary.totalPaymentsIrr += amount;
-      supplier.transactionsSummary.netBalanceIrr -= amount;
     }
 
     // Append to partyTransactions ONCE
@@ -9432,9 +9584,15 @@ export class FoundationStore {
       amountIrr: amount,
       dateJalali: data.paymentDateJalali || '1405/01/20',
       status: 'COMPLETED',
-      notesFa: `پرداخت وجه طی شماره پیگیری ${data.trackingReference} از ${data.sourceAccountOrBank}`,
+      notesFa: `پرداخت وجه طی شماره پیگیری ${resolvedTrackingRef} از ${resolvedSourceLabel}`,
       createdAt: nowIso,
     });
+
+    supplier.transactionsSummary = {
+      ...this.calculatePartyTransactionsSummary(supplier.id),
+      lastTransactionDateJalali: data.paymentDateJalali || '1405/01/20',
+    };
+    (supplier as any).currentBalanceIrr = supplier.transactionsSummary.netBalanceIrr;
 
     const paymentRecord: PurchasePaymentRecord = {
       id: nextId,
@@ -9446,8 +9604,9 @@ export class FoundationStore {
       paymentDateJalali: data.paymentDateJalali || '1405/01/20',
       amountIrr: amount,
       paymentMethod: data.paymentMethod || 'BANK_TRANSFER',
-      sourceAccountOrBank: data.sourceAccountOrBank,
-      trackingReference: data.trackingReference,
+      sourceAccountOrBank: resolvedSourceLabel,
+      trackingReference: resolvedTrackingRef,
+      treasuryTxId: treasuryTx.id,
       notesFa: data.notesFa || null,
       actorUserId,
       createdAt: nowIso,
@@ -9573,11 +9732,6 @@ export class FoundationStore {
       }
     }
 
-    // 2. Reduce supplier balance in Parties
-    if (supplier.transactionsSummary) {
-      supplier.transactionsSummary.netBalanceIrr -= totalReturnCreditIrr;
-    }
-
     const partyTxId =
       this.dbState.partyTransactions.length > 0
         ? Math.max(...this.dbState.partyTransactions.map((t) => t.id)) + 1
@@ -9595,6 +9749,12 @@ export class FoundationStore {
       notesFa: `برگشت کالا به تأمین‌کننده و کسر بستانکاری`,
       createdAt: nowIso,
     });
+
+    supplier.transactionsSummary = {
+      ...this.calculatePartyTransactionsSummary(supplier.id),
+      lastTransactionDateJalali: data.dateJalali || '1405/01/20',
+    };
+    (supplier as any).currentBalanceIrr = supplier.transactionsSummary.netBalanceIrr;
 
     const returnRecord: PurchaseReturnRecord = {
       id: nextId,
@@ -9897,7 +10057,8 @@ export class FoundationStore {
         }
       }
 
-      // Calculate unit COGS
+      // Calculate unit COGS using effective purchase cost (including inbound purchase & opening fallback)
+      const effectivePurchaseIrr = item ? this.getEffectivePurchasePriceIrr(item) : 0;
       let unitCogs = 0;
       if (isServiceLine) {
         unitCogs = 0;
@@ -9905,11 +10066,11 @@ export class FoundationStore {
         let totalSerialCost = 0;
         for (const sn of line.serialNumbers) {
           const sRecord = this.getSerialByNumber(sn);
-          totalSerialCost += sRecord?.unitCostIrr || item.purchasePriceIrr || 0;
+          totalSerialCost += sRecord?.unitCostIrr || effectivePurchaseIrr || 0;
         }
         unitCogs = totalSerialCost / qty;
       } else {
-        unitCogs = item.purchasePriceIrr || 0;
+        unitCogs = effectivePurchaseIrr || 0;
       }
 
       const lineNetPrice = (unitPrice - discount) * qty + vat;
@@ -9942,6 +10103,8 @@ export class FoundationStore {
         installerTitleFa: (line as any).installerTitleFa || null,
         installerWageIrr: Number((line as any).installerWageIrr) || 0,
         additionalExpensesIrr: Number((line as any).additionalExpensesIrr) || 0,
+        installationJobId: (line as any).installationJobId ?? null,
+        installationJobCode: (line as any).installationJobCode ?? null,
       } as any);
     }
 
@@ -10092,6 +10255,7 @@ export class FoundationStore {
       ...this.calculatePartyTransactionsSummary(customer.id),
       lastTransactionDateJalali: data.dateJalali || '1405/01/20',
     };
+    (customer as any).currentBalanceIrr = customer.transactionsSummary.netBalanceIrr;
 
     // 3c. If any service line has an installer wage or additional expenses, credit installer party account
     for (const line of data.lines) {
@@ -10130,6 +10294,7 @@ export class FoundationStore {
             ...this.calculatePartyTransactionsSummary(installer.id),
             lastTransactionDateJalali: data.dateJalali || '1405/01/20',
           };
+          (installer as any).currentBalanceIrr = installer.transactionsSummary.netBalanceIrr;
         }
       }
     }
@@ -10205,6 +10370,7 @@ export class FoundationStore {
               const instParty = this.dbState.parties.find((p) => p.id === instId);
               if (instParty) {
                 instParty.transactionsSummary = this.calculatePartyTransactionsSummary(instParty.id);
+                (instParty as any).currentBalanceIrr = instParty.transactionsSummary.netBalanceIrr;
               }
             }
           }
@@ -10263,6 +10429,8 @@ export class FoundationStore {
         installerTitleFa?: string | null;
         installerWageIrr?: number;
         additionalExpensesIrr?: number;
+        installationJobId?: number | null;
+        installationJobCode?: string | null;
       }>;
       paidAmountIrr?: number;
       paymentDetails?: {
@@ -10274,7 +10442,8 @@ export class FoundationStore {
       mergedServiceTicketIds?: number[];
       mergedInstallationJobIds?: number[];
     },
-    actorUserId: number = 1
+    actorUserId: number = 1,
+    options: { skipJobSync?: boolean } = {}
   ): SalesInvoiceRecord {
     const invIndex = (this.dbState.salesInvoices || []).findIndex((i) => i.id === invoiceId);
     if (invIndex === -1) {
@@ -10330,8 +10499,10 @@ export class FoundationStore {
       const linkedReceiptRefs = new Set(linkedReceipts.map((r) => r.receiptNumber));
       this.dbState.salesReceipts = (this.dbState.salesReceipts || []).filter((r) => r.salesInvoiceId !== invoiceId);
 
-      // Reverse treasury receipts associated with this invoice
+      // Reverse treasury receipts associated with this invoice (remember previous accounts so recreation preserves them)
       const matchingTreasuryIds = new Set<number>();
+      let prevBankAccountId: number | undefined;
+      let prevCashBoxId: number | undefined;
       for (const tx of this.dbState.treasuryTransactions || []) {
         if (
           tx.txType === 'RECEIPT' &&
@@ -10340,10 +10511,12 @@ export class FoundationStore {
           tx.notesFa.includes(oldInvoice.invoiceNumber)
         ) {
           if (tx.targetCashBoxId) {
+            prevCashBoxId = tx.targetCashBoxId;
             const box = this.dbState.cashBoxes.find((c) => c.id === tx.targetCashBoxId);
             if (box) box.balanceIrr -= tx.amountIrr;
           }
           if (tx.targetBankAccountId) {
+            prevBankAccountId = tx.targetBankAccountId;
             const bank = this.dbState.bankAccounts.find((b) => b.id === tx.targetBankAccountId);
             if (bank) bank.balanceIrr -= tx.amountIrr;
           }
@@ -10427,6 +10600,7 @@ export class FoundationStore {
           }
         }
 
+        const effectivePurchaseIrr = item ? this.getEffectivePurchasePriceIrr(item) : 0;
         let unitCogs = 0;
         if (isServiceLine) {
           unitCogs = 0;
@@ -10434,11 +10608,11 @@ export class FoundationStore {
           let totalSerialCost = 0;
           for (const sn of line.serialNumbers) {
             const sRecord = this.getSerialByNumber(sn);
-            totalSerialCost += sRecord?.unitCostIrr || item.purchasePriceIrr || 0;
+            totalSerialCost += sRecord?.unitCostIrr || effectivePurchaseIrr || 0;
           }
           unitCogs = totalSerialCost / qty;
         } else {
-          unitCogs = item.purchasePriceIrr || 0;
+          unitCogs = effectivePurchaseIrr || 0;
         }
 
         const lineNetPrice = (unitPrice - discount) * qty + vat;
@@ -10447,6 +10621,12 @@ export class FoundationStore {
         totalDiscountIrr += discount * qty;
         totalVatIrr += vat;
         totalCogsIrr += lineCogs;
+
+        const inferredJobCode = this.getInvoiceLineJobCode(line);
+        const inferredJob =
+          inferredJobCode
+            ? (this.dbState.installationJobs || []).find((j) => j.jobCode === inferredJobCode)
+            : undefined;
 
         processedLines.push({
           id: processedLines.length + 1,
@@ -10470,6 +10650,8 @@ export class FoundationStore {
           installerTitleFa: line.installerTitleFa || null,
           installerWageIrr: Number(line.installerWageIrr) || 0,
           additionalExpensesIrr: Number(line.additionalExpensesIrr) || 0,
+          installationJobId: (line as any).installationJobId ?? inferredJob?.id ?? null,
+          installationJobCode: (line as any).installationJobCode ?? inferredJobCode ?? null,
         } as any);
       }
 
@@ -10579,6 +10761,10 @@ export class FoundationStore {
         });
 
         const isBank = payMethod === 'POS' || payMethod === 'BANK_TRANSFER';
+        const resolvedBankId =
+          (data as any).targetBankAccountId || prevBankAccountId || this.dbState.bankAccounts[0]?.id || 1;
+        const resolvedCashId =
+          (data as any).targetCashBoxId || prevCashBoxId || this.dbState.cashBoxes[0]?.id || 1;
         if ((payMethod as string) !== 'CHEQUE' && (payMethod as string) !== 'INSTALLMENT' && (payMethod as string) !== 'CREDIT') {
           this.createTreasuryTransaction(
             {
@@ -10587,8 +10773,8 @@ export class FoundationStore {
               partyId: customer.id,
               amountIrr: paidAmountIrr,
               paymentMethod: payMethod as any,
-              targetBankAccountId: isBank ? 1 : undefined,
-              targetCashBoxId: !isBank ? 1 : undefined,
+              targetBankAccountId: isBank ? resolvedBankId : undefined,
+              targetCashBoxId: !isBank ? resolvedCashId : undefined,
               notesFa: `دریافت وجه هنگام ویرایش فاکتور فروش ${oldInvoice.invoiceNumber}`,
               skipPartyTx: true,
             },
@@ -10602,7 +10788,7 @@ export class FoundationStore {
               partyId: customer.id,
               amountIrr: paidAmountIrr,
               paymentMethod: 'CASH',
-              targetCashBoxId: 1,
+              targetCashBoxId: resolvedCashId,
               notesFa: `پیش‌دریافت نقدی هنگام ویرایش فاکتور نسیه ${oldInvoice.invoiceNumber}`,
               skipPartyTx: true,
             },
@@ -10651,11 +10837,13 @@ export class FoundationStore {
       const oldCustomer = this.dbState.parties.find((p) => p.id === oldInvoice.customerId);
       if (oldCustomer) {
         oldCustomer.transactionsSummary = this.calculatePartyTransactionsSummary(oldCustomer.id);
+        (oldCustomer as any).currentBalanceIrr = oldCustomer.transactionsSummary.netBalanceIrr;
       }
       customer.transactionsSummary = {
         ...this.calculatePartyTransactionsSummary(customer.id),
         lastTransactionDateJalali: effectiveDate,
       };
+      (customer as any).currentBalanceIrr = customer.transactionsSummary.netBalanceIrr;
       for (const instId of affectedInstallerIds) {
         const installer = this.dbState.parties.find((p) => p.id === instId);
         if (installer) {
@@ -10663,6 +10851,7 @@ export class FoundationStore {
             ...this.calculatePartyTransactionsSummary(installer.id),
             lastTransactionDateJalali: effectiveDate,
           };
+          (installer as any).currentBalanceIrr = installer.transactionsSummary.netBalanceIrr;
         }
       }
 
@@ -10721,6 +10910,7 @@ export class FoundationStore {
                 const instParty = this.dbState.parties.find((p) => p.id === instId);
                 if (instParty) {
                   instParty.transactionsSummary = this.calculatePartyTransactionsSummary(instParty.id);
+                  (instParty as any).currentBalanceIrr = instParty.transactionsSummary.netBalanceIrr;
                 }
               }
             }
@@ -10730,6 +10920,58 @@ export class FoundationStore {
             job.completedDateJalali = effectiveDate;
             job.updatedAt = nowIso;
           }
+        }
+      }
+
+      // Bidirectional sync with linked InstallationJobs when invoice was edited directly
+      if (!options?.skipJobSync) {
+        const mergedSet = new Set((data.mergedInstallationJobIds || []).map((id) => Number(id)));
+        const referencedCodes = new Set<string>();
+        for (const l of [...(oldInvoice.lines || []), ...processedLines]) {
+          const jc = this.getInvoiceLineJobCode(l);
+          if (jc) referencedCodes.add(jc);
+        }
+        for (const job of this.dbState.installationJobs || []) {
+          if (mergedSet.has(job.id)) continue;
+          const isLinked = job.salesInvoiceId === invoiceId || referencedCodes.has(job.jobCode);
+          if (!isLinked) continue;
+          const matchingLines = processedLines.filter((l) => this.getInvoiceLineJobCode(l) === job.jobCode);
+          if (matchingLines.length === 0) {
+            if (job.salesInvoiceId === invoiceId) {
+              job.salesInvoiceId = null;
+              job.invoiceNumber = null;
+              job.updatedAt = nowIso;
+            }
+            continue;
+          }
+          const linesTotal = matchingLines.reduce((s, l) => s + (Number(l.netPriceIrr) || 0), 0);
+          const instLine = matchingLines.find((l) => l.installerId);
+          job.salesInvoiceId = updatedRecord.id;
+          job.invoiceNumber = updatedRecord.invoiceNumber;
+          job.customerId = customer.id;
+          job.customerTitleFa = customer.fullName;
+          job.installerId = instLine?.installerId || null;
+          job.installerTitleFa = instLine?.installerTitleFa || null;
+          job.totalCostIrr = linesTotal;
+          job.serviceFeeIrr = Math.max(0, linesTotal - (job.additionalExpensesIrr || 0));
+          job.remainingBalanceIrr = Math.max(0, job.totalCostIrr - (job.paidAmountIrr || 0));
+          const hasItemizedLines = matchingLines.some(
+            (l) => !String(l.itemTitleFa || '').startsWith('خدمات نصب و ')
+          );
+          if (hasItemizedLines) {
+            const jobSuffix = new RegExp(`\\s*\\(${job.jobCode.replace(/[-]/g, '\\-')}\\)\\s*$`);
+            job.items = matchingLines
+              .filter((l) => !String(l.itemTitleFa || '').startsWith('خدمات نصب و اجرا'))
+              .map((l) => ({
+                itemId: Number(l.itemId) || 0,
+                itemTitleFa: String(l.itemTitleFa || '').replace(jobSuffix, '').trim(),
+                quantity: Number(l.quantity) || 1,
+                unitFa: l.unitNameFa || 'مورد',
+                unitPriceIrr: Number(l.unitPriceIrr) || 0,
+                totalPriceIrr: Number(l.netPriceIrr) || 0,
+              }));
+          }
+          job.updatedAt = nowIso;
         }
       }
 
@@ -11114,23 +11356,6 @@ export class FoundationStore {
       invoice.updatedAt = nowIso;
     }
 
-    if (!customer.transactionsSummary) {
-      customer.transactionsSummary = {
-        totalSalesCount: 0,
-        totalSalesIrr: 0,
-        totalPurchasesCount: 0,
-        totalPurchasesIrr: 0,
-        totalReceiptsIrr: 0,
-        totalPaymentsIrr: 0,
-        activeProjectsCount: 0,
-        netBalanceIrr: 0,
-        lastTransactionDateJalali: data.paymentDateJalali || '1405/01/20',
-      };
-    }
-    customer.transactionsSummary.totalReceiptsIrr += amount;
-    customer.transactionsSummary.netBalanceIrr -= amount;
-    customer.transactionsSummary.lastTransactionDateJalali = data.paymentDateJalali || '1405/01/20';
-
     const partyTxId =
       this.dbState.partyTransactions.length > 0
         ? Math.max(...this.dbState.partyTransactions.map((t) => t.id)) + 1
@@ -11148,6 +11373,15 @@ export class FoundationStore {
       notesFa: `دریافت وجه عطف به رسید [${receiptNumber}] ${invoice ? `بابت فاکتور ${invoice.invoiceNumber}` : ''}`,
       createdAt: nowIso,
     });
+
+    const customerParty = this.dbState.parties.find((p) => p.id === customer.id);
+    if (customerParty) {
+      customerParty.transactionsSummary = {
+        ...this.calculatePartyTransactionsSummary(customerParty.id),
+        lastTransactionDateJalali: data.paymentDateJalali || '1405/01/20',
+      };
+      (customerParty as any).currentBalanceIrr = customerParty.transactionsSummary.netBalanceIrr;
+    }
 
     this.dbState.salesReceipts.push(record);
     this.saveDbState();
@@ -11312,10 +11546,6 @@ export class FoundationStore {
     }
 
     // 2. Adjust Customer Financial Credit & Summary
-    if (customer.transactionsSummary) {
-      customer.transactionsSummary.netBalanceIrr -= totalRefundAmountIrr;
-    }
-
     const partyTxId =
       this.dbState.partyTransactions.length > 0
         ? Math.max(...this.dbState.partyTransactions.map((t) => t.id)) + 1
@@ -11333,6 +11563,15 @@ export class FoundationStore {
       notesFa: `برگشت از فروش [${returnNumber}] - بستانکار شدن مشتری بابت مرجوعی کالا`,
       createdAt: nowIso,
     });
+
+    const customerParty = this.dbState.parties.find((p) => p.id === customer.id);
+    if (customerParty) {
+      customerParty.transactionsSummary = {
+        ...this.calculatePartyTransactionsSummary(customerParty.id),
+        lastTransactionDateJalali: data.dateJalali || '1405/01/20',
+      };
+      (customerParty as any).currentBalanceIrr = customerParty.transactionsSummary.netBalanceIrr;
+    }
 
     const record: SalesReturnRecord = {
       id: nextId,
@@ -11386,16 +11625,24 @@ export class FoundationStore {
       throw new Error(`فاکتور [${invoice.invoiceNumber}] قبلاً لغو شده است.`);
     }
 
-    // Automatically execute sales return to restore inventory & serials
-    if (invoice.lines && invoice.lines.length > 0) {
+    const nowIso = new Date().toISOString();
+    const physicalLines = (invoice.lines || []).filter(
+      (l) => !l.skipInventoryMovement && !l.isService && Number(l.itemId) > 0
+    );
+    const serviceLines = (invoice.lines || []).filter(
+      (l) => l.skipInventoryMovement || l.isService || Number(l.itemId) <= 0
+    );
+
+    // 1. Automatically execute sales return ONLY for physical inventory lines
+    if (physicalLines.length > 0) {
       this.createSalesReturn(
         {
           salesInvoiceId: invoice.id,
           targetWarehouseId: invoice.sourceWarehouseId,
-          lines: invoice.lines.map((l) => ({
+          lines: physicalLines.map((l) => ({
             itemId: l.itemId,
             quantity: l.quantity,
-            unitRefundIrr: l.netPriceIrr / l.quantity,
+            unitRefundIrr: l.quantity > 0 ? l.netPriceIrr / l.quantity : l.unitPriceIrr,
             serialNumbers: l.serialNumbers,
             reasonFa: `لغو رسمی فاکتور فروش: ${reasonFa}`,
           })),
@@ -11405,8 +11652,64 @@ export class FoundationStore {
       );
     }
 
+    // 2. Credit customer account for service lines & cancel invoice wage credits on installers
+    const serviceTotalIrr = serviceLines.reduce((sum, l) => sum + (Number(l.netPriceIrr) || 0), 0);
+    if (serviceTotalIrr > 0) {
+      const pTxId =
+        this.dbState.partyTransactions.length > 0
+          ? Math.max(...this.dbState.partyTransactions.map((t) => t.id)) + 1
+          : 1;
+      this.dbState.partyTransactions.push({
+        id: pTxId,
+        partyId: invoice.customerId,
+        recordType: 'RECEIPT',
+        referenceNumber: `CANCEL-${invoice.invoiceNumber}`,
+        titleFa: `برگشت خدمات بابت ابطال فاکتور ${invoice.invoiceNumber}`,
+        amountIrr: serviceTotalIrr,
+        dateJalali: invoice.dateJalali,
+        status: 'COMPLETED',
+        notesFa: `ابطال ردیف‌های خدماتی/نصب در فاکتور ${invoice.invoiceNumber}: ${reasonFa}`,
+        createdAt: nowIso,
+      });
+    }
+
+    const wageRef = `WAGE-${invoice.invoiceNumber}`;
+    const affectedInstallerIds = new Set<number>();
+    for (const t of this.dbState.partyTransactions || []) {
+      if (t.recordType === 'INSTALLATION_CREDIT' && t.referenceNumber === wageRef) {
+        affectedInstallerIds.add(t.partyId);
+      }
+    }
+    this.dbState.partyTransactions = (this.dbState.partyTransactions || []).filter(
+      (t) => !(t.recordType === 'INSTALLATION_CREDIT' && t.referenceNumber === wageRef)
+    );
+
+    const customerParty = (this.dbState.parties || []).find((p) => p.id === invoice.customerId);
+    if (customerParty) {
+      customerParty.transactionsSummary = this.calculatePartyTransactionsSummary(customerParty.id);
+      (customerParty as any).currentBalanceIrr = customerParty.transactionsSummary.netBalanceIrr;
+    }
+    for (const instId of affectedInstallerIds) {
+      const installerParty = (this.dbState.parties || []).find((p) => p.id === instId);
+      if (installerParty) {
+        installerParty.transactionsSummary = this.calculatePartyTransactionsSummary(installerParty.id);
+        (installerParty as any).currentBalanceIrr = installerParty.transactionsSummary.netBalanceIrr;
+      }
+    }
+
+    for (const job of this.dbState.installationJobs || []) {
+      if (job.salesInvoiceId === invoiceId) {
+        job.salesInvoiceId = null;
+        job.invoiceNumber = null;
+        if (job.status === 'COMPLETED') {
+          job.status = job.installerId ? 'ASSIGNED' : 'PENDING_ASSIGNMENT';
+        }
+        job.updatedAt = nowIso;
+      }
+    }
+
     invoice.status = 'CANCELLED';
-    invoice.updatedAt = new Date().toISOString();
+    invoice.updatedAt = nowIso;
     this.saveDbState();
 
     this.recordAuditLog({
@@ -11425,6 +11728,92 @@ export class FoundationStore {
   // ============================================================================
   // STAGE 7: INSTALLATION SERVICES & WORK ORDERS
   // ============================================================================
+
+  private getInvoiceLineJobCode(line: {
+    installationJobCode?: string | null;
+    itemTitleFa?: string | null;
+    notesFa?: string | null;
+  }): string | null {
+    if (line.installationJobCode && String(line.installationJobCode).trim()) {
+      return String(line.installationJobCode).trim();
+    }
+    const titleMatch = String(line.itemTitleFa || '').match(/\((INS-\d+-\d+)\)/i);
+    if (titleMatch) return titleMatch[1].toUpperCase();
+    const notesMatch = String(line.notesFa || '').match(/سفارش خدمات نصب\s+(INS-\d+-\d+)/i);
+    if (notesMatch) return notesMatch[1].toUpperCase();
+    return null;
+  }
+
+  private buildInstallationInvoiceLines(job: InstallationJobRecord): any[] {
+    const normalizedItems = (job.items || []).filter((it) => it && String(it.itemTitleFa || '').trim().length > 0);
+    const checklistSummary = normalizedItems
+      .filter((it) => !(Number(it.unitPriceIrr) > 0))
+      .map((it) => `${it.itemTitleFa} (${it.quantity} ${it.unitFa || 'عدد'})`)
+      .join('، ');
+    const pricedItems = normalizedItems.filter((it) => (Number(it.unitPriceIrr) || 0) > 0);
+    const pricedItemsTotal = pricedItems.reduce(
+      (sum, it) => sum + (Number(it.totalPriceIrr) || (Number(it.quantity) || 1) * (Number(it.unitPriceIrr) || 0)),
+      0
+    );
+    const totalCost = Number(job.totalCostIrr) || (Number(job.serviceFeeIrr) || 0) + (Number(job.additionalExpensesIrr) || 0);
+    const baseServiceAmount = Math.max(0, totalCost - pricedItemsTotal);
+    const lines: any[] = [];
+
+    if (baseServiceAmount > 0 || pricedItems.length === 0) {
+      const lineAmount = pricedItems.length === 0 ? totalCost : baseServiceAmount;
+      if (lineAmount > 0) {
+        lines.push({
+          itemId: 0,
+          itemTitleFa: `خدمات نصب و اجرا (${job.jobCode}): ${job.titleFa}`,
+          unitNameFa: 'مورد',
+          quantity: 1,
+          unitPriceIrr: lineAmount,
+          discountIrr: 0,
+          vatAmountIrr: 0,
+          isService: true,
+          skipInventoryMovement: true,
+          installerId: job.installerId || null,
+          installerTitleFa: job.installerTitleFa || null,
+          installerWageIrr: job.installerId
+            ? pricedItems.length === 0
+              ? Number(job.serviceFeeIrr) || 0
+              : lineAmount
+            : 0,
+          additionalExpensesIrr: job.installerId && pricedItems.length === 0 ? Number(job.additionalExpensesIrr) || 0 : 0,
+          installationJobId: job.id,
+          installationJobCode: job.jobCode,
+          notesFa: [job.locationAddressFa, checklistSummary ? `اقلام: ${checklistSummary}` : '']
+            .filter(Boolean)
+            .join(' | '),
+        });
+      }
+    }
+
+    for (const it of pricedItems) {
+      const itemTotal =
+        Number(it.totalPriceIrr) || (Number(it.quantity) || 1) * (Number(it.unitPriceIrr) || 0);
+      lines.push({
+        itemId: Number(it.itemId) || 0,
+        itemTitleFa: `${it.itemTitleFa} (${job.jobCode})`,
+        unitNameFa: it.unitFa || 'مورد',
+        quantity: Number(it.quantity) || 1,
+        unitPriceIrr: Number(it.unitPriceIrr) || 0,
+        discountIrr: 0,
+        vatAmountIrr: 0,
+        isService: true,
+        skipInventoryMovement: true,
+        installerId: job.installerId || null,
+        installerTitleFa: job.installerTitleFa || null,
+        installerWageIrr: job.installerId ? itemTotal : 0,
+        additionalExpensesIrr: 0,
+        installationJobId: job.id,
+        installationJobCode: job.jobCode,
+        notesFa: `سفارش خدمات نصب ${job.jobCode}: ${job.titleFa}`,
+      });
+    }
+
+    return lines;
+  }
 
   public getInstallationJobs(): InstallationJobRecord[] {
     return (this.dbState.installationJobs || []).sort((a, b) => b.id - a.id);
@@ -11527,64 +11916,7 @@ export class FoundationStore {
     this.dbState.installationJobs.push(record);
 
     if (invoice && totalCost > 0) {
-      const appendedLines: any[] = [];
-      if (normalizedItems.length > 0 && itemsTotal > 0) {
-        for (const it of normalizedItems) {
-          appendedLines.push({
-            itemId: it.itemId || 0,
-            itemTitleFa: `${it.itemTitleFa} (${jobCode})`,
-            unitNameFa: it.unitFa || 'مورد',
-            quantity: it.quantity,
-            unitPriceIrr: it.unitPriceIrr,
-            discountIrr: 0,
-            vatAmountIrr: 0,
-            isService: true,
-            skipInventoryMovement: true,
-            installerId: installer?.id || null,
-            installerTitleFa: installer?.fullName || null,
-            installerWageIrr: installer ? it.totalPriceIrr : 0,
-            additionalExpensesIrr: 0,
-            notesFa: `سفارش خدمات نصب ${jobCode}: ${data.titleFa}`,
-          });
-        }
-        const remainingDiff = Math.max(0, totalCost - itemsTotal);
-        if (remainingDiff > 0) {
-          appendedLines.push({
-            itemId: 0,
-            itemTitleFa: `خدمات نصب و اجرا (${jobCode}): ${data.titleFa}`,
-            unitNameFa: 'مورد',
-            quantity: 1,
-            unitPriceIrr: remainingDiff,
-            discountIrr: 0,
-            vatAmountIrr: 0,
-            isService: true,
-            skipInventoryMovement: true,
-            installerId: installer?.id || null,
-            installerTitleFa: installer?.fullName || null,
-            installerWageIrr: installer ? remainingDiff : 0,
-            additionalExpensesIrr: 0,
-            notesFa: data.locationAddressFa,
-          });
-        }
-      } else {
-        appendedLines.push({
-          itemId: 0,
-          itemTitleFa: `خدمات نصب و تجهیزات (${jobCode}): ${data.titleFa}`,
-          unitNameFa: 'مورد',
-          quantity: 1,
-          unitPriceIrr: totalCost,
-          discountIrr: 0,
-          vatAmountIrr: 0,
-          isService: true,
-          skipInventoryMovement: true,
-          installerId: installer?.id || null,
-          installerTitleFa: installer?.fullName || null,
-          installerWageIrr: installer ? totalCost : 0,
-          additionalExpensesIrr: 0,
-          notesFa: data.locationAddressFa,
-        });
-      }
-
+      const appendedLines = this.buildInstallationInvoiceLines(record);
       if (appendedLines.length > 0) {
         this.updateSalesInvoice(
           invoice.id,
@@ -11598,7 +11930,8 @@ export class FoundationStore {
             paymentDetails: invoice.paymentDetails,
             notesFa: invoice.notesFa,
           },
-          actorUserId
+          actorUserId,
+          { skipJobSync: true }
         );
       }
     } else if (installer && totalCost > 0) {
@@ -11622,6 +11955,7 @@ export class FoundationStore {
         ...this.calculatePartyTransactionsSummary(installer.id),
         lastTransactionDateJalali: record.scheduledDateJalali,
       };
+      (installer as any).currentBalanceIrr = installer.transactionsSummary.netBalanceIrr;
     }
 
     this.saveDbState();
@@ -11637,6 +11971,113 @@ export class FoundationStore {
     });
 
     return record;
+  }
+
+  private syncInstallationJobFinancials(
+    job: InstallationJobRecord,
+    oldInstallerId: number | null | undefined,
+    oldCustomerId: number | null | undefined,
+    actorUserId: number = 1
+  ): void {
+    const nowIso = new Date().toISOString();
+    const affectedPartyIds = new Set<number>();
+    if (oldCustomerId) affectedPartyIds.add(oldCustomerId);
+    if (job.customerId) affectedPartyIds.add(job.customerId);
+    if (oldInstallerId) affectedPartyIds.add(oldInstallerId);
+    if (job.installerId) affectedPartyIds.add(job.installerId);
+
+    const linkedInvoice = job.salesInvoiceId ? this.getSalesInvoiceById(job.salesInvoiceId) : null;
+    if (linkedInvoice) {
+      const jobsOnInvoice = (this.dbState.installationJobs || []).filter(
+        (j) => j.salesInvoiceId === linkedInvoice.id
+      );
+      const isSingleJobLink = jobsOnInvoice.length <= 1;
+      const otherLines = (linkedInvoice.lines || []).filter((l) => {
+        const lineJobCode = this.getInvoiceLineJobCode(l);
+        if (lineJobCode === job.jobCode) return false;
+        if (isSingleJobLink && !lineJobCode && (l.isService || l.skipInventoryMovement)) return false;
+        return true;
+      });
+      const updatedJobLines = this.buildInstallationInvoiceLines(job);
+      const nextLines = [...otherLines, ...updatedJobLines];
+      if (nextLines.length === 0) {
+        this.deleteSalesInvoice(linkedInvoice.id, actorUserId);
+        job.salesInvoiceId = null;
+        job.invoiceNumber = null;
+      } else {
+        this.updateSalesInvoice(
+          linkedInvoice.id,
+          {
+            customerId: job.customerId,
+            sourceWarehouseId: linkedInvoice.sourceWarehouseId,
+            dateJalali: linkedInvoice.dateJalali,
+            dueDateJalali: linkedInvoice.dueDateJalali,
+            lines: nextLines as any,
+            paidAmountIrr: linkedInvoice.paidAmountIrr,
+            paymentDetails: linkedInvoice.paymentDetails,
+            notesFa: linkedInvoice.notesFa,
+          },
+          actorUserId,
+          { skipJobSync: true }
+        );
+      }
+    } else {
+      const jobWageRef = `WAGE-${job.jobCode}`;
+      for (const t of this.dbState.partyTransactions || []) {
+        if (t.recordType === 'INSTALLATION_CREDIT' && t.referenceNumber === jobWageRef) {
+          affectedPartyIds.add(t.partyId);
+        }
+      }
+      this.dbState.partyTransactions = (this.dbState.partyTransactions || []).filter(
+        (t) => !(t.recordType === 'INSTALLATION_CREDIT' && t.referenceNumber === jobWageRef)
+      );
+
+      if (job.installerId && (job.totalCostIrr || 0) > 0) {
+        const installer = (this.dbState.parties || []).find((p) => p.id === job.installerId);
+        if (installer) {
+          const instTxId =
+            this.dbState.partyTransactions.length > 0
+              ? Math.max(...this.dbState.partyTransactions.map((t) => t.id)) + 1
+              : 1;
+          this.dbState.partyTransactions.push({
+            id: instTxId,
+            partyId: installer.id,
+            recordType: 'INSTALLATION_CREDIT' as any,
+            referenceNumber: jobWageRef,
+            titleFa: `بستانکاری خدمات نصب و تجهیزات متفرقه (${job.jobCode})`,
+            amountIrr: job.totalCostIrr,
+            dateJalali: job.scheduledDateJalali || '1405/01/25',
+            status: 'COMPLETED',
+            notesFa: `ثبت جمع کل سفارش نصب «${job.titleFa}» به حساب نصاب «${installer.fullName}»`,
+            createdAt: nowIso,
+          });
+        }
+      }
+
+      const hadInstallDoc = (this.dbState.accountingDocuments || []).some(
+        (d) => d.sourceDocType === 'INSTALLATION_JOB' && Number(d.sourceDocId) === job.id
+      );
+      if (hadInstallDoc) {
+        this.dbState.accountingDocuments = (this.dbState.accountingDocuments || []).filter(
+          (d) => !(d.sourceDocType === 'INSTALLATION_JOB' && Number(d.sourceDocId) === job.id)
+        );
+        if (this.isDoubleEntryAccountingEnabled() && (job.totalCostIrr || 0) > 0) {
+          try {
+            this.generateAccountingDocFromInstallationJob(job.id, actorUserId);
+          } catch (err: unknown) {
+            console.warn('Accounting voucher regeneration for installation job failed:', err);
+          }
+        }
+      }
+    }
+
+    for (const pid of affectedPartyIds) {
+      const party = (this.dbState.parties || []).find((p) => p.id === pid);
+      if (party) {
+        party.transactionsSummary = this.calculatePartyTransactionsSummary(party.id);
+        (party as any).currentBalanceIrr = party.transactionsSummary.netBalanceIrr;
+      }
+    }
   }
 
   public updateInstallationJobStatus(
@@ -11655,18 +12096,24 @@ export class FoundationStore {
       throw new Error(`سفارش نصب با شناسه [${data.jobId}] یافت نشد.`);
     }
 
-    if (data.installerId) {
-      const installer = this.getParties().find((p) => p.id === data.installerId);
-      if (installer) {
-        job.installerId = installer.id;
-        job.installerTitleFa = installer.fullName;
+    const oldInstallerId = job.installerId;
+    if (data.installerId !== undefined) {
+      if (data.installerId) {
+        const installer = this.getParties().find((p) => p.id === Number(data.installerId));
+        if (installer) {
+          job.installerId = installer.id;
+          job.installerTitleFa = installer.fullName;
+        }
+      } else {
+        job.installerId = null;
+        job.installerTitleFa = null;
       }
     }
 
     if (data.status) {
       job.status = data.status;
       if (data.status === 'COMPLETED') {
-        job.completedDateJalali = data.completedDateJalali || '1405/01/25';
+        job.completedDateJalali = data.completedDateJalali || job.completedDateJalali || '1405/01/25';
       }
     }
 
@@ -11675,11 +12122,12 @@ export class FoundationStore {
       job.remainingBalanceIrr = Math.max(0, job.totalCostIrr - job.paidAmountIrr);
     }
 
-    if (data.notesFa) {
+    if (data.notesFa !== undefined) {
       job.notesFa = data.notesFa;
     }
 
     job.updatedAt = new Date().toISOString();
+    this.syncInstallationJobFinancials(job, oldInstallerId, job.customerId, actorUserId);
     this.saveDbState();
 
     this.recordAuditLog({
@@ -11716,6 +12164,9 @@ export class FoundationStore {
       throw new Error(`سفارش خدمات/نصب با شناسه [${jobId}] یافت نشد.`);
     }
 
+    const oldCustomerId = job.customerId;
+    const oldInstallerId = job.installerId;
+
     if (data.customerId !== undefined && Number(data.customerId) !== job.customerId) {
       const customer = this.getParties().find((p) => p.id === Number(data.customerId));
       if (!customer) throw new Error(`مشتری با شناسه [${data.customerId}] یافت نشد.`);
@@ -11737,11 +12188,6 @@ export class FoundationStore {
     }
 
     if (data.titleFa !== undefined) job.titleFa = data.titleFa;
-    if (data.serviceFeeIrr !== undefined) job.serviceFeeIrr = Number(data.serviceFeeIrr) || 0;
-    if (data.additionalExpensesIrr !== undefined) job.additionalExpensesIrr = Number(data.additionalExpensesIrr) || 0;
-    if (data.locationAddressFa !== undefined) job.locationAddressFa = data.locationAddressFa;
-    if (data.scheduledDateJalali !== undefined) job.scheduledDateJalali = data.scheduledDateJalali;
-    if (data.status !== undefined) job.status = data.status;
     if (data.items !== undefined) {
       job.items = Array.isArray(data.items)
         ? data.items
@@ -11760,11 +12206,30 @@ export class FoundationStore {
             })
         : [];
     }
+    const itemsTotal = (job.items || []).reduce(
+      (sum, it) => sum + (Number(it.totalPriceIrr) || (Number(it.quantity) || 1) * (Number(it.unitPriceIrr) || 0)),
+      0
+    );
+
+    if (data.serviceFeeIrr !== undefined) {
+      job.serviceFeeIrr = Number(data.serviceFeeIrr) || 0;
+    } else if (data.items !== undefined && itemsTotal > 0) {
+      job.serviceFeeIrr = itemsTotal;
+    }
+    if (data.additionalExpensesIrr !== undefined) {
+      job.additionalExpensesIrr = Number(data.additionalExpensesIrr) || 0;
+    }
+    if (data.locationAddressFa !== undefined) job.locationAddressFa = data.locationAddressFa;
+    if (data.scheduledDateJalali !== undefined) job.scheduledDateJalali = data.scheduledDateJalali;
+    if (data.status !== undefined) job.status = data.status;
     if (data.notesFa !== undefined) job.notesFa = data.notesFa;
 
-    job.totalCostIrr = (job.serviceFeeIrr || 0) + (job.additionalExpensesIrr || 0);
+    const feePlusExtra = (job.serviceFeeIrr || 0) + (job.additionalExpensesIrr || 0);
+    job.totalCostIrr = feePlusExtra > 0 ? feePlusExtra : itemsTotal;
     job.remainingBalanceIrr = Math.max(0, job.totalCostIrr - (job.paidAmountIrr || 0));
     job.updatedAt = new Date().toISOString();
+
+    this.syncInstallationJobFinancials(job, oldInstallerId, oldCustomerId, actorUserId);
 
     this.saveDbState();
     this.recordAuditLog({
@@ -11803,62 +12268,7 @@ export class FoundationStore {
     const defaultWarehouseId = this.getWarehouses()[0]?.id || 1;
     const lines: any[] = [];
     for (const j of jobs) {
-      const checklistSummary =
-        Array.isArray(j.items) && j.items.length > 0
-          ? j.items
-              .filter((it) => !(Number(it.unitPriceIrr) > 0))
-              .map((it) => `${it.itemTitleFa} (${it.quantity} ${it.unitFa || 'عدد'})`)
-              .join('، ')
-          : '';
-      const pricedItems = (j.items || []).filter((it) => (Number(it.unitPriceIrr) || 0) > 0);
-      const pricedItemsTotal = pricedItems.reduce(
-        (sum, it) => sum + (Number(it.totalPriceIrr) || (Number(it.quantity) || 1) * (Number(it.unitPriceIrr) || 0)),
-        0
-      );
-      const baseServiceAmount = Math.max(0, (j.totalCostIrr || 0) - pricedItemsTotal);
-
-      if (baseServiceAmount > 0 || pricedItems.length === 0) {
-        const lineAmount = pricedItems.length === 0 ? j.totalCostIrr : baseServiceAmount;
-        lines.push({
-          itemId: 0,
-          itemTitleFa: `خدمات نصب و اجرا (${j.jobCode}): ${j.titleFa}`,
-          unitNameFa: 'مورد',
-          quantity: 1,
-          unitPriceIrr: lineAmount,
-          discountIrr: 0,
-          vatAmountIrr: 0,
-          isService: true,
-          skipInventoryMovement: true,
-          installerId: j.installerId || null,
-          installerTitleFa: j.installerTitleFa || null,
-          installerWageIrr: pricedItems.length === 0 ? Number(j.serviceFeeIrr) || 0 : lineAmount,
-          additionalExpensesIrr: pricedItems.length === 0 ? Number(j.additionalExpensesIrr) || 0 : 0,
-          notesFa: [j.locationAddressFa, checklistSummary ? `اقلام: ${checklistSummary}` : '']
-            .filter(Boolean)
-            .join(' | '),
-        });
-      }
-
-      for (const it of pricedItems) {
-        const itemTotal =
-          Number(it.totalPriceIrr) || (Number(it.quantity) || 1) * (Number(it.unitPriceIrr) || 0);
-        lines.push({
-          itemId: it.itemId || 0,
-          itemTitleFa: `${it.itemTitleFa} (${j.jobCode})`,
-          unitNameFa: it.unitFa || 'مورد',
-          quantity: Number(it.quantity) || 1,
-          unitPriceIrr: Number(it.unitPriceIrr) || 0,
-          discountIrr: 0,
-          vatAmountIrr: 0,
-          isService: true,
-          skipInventoryMovement: true,
-          installerId: j.installerId || null,
-          installerTitleFa: j.installerTitleFa || null,
-          installerWageIrr: j.installerId ? itemTotal : 0,
-          additionalExpensesIrr: 0,
-          notesFa: `سفارش خدمات نصب ${j.jobCode}: ${j.titleFa}`,
-        });
-      }
+      lines.push(...this.buildInstallationInvoiceLines(j));
     }
 
     const salesInvoice = this.createSalesInvoice(
@@ -12213,33 +12623,6 @@ export class FoundationStore {
 
     this.dbState.treasuryTransactions.push(record);
 
-    if (data.partyId && !data.skipPartyTx) {
-      const party = this.dbState.parties.find((p) => p.id === data.partyId);
-      if (party) {
-        if (!party.transactionsSummary) {
-          party.transactionsSummary = {
-            totalSalesCount: 0,
-            totalSalesIrr: 0,
-            totalPurchasesCount: 0,
-            totalPurchasesIrr: 0,
-            totalReceiptsIrr: 0,
-            totalPaymentsIrr: 0,
-            activeProjectsCount: 0,
-            netBalanceIrr: 0,
-            lastTransactionDateJalali: data.dateJalali || '1405/01/25',
-          };
-        }
-        if (data.txType === 'RECEIPT') {
-          party.transactionsSummary.totalReceiptsIrr += amount;
-          party.transactionsSummary.netBalanceIrr -= amount;
-        } else if (data.txType === 'PAYMENT') {
-          party.transactionsSummary.totalPaymentsIrr += amount;
-          party.transactionsSummary.netBalanceIrr -= amount;
-        }
-        party.transactionsSummary.lastTransactionDateJalali = data.dateJalali || '1405/01/25';
-      }
-    }
-
     if (data.partyId && !data.skipPartyTx && (data.txType === 'RECEIPT' || data.txType === 'PAYMENT')) {
       const partyTxId =
         this.dbState.partyTransactions.length > 0
@@ -12264,6 +12647,15 @@ export class FoundationStore {
         notesFa: data.notesFa || null,
         createdAt: nowIso,
       });
+
+      const party = this.dbState.parties.find((p) => p.id === data.partyId);
+      if (party) {
+        party.transactionsSummary = {
+          ...this.calculatePartyTransactionsSummary(party.id),
+          lastTransactionDateJalali: data.dateJalali || '1405/01/25',
+        };
+        (party as any).currentBalanceIrr = party.transactionsSummary.netBalanceIrr;
+      }
     }
 
     this.saveDbState();
@@ -12386,7 +12778,7 @@ export class FoundationStore {
     const bankAccountId = data.sourceBankAccountId || (!isCash ? (this.dbState.bankAccounts[0]?.id || 1) : undefined);
 
     // Automatically record treasury expense transaction & deduct balance
-    this.createTreasuryTransaction(
+    const treasuryTx = this.createTreasuryTransaction(
       {
         txType: 'EXPENSE',
         dateJalali: record.dateJalali,
@@ -12395,10 +12787,11 @@ export class FoundationStore {
         sourceCashBoxId: isCash ? cashBoxId : undefined,
         sourceBankAccountId: !isCash ? bankAccountId : undefined,
         costCenterId: data.costCenterId,
-        notesFa: `هزینه عملیاتی [${record.categoryFa}] - ${record.titleFa}`,
+        notesFa: `هزینه عملیاتی [${expenseCode}] [${record.categoryFa}] - ${record.titleFa}`,
       },
       actorUserId
     );
+    record.treasuryTxId = treasuryTx.id;
 
     this.dbState.operationalExpenses.push(record);
     this.saveDbState();
@@ -12465,7 +12858,7 @@ export class FoundationStore {
     const isCash = record.receiptMethod === 'CASH';
 
     // Automatically record treasury receipt transaction & increase balance
-    this.createTreasuryTransaction(
+    const treasuryTx = this.createTreasuryTransaction(
       {
         txType: 'RECEIPT',
         dateJalali: record.dateJalali,
@@ -12473,10 +12866,11 @@ export class FoundationStore {
         paymentMethod: record.receiptMethod,
         targetBankAccountId: !isCash ? (data.targetBankAccountId || 1) : undefined,
         targetCashBoxId: isCash ? (data.targetCashBoxId || 1) : undefined,
-        notesFa: `درآمد متفرقه [${record.categoryFa}] - ${record.titleFa}`,
+        notesFa: `درآمد متفرقه [${incomeCode}] [${record.categoryFa}] - ${record.titleFa}`,
       },
       actorUserId
     );
+    record.treasuryTxId = treasuryTx.id;
 
     this.dbState.operationalIncomes.push(record);
     this.saveDbState();
@@ -12909,7 +13303,10 @@ export class FoundationStore {
     const totalInvoiceAmount = invoice.totalInvoiceAmountIrr;
     const paidAmount = invoice.paidAmountIrr;
     const remainingAmount = invoice.remainingBalanceIrr;
-    const totalCostOfGoods = invoice.totalCogsIrr || Math.round(totalInvoiceAmount * 0.75); // COGS
+    const hasPhysicalLines = (invoice.lines || []).some(
+      (l) => !l.skipInventoryMovement && !l.isService && Number(l.itemId) > 0
+    );
+    const totalCostOfGoods = hasPhysicalLines ? (Number(invoice.totalCogsIrr) || 0) : 0; // Actual physical COGS only
 
     const lines: Array<{
       accountCode: string;
@@ -13123,8 +13520,7 @@ export class FoundationStore {
     const liquidAccountCode = isBank ? '10102' : '10101';
     const liquidAccountTitle = isBank ? 'حساب‌های جاری بانکی' : 'صندوق‌های فروشگاه و دفتر مرکزی';
 
-    if (tx.txType === 'RECEIPT') {
-      // Debit: Bank/Cash, Credit: Customer (Debtor)
+    if (tx.txType === 'RECEIPT' || tx.txType === 'INCOME') {
       lines.push({
         accountCode: liquidAccountCode,
         accountTitleFa: liquidAccountTitle,
@@ -13136,16 +13532,29 @@ export class FoundationStore {
         descriptionFa: `وصول وجه نقد/حواله طبق سند ${tx.txNumber}`,
       });
 
-      lines.push({
-        accountCode: '10301',
-        accountTitleFa: 'بدهکاران تجاری - خریداران حقیقی و پروژه‌ای',
-        detailType: 'PARTY',
-        detailId: tx.partyId || null,
-        detailTitleFa: tx.partyNameFa || 'مشتری',
-        debitIrr: 0,
-        creditIrr: tx.amountIrr,
-        descriptionFa: `بستانکاری طرف‌حساب بابت دریافت وجه (${tx.partyNameFa || 'مشتری'})`,
-      });
+      if (tx.partyId && tx.txType === 'RECEIPT') {
+        lines.push({
+          accountCode: '10301',
+          accountTitleFa: 'بدهکاران تجاری - خریداران حقیقی و پروژه‌ای',
+          detailType: 'PARTY',
+          detailId: tx.partyId,
+          detailTitleFa: tx.partyNameFa || 'مشتری',
+          debitIrr: 0,
+          creditIrr: tx.amountIrr,
+          descriptionFa: `بستانکاری طرف‌حساب بابت دریافت وجه (${tx.partyNameFa || 'مشتری'})`,
+        });
+      } else {
+        lines.push({
+          accountCode: '60201',
+          accountTitleFa: 'درآمد خدمات و درآمدهای متفرقه عملیاتی',
+          detailType: 'COST_CENTER',
+          detailId: null,
+          detailTitleFa: 'درآمد عملیاتی',
+          debitIrr: 0,
+          creditIrr: tx.amountIrr,
+          descriptionFa: tx.notesFa || `درآمد طبق سند خزانه ${tx.txNumber}`,
+        });
+      }
     } else if (tx.txType === 'PAYMENT') {
       // Debit: Supplier (Creditor), Credit: Bank/Cash
       lines.push({
@@ -13169,28 +13578,52 @@ export class FoundationStore {
         creditIrr: tx.amountIrr,
         descriptionFa: `خروج وجه نقد/بانک بابت پرداخت سند ${tx.txNumber}`,
       });
-    } else {
-      // TRANSFER
+    } else if (tx.txType === 'EXPENSE') {
       lines.push({
-        accountCode: '10102',
-        accountTitleFa: 'حساب‌های جاری بانکی',
-        detailType: 'BANK_ACCOUNT',
-        detailId: tx.targetBankAccountId || 1,
-        detailTitleFa: 'حساب مقصد',
+        accountCode: '80106',
+        accountTitleFa: 'سایر هزینه‌های عمومی و عملیاتی',
+        detailType: 'COST_CENTER',
+        detailId: null,
+        detailTitleFa: 'هزینه‌های عملیاتی',
         debitIrr: tx.amountIrr,
         creditIrr: 0,
-        descriptionFa: `انتقال بین‌حسابی - واریز به حساب مقصد`,
+        descriptionFa: tx.notesFa || `هزینه عملیاتی طبق سند خزانه ${tx.txNumber}`,
       });
 
       lines.push({
-        accountCode: '10101',
-        accountTitleFa: 'صندوق‌های فروشگاه و دفتر مرکزی',
-        detailType: 'CASH_BOX',
-        detailId: tx.sourceCashBoxId || 1,
-        detailTitleFa: 'صندوق مبدأ',
+        accountCode: liquidAccountCode,
+        accountTitleFa: liquidAccountTitle,
+        detailType: isBank ? 'BANK_ACCOUNT' : 'CASH_BOX',
+        detailId: tx.sourceBankAccountId || tx.sourceCashBoxId || 1,
+        detailTitleFa: isBank ? 'حساب جاری بانک' : 'صندوق فروشگاه',
         debitIrr: 0,
         creditIrr: tx.amountIrr,
-        descriptionFa: `انتقال بین‌حسابی - برداشت از صندوق مبدأ`,
+        descriptionFa: `پرداخت هزینه از محل ${isBank ? 'بانک' : 'صندوق'} (${tx.txNumber})`,
+      });
+    } else {
+      // TRANSFER
+      const targetIsBank = Boolean(tx.targetBankAccountId);
+      const sourceIsBank = Boolean(tx.sourceBankAccountId);
+      lines.push({
+        accountCode: targetIsBank ? '10102' : '10101',
+        accountTitleFa: targetIsBank ? 'حساب‌های جاری بانکی' : 'صندوق‌های فروشگاه و دفتر مرکزی',
+        detailType: targetIsBank ? 'BANK_ACCOUNT' : 'CASH_BOX',
+        detailId: tx.targetBankAccountId || tx.targetCashBoxId || 1,
+        detailTitleFa: targetIsBank ? 'حساب مقصد' : 'صندوق مقصد',
+        debitIrr: tx.amountIrr,
+        creditIrr: 0,
+        descriptionFa: `انتقال بین‌حسابی - واریز به مقصد`,
+      });
+
+      lines.push({
+        accountCode: sourceIsBank ? '10102' : '10101',
+        accountTitleFa: sourceIsBank ? 'حساب‌های جاری بانکی' : 'صندوق‌های فروشگاه و دفتر مرکزی',
+        detailType: sourceIsBank ? 'BANK_ACCOUNT' : 'CASH_BOX',
+        detailId: tx.sourceBankAccountId || tx.sourceCashBoxId || 1,
+        detailTitleFa: sourceIsBank ? 'حساب مبدأ' : 'صندوق مبدأ',
+        debitIrr: 0,
+        creditIrr: tx.amountIrr,
+        descriptionFa: `انتقال بین‌حسابی - برداشت از مبدأ`,
       });
     }
 
@@ -16808,6 +17241,7 @@ export class FoundationStore {
     }
 
     this.dbState = restoredState;
+    const dedupedOpening = this.reconcileAndDeduplicateOpeningStockDocuments(this.dbState);
 
     // Always recompute party transaction summaries after restore so stale double-counted summaries are healed
     for (const p of this.dbState.parties || []) {
@@ -16838,7 +17272,7 @@ export class FoundationStore {
       targetEntity: 'database',
       targetId: 'RESTORE',
       status: 'SUCCESS',
-      detailsFa: `بازگردانی کامل دیتابیس از فایل پشتیبان (${verifiedSummary.companyName} — ${verifiedSummary.salesInvoicesCount} فروش، ${verifiedSummary.purchaseInvoicesCount} خرید${fixedTenXCount > 0 ? `، تصحیح ${fixedTenXCount} فاکتور ۱۰ برابری اسکن قبلی` : ''}). نسخه ایمنی قبلی در ${safetyFilename} ذخیره شد.`,
+      detailsFa: `بازگردانی کامل دیتابیس از فایل پشتیبان (${verifiedSummary.companyName} — ${verifiedSummary.salesInvoicesCount} فروش، ${verifiedSummary.purchaseInvoicesCount} خرید${fixedTenXCount > 0 ? `، تصحیح ${fixedTenXCount} فاکتور ۱۰ برابری اسکن قبلی` : ''}${dedupedOpening ? '، پاکسازی و اصلاح موجودی‌های تکراری سند افتتاحیه' : ''}). نسخه ایمنی قبلی در ${safetyFilename} ذخیره شد.`,
       actorUserId,
     });
 
@@ -16848,7 +17282,7 @@ export class FoundationStore {
       summary: verifiedSummary,
       fixedTenXCount,
       safetyBackupFile: safetyFilename,
-      messageFa: `اطلاعات دیتابیس با موفقیت از فایل پشتیبان بازگردانی شد (${verifiedSummary.partiesCount} شخص، ${verifiedSummary.itemsCount} کالا، ${verifiedSummary.salesInvoicesCount} فاکتور فروش، ${verifiedSummary.purchaseInvoicesCount} فاکتور خرید${fixedTenXCount > 0 ? ` و تصحیح ${fixedTenXCount} فاکتور اسکن قبلی` : ''}).`,
+      messageFa: `اطلاعات دیتابیس با موفقیت از فایل پشتیبان بازگردانی شد (${verifiedSummary.partiesCount} شخص، ${verifiedSummary.itemsCount} کالا، ${verifiedSummary.salesInvoicesCount} فاکتور فروش، ${verifiedSummary.purchaseInvoicesCount} فاکتور خرید${fixedTenXCount > 0 ? ` و تصحیح ${fixedTenXCount} فاکتور اسکن قبلی` : ''}${dedupedOpening ? ' و پاکسازی ردیف‌های تکراری موجودی افتتاحیه' : ''}).`,
     };
   }
 
@@ -16889,6 +17323,13 @@ export class FoundationStore {
     if (matchingTreasuryIds.size > 0) {
       this.dbState.treasuryTransactions = (this.dbState.treasuryTransactions || []).filter(
         (t) => !matchingTreasuryIds.has(t.id)
+      );
+      this.dbState.accountingDocuments = (this.dbState.accountingDocuments || []).filter(
+        (doc) =>
+          !(
+            (doc.sourceDocType === 'TREASURY_RECEIPT' || doc.sourceDocType === 'TREASURY_PAYMENT') &&
+            matchingTreasuryIds.has(Number(doc.sourceDocId))
+          )
       );
     }
 
@@ -17042,24 +17483,32 @@ export class FoundationStore {
     // 1. Remove linked purchase payments & reverse matching treasury payments
     const linkedPayments = (this.dbState.purchasePayments || []).filter((p) => p.purchaseInvoiceId === invoiceId);
     const linkedPaymentRefs = new Set(linkedPayments.map((p) => p.paymentNumber));
+    const linkedTreasuryIdsFromPayments = new Set(
+      linkedPayments.map((p) => Number(p.treasuryTxId)).filter((id) => id > 0)
+    );
     this.dbState.purchasePayments = (this.dbState.purchasePayments || []).filter(
       (p) => p.purchaseInvoiceId !== invoiceId
     );
 
     const matchingTreasuryIds = new Set<number>();
     for (const tx of this.dbState.treasuryTransactions || []) {
-      if (
+      const matchedByPaymentId = linkedTreasuryIdsFromPayments.has(tx.id);
+      const matchedByNotes =
         tx.txType === 'PAYMENT' &&
         tx.partyId === invoice.supplierId &&
         tx.notesFa &&
-        tx.notesFa.includes(invoice.invoiceNumber)
-      ) {
-        if (tx.targetCashBoxId) {
-          const box = (this.dbState.cashBoxes || []).find((c) => c.id === tx.targetCashBoxId);
+        (tx.notesFa.includes(invoice.invoiceNumber) ||
+          Array.from(linkedPaymentRefs).some((ref) => tx.notesFa!.includes(ref)));
+
+      if (matchedByPaymentId || matchedByNotes) {
+        const boxId = tx.sourceCashBoxId || tx.targetCashBoxId;
+        const bankId = tx.sourceBankAccountId || tx.targetBankAccountId;
+        if (boxId) {
+          const box = (this.dbState.cashBoxes || []).find((c) => c.id === boxId);
           if (box) box.balanceIrr += tx.amountIrr;
         }
-        if (tx.targetBankAccountId) {
-          const bank = (this.dbState.bankAccounts || []).find((b) => b.id === tx.targetBankAccountId);
+        if (bankId) {
+          const bank = (this.dbState.bankAccounts || []).find((b) => b.id === bankId);
           if (bank) bank.balanceIrr += tx.amountIrr;
         }
         matchingTreasuryIds.add(tx.id);
@@ -17068,6 +17517,13 @@ export class FoundationStore {
     if (matchingTreasuryIds.size > 0) {
       this.dbState.treasuryTransactions = (this.dbState.treasuryTransactions || []).filter(
         (t) => !matchingTreasuryIds.has(t.id)
+      );
+      this.dbState.accountingDocuments = (this.dbState.accountingDocuments || []).filter(
+        (doc) =>
+          !(
+            (doc.sourceDocType === 'TREASURY_RECEIPT' || doc.sourceDocType === 'TREASURY_PAYMENT') &&
+            matchingTreasuryIds.has(Number(doc.sourceDocId))
+          )
       );
     }
 
@@ -17164,6 +17620,31 @@ export class FoundationStore {
     const idx = (this.dbState.items || []).findIndex((i) => i.id === itemId);
     if (idx === -1) throw new Error('کالای مورد نظر یافت نشد.');
     const item = this.dbState.items[idx];
+
+    const usedInInvDocs = (this.dbState.inventoryDocuments || []).some((doc) =>
+      (doc.lines || []).some((l) => Number(l.itemId) === Number(itemId))
+    );
+    const usedInPurchases = (this.dbState.purchaseInvoices || []).some((inv) =>
+      (inv.lines || []).some((l) => Number(l.itemId) === Number(itemId))
+    );
+    const usedInSales = (this.dbState.salesInvoices || []).some((inv) =>
+      (inv.lines || []).some((l) => Number(l.itemId) === Number(itemId))
+    );
+    const usedInSerials = (this.dbState.itemSerials || []).some(
+      (s) => Number(s.itemId) === Number(itemId)
+    );
+    const usedInReqs = (this.dbState.projectRequisitions || []).some(
+      (r) =>
+        Number(r.itemId) === Number(itemId) ||
+        (r.items || []).some((ri) => Number(ri.itemId) === Number(itemId))
+    );
+
+    if (usedInInvDocs || usedInPurchases || usedInSales || usedInSerials || usedInReqs) {
+      throw new Error(
+        `امکان حذف کالای «${item.titleFa}» وجود ندارد؛ این کالا دارای سابقه گردش در اسناد انبار، کاردکس، فاکتورها یا سریال‌ها است.`
+      );
+    }
+
     this.dbState.items.splice(idx, 1);
 
     this.recordAuditLog({
@@ -17184,9 +17665,67 @@ export class FoundationStore {
     const idx = (this.dbState.projects || []).findIndex((p) => p.id === projectId);
     if (idx === -1) throw new Error('پروژه مورد نظر یافت نشد.');
     const project = this.dbState.projects[idx];
+
+    if (project.salesInvoiceId) {
+      throw new Error(
+        `پروژه «${project.titleFa}» به فاکتور فروش [${project.invoiceNumber || project.salesInvoiceId}] متصل است. ابتدا فاکتور مرتبط را حذف یا ابطال کنید.`
+      );
+    }
+
+    const activeReqs = (this.dbState.projectRequisitions || []).filter(
+      (r) =>
+        r.projectId === projectId &&
+        (r.status === 'ISSUED' || r.status === 'CONSUMED' || r.status === 'PRICED_AND_INVOICED' || r.finalInvoiceId)
+    );
+    if (activeReqs.length > 0) {
+      throw new Error(
+        `پروژه «${project.titleFa}» دارای حواله کالای تحویل‌شده یا فاکتور‌شده (${activeReqs[0].requestCode}) است و ابتدا باید اسناد مصرف/حواله آن تعیین تکلیف شوند.`
+      );
+    }
+
     this.dbState.projects.splice(idx, 1);
-    this.dbState.installationJobs = (this.dbState.installationJobs || []).filter((j) => j.jobCode !== project.projectCode);
-    this.dbState.projectRequisitions = (this.dbState.projectRequisitions || []).filter((r) => r.projectId !== projectId);
+    const matchingJobs = (this.dbState.installationJobs || []).filter(
+      (j) => j.jobCode === project.projectCode
+    );
+    this.dbState.installationJobs = (this.dbState.installationJobs || []).filter(
+      (j) => j.jobCode !== project.projectCode
+    );
+    this.dbState.projectRequisitions = (this.dbState.projectRequisitions || []).filter(
+      (r) => r.projectId !== projectId
+    );
+
+    const wageRef = `WAGE-${project.projectCode}`;
+    const affectedPartyIds = new Set<number>();
+    if (project.customerId) affectedPartyIds.add(project.customerId);
+    if (project.installerId) affectedPartyIds.add(project.installerId);
+    for (const mj of matchingJobs) {
+      if (mj.customerId) affectedPartyIds.add(mj.customerId);
+      if (mj.installerId) affectedPartyIds.add(mj.installerId);
+    }
+
+    for (const t of this.dbState.partyTransactions || []) {
+      if (
+        (t.recordType === 'CCTV_PROJECT' && t.referenceNumber === project.projectCode) ||
+        (t.recordType === 'INSTALLATION_CREDIT' && t.referenceNumber === wageRef)
+      ) {
+        affectedPartyIds.add(t.partyId);
+      }
+    }
+    this.dbState.partyTransactions = (this.dbState.partyTransactions || []).filter(
+      (t) =>
+        !(
+          (t.recordType === 'CCTV_PROJECT' && t.referenceNumber === project.projectCode) ||
+          (t.recordType === 'INSTALLATION_CREDIT' && t.referenceNumber === wageRef)
+        )
+    );
+
+    for (const pid of affectedPartyIds) {
+      const party = (this.dbState.parties || []).find((p) => p.id === pid);
+      if (party) {
+        party.transactionsSummary = this.calculatePartyTransactionsSummary(party.id);
+        (party as any).currentBalanceIrr = party.transactionsSummary.netBalanceIrr;
+      }
+    }
 
     this.recordAuditLog({
       action: 'PROJECT_DELETED',
@@ -17206,7 +17745,110 @@ export class FoundationStore {
     const idx = (this.dbState.installationJobs || []).findIndex((j) => j.id === jobId);
     if (idx === -1) throw new Error('سفارش نصب مورد نظر یافت نشد.');
     const job = this.dbState.installationJobs[idx];
-    this.dbState.installationJobs.splice(idx, 1);
+    const nowIso = new Date().toISOString();
+
+    const affectedPartyIds = new Set<number>();
+    if (job.customerId) affectedPartyIds.add(job.customerId);
+    if (job.installerId) affectedPartyIds.add(job.installerId);
+
+    // 1. Remove standalone installer wage transactions for this job
+    const jobWageRef = `WAGE-${job.jobCode}`;
+    for (const t of this.dbState.partyTransactions || []) {
+      if (t.recordType === 'INSTALLATION_CREDIT' && t.referenceNumber === jobWageRef) {
+        affectedPartyIds.add(t.partyId);
+      }
+    }
+    this.dbState.partyTransactions = (this.dbState.partyTransactions || []).filter(
+      (t) => !(t.recordType === 'INSTALLATION_CREDIT' && t.referenceNumber === jobWageRef)
+    );
+
+    // 2. Remove auto-generated accounting doc for this installation job
+    this.dbState.accountingDocuments = (this.dbState.accountingDocuments || []).filter(
+      (doc) => !(doc.sourceDocType === 'INSTALLATION_JOB' && Number(doc.sourceDocId) === jobId)
+    );
+
+    // 3. Remove installation service lines from any linked/referencing sales invoices & recalculate customer + installer balances
+    const candidateInvoices = [...(this.dbState.salesInvoices || [])].filter((inv) => {
+      if (job.salesInvoiceId && inv.id === job.salesInvoiceId) return true;
+      return (inv.lines || []).some((l) => this.getInvoiceLineJobCode(l) === job.jobCode);
+    });
+
+    for (const inv of candidateInvoices) {
+      if (inv.customerId) affectedPartyIds.add(inv.customerId);
+      for (const l of inv.lines || []) {
+        if (l.installerId) affectedPartyIds.add(Number(l.installerId));
+      }
+
+      const otherJobsOnInv = (this.dbState.installationJobs || []).filter(
+        (j) => j.id !== job.id && j.salesInvoiceId === inv.id
+      );
+      const isSingleJobLink = job.salesInvoiceId === inv.id && otherJobsOnInv.length === 0;
+
+      const remainingLines = (inv.lines || []).filter((l) => {
+        const lineJobCode = this.getInvoiceLineJobCode(l);
+        if (lineJobCode === job.jobCode) return false;
+        if (isSingleJobLink && !lineJobCode && (l.isService || l.skipInventoryMovement)) {
+          return false;
+        }
+        return true;
+      });
+
+      if (remainingLines.length !== (inv.lines || []).length) {
+        if (remainingLines.length === 0) {
+          this.deleteSalesInvoice(inv.id, actorUserId);
+        } else {
+          this.updateSalesInvoice(
+            inv.id,
+            {
+              customerId: inv.customerId,
+              sourceWarehouseId: inv.sourceWarehouseId,
+              dateJalali: inv.dateJalali,
+              dueDateJalali: inv.dueDateJalali,
+              lines: remainingLines as any,
+              paidAmountIrr: Math.min(
+                inv.paidAmountIrr || 0,
+                remainingLines.reduce((s, l) => s + (Number(l.netPriceIrr) || 0), 0)
+              ),
+              paymentDetails: inv.paymentDetails,
+              notesFa: inv.notesFa,
+            },
+            actorUserId,
+            { skipJobSync: true }
+          );
+        }
+      }
+    }
+
+    // 4. Remove un-invoiced requisitions belonging exclusively to this installation job (not shared with a project)
+    const matchingProjectExists = (this.dbState.projects || []).some(
+      (p) => p.projectCode === job.jobCode || (p.id === job.id && p.titleFa === job.titleFa)
+    );
+    if (!matchingProjectExists) {
+      this.dbState.projectRequisitions = (this.dbState.projectRequisitions || []).filter(
+        (r) =>
+          !(
+            (r.projectCode === job.jobCode || r.projectId === job.id) &&
+            r.status !== 'PRICED_AND_INVOICED' &&
+            r.status !== 'ISSUED' &&
+            r.status !== 'CONSUMED'
+          )
+      );
+    }
+
+    // 5. Remove the job itself
+    const removeIdx = (this.dbState.installationJobs || []).findIndex((j) => j.id === jobId);
+    if (removeIdx !== -1) {
+      this.dbState.installationJobs.splice(removeIdx, 1);
+    }
+
+    // 6. Refresh summaries for customer & all affected installers
+    for (const pid of affectedPartyIds) {
+      const party = (this.dbState.parties || []).find((p) => p.id === pid);
+      if (party) {
+        party.transactionsSummary = this.calculatePartyTransactionsSummary(party.id);
+        (party as any).currentBalanceIrr = party.transactionsSummary.netBalanceIrr;
+      }
+    }
 
     this.recordAuditLog({
       action: 'INSTALLATION_JOB_DELETED',
@@ -17214,12 +17856,15 @@ export class FoundationStore {
       targetEntity: 'installation_jobs',
       targetId: String(jobId),
       status: 'SUCCESS',
-      detailsFa: `حذف پرونده نصب: ${job.jobCode}`,
+      detailsFa: `حذف پرونده نصب: ${job.jobCode} (اصلاح فاکتور و تسویه حساب مشتری و نصاب)`,
       actorUserId,
     });
 
     this.saveDbState();
-    return { ok: true, messageFa: `سفارش نصب «${job.jobCode}» با موفقیت حذف گردید.` };
+    return {
+      ok: true,
+      messageFa: `سفارش نصب «${job.jobCode}» با موفقیت حذف شد و مبلغ آن از فاکتور، حساب مشتری و بستانکاری نصاب کسر گردید.`,
+    };
   }
 
   public updateTreasuryTransaction(
@@ -17243,53 +17888,36 @@ export class FoundationStore {
 
     const oldTx = this.dbState.treasuryTransactions[idx];
 
-    // Revert bank/cash balances
-    if (oldTx.txType === 'RECEIPT') {
-      if (oldTx.targetBankAccountId) {
-        const bank = (this.dbState.bankAccounts || []).find((b) => b.id === oldTx.targetBankAccountId);
-        if (bank) bank.balanceIrr = Math.max(0, bank.balanceIrr - oldTx.amountIrr);
-      }
-      if (oldTx.targetCashBoxId) {
-        const cash = (this.dbState.cashBoxes || []).find((c) => c.id === oldTx.targetCashBoxId);
-        if (cash) cash.balanceIrr = Math.max(0, cash.balanceIrr - oldTx.amountIrr);
-      }
-    } else if (oldTx.txType === 'PAYMENT' || oldTx.txType === 'EXPENSE' || oldTx.txType === 'TRANSFER') {
-      if (oldTx.sourceBankAccountId) {
-        const bank = (this.dbState.bankAccounts || []).find((b) => b.id === oldTx.sourceBankAccountId);
-        if (bank) bank.balanceIrr += oldTx.amountIrr;
-      }
-      if (oldTx.sourceCashBoxId) {
-        const cash = (this.dbState.cashBoxes || []).find((c) => c.id === oldTx.sourceCashBoxId);
-        if (cash) cash.balanceIrr += oldTx.amountIrr;
-      }
-      if (oldTx.txType === 'TRANSFER') {
-        if (oldTx.targetBankAccountId) {
-          const bank = (this.dbState.bankAccounts || []).find((b) => b.id === oldTx.targetBankAccountId);
-          if (bank) bank.balanceIrr = Math.max(0, bank.balanceIrr - oldTx.amountIrr);
-        }
-        if (oldTx.targetCashBoxId) {
-          const cash = (this.dbState.cashBoxes || []).find((c) => c.id === oldTx.targetCashBoxId);
-          if (cash) cash.balanceIrr = Math.max(0, cash.balanceIrr - oldTx.amountIrr);
-        }
-      }
+    // 1. Revert exact bank/cash balances without clamping
+    if (oldTx.sourceCashBoxId) {
+      const cash = (this.dbState.cashBoxes || []).find((c) => c.id === oldTx.sourceCashBoxId);
+      if (cash) cash.balanceIrr += oldTx.amountIrr;
+    }
+    if (oldTx.sourceBankAccountId) {
+      const bank = (this.dbState.bankAccounts || []).find((b) => b.id === oldTx.sourceBankAccountId);
+      if (bank) bank.balanceIrr += oldTx.amountIrr;
+    }
+    if (oldTx.targetCashBoxId) {
+      const cash = (this.dbState.cashBoxes || []).find((c) => c.id === oldTx.targetCashBoxId);
+      if (cash) cash.balanceIrr -= oldTx.amountIrr;
+    }
+    if (oldTx.targetBankAccountId) {
+      const bank = (this.dbState.bankAccounts || []).find((b) => b.id === oldTx.targetBankAccountId);
+      if (bank) bank.balanceIrr -= oldTx.amountIrr;
     }
 
-    // Revert party balance if partyId set
-    if (oldTx.partyId) {
-      const p = (this.dbState.parties || []).find((party) => party.id === oldTx.partyId);
-      if (p && p.transactionsSummary) {
-        if (oldTx.txType === 'RECEIPT') {
-          p.transactionsSummary.totalReceiptsIrr = Math.max(0, (p.transactionsSummary.totalReceiptsIrr || 0) - oldTx.amountIrr);
-          p.transactionsSummary.netBalanceIrr -= oldTx.amountIrr;
-        } else if (oldTx.txType === 'PAYMENT') {
-          p.transactionsSummary.totalPaymentsIrr = Math.max(0, (p.transactionsSummary.totalPaymentsIrr || 0) - oldTx.amountIrr);
-          p.transactionsSummary.netBalanceIrr += oldTx.amountIrr;
-        }
-        (p as any).currentBalanceIrr = p.transactionsSummary.netBalanceIrr;
+    // 2. Remove old partyTransaction entries linked directly to this treasury tx
+    const affectedPartyIds = new Set<number>();
+    if (oldTx.partyId) affectedPartyIds.add(oldTx.partyId);
+    this.dbState.partyTransactions = (this.dbState.partyTransactions || []).filter((t) => {
+      if (t.referenceNumber === oldTx.txNumber) {
+        affectedPartyIds.add(t.partyId);
+        return false;
       }
-    }
+      return true;
+    });
 
-    // Determine new fields
+    // 3. Determine new fields
     const newTxType = data.txType || oldTx.txType;
     const newAmount = data.amountIrr !== undefined ? Number(data.amountIrr) || 0 : oldTx.amountIrr;
     if (newAmount <= 0) throw new Error('مبلغ تراکنش مالی باید بزرگتر از صفر باشد.');
@@ -17297,6 +17925,7 @@ export class FoundationStore {
     const newPartyId = data.partyId !== undefined ? data.partyId : oldTx.partyId;
     let newPartyNameFa: string | undefined = oldTx.partyNameFa || undefined;
     if (newPartyId) {
+      affectedPartyIds.add(newPartyId);
       const party = this.getParties().find((p) => p.id === newPartyId);
       if (party) newPartyNameFa = party.fullName;
     } else {
@@ -17311,7 +17940,7 @@ export class FoundationStore {
     const newDateJalali = data.dateJalali || oldTx.dateJalali;
     const newNotesFa = data.notesFa !== undefined ? data.notesFa : oldTx.notesFa;
 
-    // Apply new balances
+    // 4. Apply new bank/cash balances
     if (newSourceCashBoxId) {
       const box = (this.dbState.cashBoxes || []).find((c) => c.id === newSourceCashBoxId);
       if (box) box.balanceIrr -= newAmount;
@@ -17329,34 +17958,6 @@ export class FoundationStore {
       if (bank) bank.balanceIrr += newAmount;
     }
 
-    // Apply new party balance
-    if (newPartyId) {
-      const p = (this.dbState.parties || []).find((party) => party.id === newPartyId);
-      if (p) {
-        if (!p.transactionsSummary) {
-          p.transactionsSummary = {
-            totalSalesCount: 0,
-            totalSalesIrr: 0,
-            totalPurchasesCount: 0,
-            totalPurchasesIrr: 0,
-            totalPaymentsIrr: 0,
-            totalReceiptsIrr: 0,
-            activeProjectsCount: 0,
-            netBalanceIrr: 0,
-          };
-        }
-        if (newTxType === 'RECEIPT') {
-          p.transactionsSummary.totalReceiptsIrr += newAmount;
-          p.transactionsSummary.netBalanceIrr += newAmount;
-        } else if (newTxType === 'PAYMENT') {
-          p.transactionsSummary.totalPaymentsIrr += newAmount;
-          p.transactionsSummary.netBalanceIrr -= newAmount;
-        }
-        (p as any).currentBalanceIrr = p.transactionsSummary.netBalanceIrr;
-      }
-    }
-
-    // Update transaction record
     const updatedRecord: TreasuryTransactionRecord = {
       ...oldTx,
       txType: newTxType,
@@ -17373,6 +17974,63 @@ export class FoundationStore {
     };
 
     this.dbState.treasuryTransactions[idx] = updatedRecord;
+
+    // 5. Recreate partyTransaction for direct treasury RECEIPT/PAYMENT if it didn't originate from an invoice wrapper
+    const isInvoiceAutoTx = Boolean(
+      updatedRecord.notesFa &&
+        (updatedRecord.notesFa.includes('هنگام صدور فاکتور') ||
+          updatedRecord.notesFa.includes('هنگام ویرایش فاکتور') ||
+          updatedRecord.notesFa.includes('بابت فاکتور خرید'))
+    );
+    if (newPartyId && !isInvoiceAutoTx && (newTxType === 'RECEIPT' || newTxType === 'PAYMENT')) {
+      const partyTxId =
+        this.dbState.partyTransactions.length > 0
+          ? Math.max(...this.dbState.partyTransactions.map((t) => t.id)) + 1
+          : 1;
+      this.dbState.partyTransactions.push({
+        id: partyTxId,
+        partyId: newPartyId,
+        recordType: newTxType === 'RECEIPT' ? 'RECEIPT' : 'PAYMENT',
+        referenceNumber: updatedRecord.txNumber,
+        titleFa:
+          newTxType === 'RECEIPT'
+            ? `دریافت وجه از ${newPartyNameFa || ''} (${updatedRecord.txNumber})`
+            : `پرداخت وجه به ${newPartyNameFa || ''} (${updatedRecord.txNumber})`,
+        amountIrr: newAmount,
+        dateJalali: newDateJalali,
+        status: 'COMPLETED',
+        notesFa: newNotesFa || null,
+        createdAt: updatedRecord.createdAt,
+      });
+    }
+
+    for (const pid of affectedPartyIds) {
+      const p = (this.dbState.parties || []).find((party) => party.id === pid);
+      if (p) {
+        p.transactionsSummary = {
+          ...this.calculatePartyTransactionsSummary(p.id),
+          lastTransactionDateJalali: newDateJalali,
+        };
+        (p as any).currentBalanceIrr = p.transactionsSummary.netBalanceIrr;
+      }
+    }
+
+    // 6. Regenerate accounting voucher if present
+    const hadVoucher = (this.dbState.accountingDocuments || []).some(
+      (doc) => (doc.sourceDocType === 'TREASURY_RECEIPT' || doc.sourceDocType === 'TREASURY_PAYMENT') && Number(doc.sourceDocId) === txId
+    );
+    if (hadVoucher) {
+      this.dbState.accountingDocuments = (this.dbState.accountingDocuments || []).filter(
+        (doc) => !((doc.sourceDocType === 'TREASURY_RECEIPT' || doc.sourceDocType === 'TREASURY_PAYMENT') && Number(doc.sourceDocId) === txId)
+      );
+      if (this.isDoubleEntryAccountingEnabled()) {
+        try {
+          this.generateAccountingDocFromTreasuryTx(txId, actorUserId);
+        } catch (err: unknown) {
+          console.warn('Accounting voucher regeneration for treasury transaction failed:', err);
+        }
+      }
+    }
 
     this.recordAuditLog({
       action: 'TREASURY_TRANSACTION_UPDATED',
@@ -17393,45 +18051,93 @@ export class FoundationStore {
     if (idx === -1) throw new Error('تراکنش مالی مورد نظر یافت نشد.');
     const tx = this.dbState.treasuryTransactions[idx];
 
-    // Revert bank/cash balances
-    if (tx.txType === 'RECEIPT') {
-      if (tx.targetBankAccountId) {
-        const bank = (this.dbState.bankAccounts || []).find((b) => b.id === tx.targetBankAccountId);
-        if (bank) bank.balanceIrr = Math.max(0, bank.balanceIrr - tx.amountIrr);
-      }
-      if (tx.targetCashBoxId) {
-        const cash = (this.dbState.cashBoxes || []).find((c) => c.id === tx.targetCashBoxId);
-        if (cash) cash.balanceIrr = Math.max(0, cash.balanceIrr - tx.amountIrr);
-      }
-    } else if (tx.txType === 'PAYMENT') {
-      if (tx.sourceBankAccountId) {
-        const bank = (this.dbState.bankAccounts || []).find((b) => b.id === tx.sourceBankAccountId);
-        if (bank) bank.balanceIrr += tx.amountIrr;
-      }
-      if (tx.sourceCashBoxId) {
-        const cash = (this.dbState.cashBoxes || []).find((c) => c.id === tx.sourceCashBoxId);
-        if (cash) cash.balanceIrr += tx.amountIrr;
+    // 1. Revert exact bank/cash balances (supporting RECEIPT, INCOME, PAYMENT, EXPENSE, TRANSFER)
+    if (tx.sourceCashBoxId) {
+      const cash = (this.dbState.cashBoxes || []).find((c) => c.id === tx.sourceCashBoxId);
+      if (cash) cash.balanceIrr += tx.amountIrr;
+    }
+    if (tx.sourceBankAccountId) {
+      const bank = (this.dbState.bankAccounts || []).find((b) => b.id === tx.sourceBankAccountId);
+      if (bank) bank.balanceIrr += tx.amountIrr;
+    }
+    if (tx.targetCashBoxId) {
+      const cash = (this.dbState.cashBoxes || []).find((c) => c.id === tx.targetCashBoxId);
+      if (cash) cash.balanceIrr -= tx.amountIrr;
+    }
+    if (tx.targetBankAccountId) {
+      const bank = (this.dbState.bankAccounts || []).find((b) => b.id === tx.targetBankAccountId);
+      if (bank) bank.balanceIrr -= tx.amountIrr;
+    }
+
+    // 2. Revert linked installment status if this treasury tx paid an installment
+    for (const inst of this.dbState.installments || []) {
+      if (inst.treasuryTxId === txId) {
+        inst.status = 'PENDING';
+        inst.paidDateJalali = null;
+        inst.treasuryTxId = null;
       }
     }
 
-    // Revert party balance if partyId set
-    if (tx.partyId) {
-      const p = (this.dbState.parties || []).find((party) => party.id === tx.partyId);
-      if (p && p.transactionsSummary) {
+    // 3. Remove matching party transactions and recompute summary
+    const affectedPartyIds = new Set<number>();
+    if (tx.partyId) affectedPartyIds.add(tx.partyId);
+
+    this.dbState.partyTransactions = (this.dbState.partyTransactions || []).filter((t) => {
+      if (t.referenceNumber === tx.txNumber) {
+        affectedPartyIds.add(t.partyId);
+        return false;
+      }
+      return true;
+    });
+
+    // If linked to an invoice payment via notesFa, adjust sales/purchase invoice paid amounts cleanly
+    if (tx.notesFa && tx.partyId) {
+      const invMatch = tx.notesFa.match(/((?:POS|INV|PINV|SINV)-\d+-\d+)/i);
+      if (invMatch) {
+        const refNum = invMatch[1];
         if (tx.txType === 'RECEIPT') {
-          p.transactionsSummary.totalReceiptsIrr = Math.max(0, (p.transactionsSummary.totalReceiptsIrr || 0) - tx.amountIrr);
-          p.transactionsSummary.netBalanceIrr -= tx.amountIrr;
-        } else {
-          p.transactionsSummary.totalPaymentsIrr = Math.max(0, (p.transactionsSummary.totalPaymentsIrr || 0) - tx.amountIrr);
-          p.transactionsSummary.netBalanceIrr += tx.amountIrr;
+          const sInv = (this.dbState.salesInvoices || []).find(
+            (inv) => inv.invoiceNumber === refNum && inv.customerId === tx.partyId
+          );
+          if (sInv) {
+            sInv.paidAmountIrr = Math.max(0, (sInv.paidAmountIrr || 0) - tx.amountIrr);
+            sInv.remainingBalanceIrr = Math.max(0, (sInv.totalInvoiceAmountIrr || 0) - sInv.paidAmountIrr);
+            sInv.status =
+              sInv.remainingBalanceIrr <= 0 && sInv.totalInvoiceAmountIrr > 0
+                ? 'PAID'
+                : sInv.paidAmountIrr > 0
+                  ? 'PARTIALLY_PAID'
+                  : 'CONFIRMED';
+          }
+        } else if (tx.txType === 'PAYMENT') {
+          const pInv = (this.dbState.purchaseInvoices || []).find(
+            (inv) => inv.invoiceNumber === refNum && inv.supplierId === tx.partyId
+          );
+          if (pInv) {
+            pInv.paidAmountIrr = Math.max(0, (pInv.paidAmountIrr || 0) - tx.amountIrr);
+            pInv.remainingDebtIrr = Math.max(0, (pInv.totalInvoicePayableToSupplierIrr || 0) - pInv.paidAmountIrr);
+            pInv.status =
+              pInv.remainingDebtIrr <= 0 && pInv.totalInvoicePayableToSupplierIrr > 0
+                ? 'PAID'
+                : pInv.paidAmountIrr > 0
+                  ? 'PARTIALLY_PAID'
+                  : 'CONFIRMED';
+          }
         }
+      }
+    }
+
+    for (const pid of affectedPartyIds) {
+      const p = (this.dbState.parties || []).find((party) => party.id === pid);
+      if (p) {
+        p.transactionsSummary = this.calculatePartyTransactionsSummary(p.id);
         (p as any).currentBalanceIrr = p.transactionsSummary.netBalanceIrr;
       }
     }
 
-    // Remove auto-generated accounting doc
+    // 4. Remove auto-generated accounting doc
     this.dbState.accountingDocuments = (this.dbState.accountingDocuments || []).filter(
-      (doc) => !( (doc.sourceDocType === 'TREASURY_RECEIPT' || doc.sourceDocType === 'TREASURY_PAYMENT') && doc.sourceDocId === txId )
+      (doc) => !((doc.sourceDocType === 'TREASURY_RECEIPT' || doc.sourceDocType === 'TREASURY_PAYMENT') && Number(doc.sourceDocId) === txId)
     );
 
     this.dbState.treasuryTransactions.splice(idx, 1);
@@ -17454,6 +18160,35 @@ export class FoundationStore {
     const idx = (this.dbState.cheques || []).findIndex((c) => c.id === chequeId);
     if (idx === -1) throw new Error('چک مورد نظر یافت نشد.');
     const chq = this.dbState.cheques[idx];
+
+    if (chq.status === 'CLEARED') {
+      const bankAcc = (this.dbState.bankAccounts || []).find(
+        (b) => b.id === (chq.depositBankAccountId || 1)
+      );
+      if (bankAcc) {
+        if (chq.chequeType === 'INBOUND') {
+          bankAcc.balanceIrr -= chq.amountIrr;
+        } else {
+          bankAcc.balanceIrr += chq.amountIrr;
+        }
+      }
+    }
+
+    this.dbState.accountingDocuments = (this.dbState.accountingDocuments || []).filter(
+      (doc) => !(doc.sourceDocType === 'CHEQUE_CLEARANCE' && Number(doc.sourceDocId) === chequeId)
+    );
+
+    if (chq.partyId) {
+      this.dbState.partyTransactions = (this.dbState.partyTransactions || []).filter(
+        (t) => !(t.partyId === chq.partyId && t.referenceNumber === chq.chequeNumber)
+      );
+      const p = (this.dbState.parties || []).find((party) => party.id === chq.partyId);
+      if (p) {
+        p.transactionsSummary = this.calculatePartyTransactionsSummary(p.id);
+        (p as any).currentBalanceIrr = p.transactionsSummary.netBalanceIrr;
+      }
+    }
+
     this.dbState.cheques.splice(idx, 1);
 
     this.recordAuditLog({
@@ -17474,7 +18209,27 @@ export class FoundationStore {
     const idx = (this.dbState.operationalExpenses || []).findIndex((e) => e.id === expenseId);
     if (idx === -1) throw new Error('هزینه عملیاتی مورد نظر یافت نشد.');
     const exp = this.dbState.operationalExpenses[idx];
-    this.dbState.operationalExpenses.splice(idx, 1);
+
+    const linkedTx = (this.dbState.treasuryTransactions || []).find(
+      (t) =>
+        (exp.treasuryTxId && t.id === exp.treasuryTxId) ||
+        (t.txType === 'EXPENSE' &&
+          Number(t.amountIrr) === Number(exp.amountIrr) &&
+          t.notesFa &&
+          (t.notesFa.includes(exp.expenseCode) || t.notesFa.includes(exp.titleFa)))
+    );
+    if (linkedTx) {
+      this.deleteTreasuryTransaction(linkedTx.id, actorUserId);
+    }
+
+    this.dbState.accountingDocuments = (this.dbState.accountingDocuments || []).filter(
+      (doc) => !(doc.sourceDocType === 'OPERATIONAL_EXPENSE' && Number(doc.sourceDocId) === expenseId)
+    );
+
+    const removeIdx = (this.dbState.operationalExpenses || []).findIndex((e) => e.id === expenseId);
+    if (removeIdx !== -1) {
+      this.dbState.operationalExpenses.splice(removeIdx, 1);
+    }
 
     this.recordAuditLog({
       action: 'OPERATIONAL_EXPENSE_DELETED',
@@ -17487,14 +18242,30 @@ export class FoundationStore {
     });
 
     this.saveDbState();
-    return { ok: true, messageFa: `هزینه عملیاتی «${exp.titleFa}» با موفقیت حذف گردید.` };
+    return { ok: true, messageFa: `هزینه عملیاتی «${exp.titleFa}» با موفقیت حذف و موجودی حساب بازگردانده شد.` };
   }
 
   public deleteOperationalIncome(incomeId: number, actorUserId: number = 1): { ok: boolean; messageFa: string } {
     const idx = (this.dbState.operationalIncomes || []).findIndex((i) => i.id === incomeId);
     if (idx === -1) throw new Error('درآمد عملیاتی مورد نظر یافت نشد.');
     const inc = this.dbState.operationalIncomes[idx];
-    this.dbState.operationalIncomes.splice(idx, 1);
+
+    const linkedTx = (this.dbState.treasuryTransactions || []).find(
+      (t) =>
+        (inc.treasuryTxId && t.id === inc.treasuryTxId) ||
+        ((t.txType === 'RECEIPT' || t.txType === 'INCOME') &&
+          Number(t.amountIrr) === Number(inc.amountIrr) &&
+          t.notesFa &&
+          (t.notesFa.includes(inc.incomeCode) || t.notesFa.includes(inc.titleFa)))
+    );
+    if (linkedTx) {
+      this.deleteTreasuryTransaction(linkedTx.id, actorUserId);
+    }
+
+    const removeIdx = (this.dbState.operationalIncomes || []).findIndex((i) => i.id === incomeId);
+    if (removeIdx !== -1) {
+      this.dbState.operationalIncomes.splice(removeIdx, 1);
+    }
 
     this.recordAuditLog({
       action: 'OPERATIONAL_INCOME_DELETED',
@@ -17507,7 +18278,7 @@ export class FoundationStore {
     });
 
     this.saveDbState();
-    return { ok: true, messageFa: `درآمد عملیاتی «${inc.titleFa}» با موفقیت حذف گردید.` };
+    return { ok: true, messageFa: `درآمد عملیاتی «${inc.titleFa}» با موفقیت حذف و مانده خزانه اصلاح شد.` };
   }
 
   public deleteSalesProforma(proformaId: number, actorUserId: number = 1): { ok: boolean; messageFa: string } {
@@ -17778,6 +18549,539 @@ export class FoundationStore {
     };
   }
 
+  private isOpeningStockInventoryDoc(doc: InventoryDocumentRecord): boolean {
+    const n = doc.notesFa || '';
+    if (
+      n.includes('[OPENING-STOCK]') ||
+      n.includes('موجودی اولیه سند افتتاحیه') ||
+      n.includes('ثبت خودکار موجودی اولیه بابت ورود گروهی') ||
+      n.includes('اصلاح کاهش موجودی اولیه')
+    ) {
+      return true;
+    }
+    return (doc.lines || []).some((l) => (l.notesFa || '').includes('[OPENING-STOCK]'));
+  }
+
+  private reconcileAndDeduplicateOpeningStockDocuments(state: FoundationDatabaseState): boolean {
+    if (!Array.isArray(state.inventoryDocuments) || !Array.isArray(state.items)) {
+      return false;
+    }
+
+    const defaultWhId =
+      (state.warehouses || []).find((w) => w.isDefault)?.id ||
+      (state.warehouses || [])[0]?.id ||
+      1;
+
+    const itemById = new Map<number, ItemRecord>();
+    const itemByTitle = new Map<string, ItemRecord>();
+    for (const itm of state.items || []) {
+      itemById.set(Number(itm.id), itm);
+      if (itm.titleFa) itemByTitle.set(itm.titleFa.trim(), itm);
+    }
+
+    const openingDoc = (state.accountingDocuments || []).find(
+      (d) =>
+        d.docNumber === 'DOC-OPENING-101' ||
+        d.sourceDocType === 'CLOSING_PERIOD' ||
+        d.referenceNumber === 'EXCEL-IMPORT-101'
+    );
+
+    const doc101Targets = new Map<
+      string,
+      { itemId: number; warehouseId: number; qty: number; unitCostIrr: number }
+    >();
+
+    if (openingDoc) {
+      for (const line of openingDoc.lines || []) {
+        if (line.accountCode !== '10401') continue;
+        const debitIrr = Number(line.debitIrr) || 0;
+        if (debitIrr <= 0) continue;
+
+        const idMatch = line.detailTitleFa?.match(/\[کد:\s*ITM-(\d+)\]/i);
+        const matchedItem =
+          (idMatch ? itemById.get(Number(idMatch[1])) : undefined) ||
+          (line.accountTitleFa ? itemByTitle.get(line.accountTitleFa.trim()) : undefined);
+        if (!matchedItem) continue;
+
+        const whMatch = line.descriptionFa?.match(/\[انبار:\s*(\d+)\]/);
+        const whId = whMatch ? Number(whMatch[1]) : defaultWhId;
+
+        const qtyMatch = line.descriptionFa?.match(/\((\d+(?:\.\d+)?)/);
+        let qty = qtyMatch ? Number(qtyMatch[1]) : 0;
+        if (!qty || qty <= 0) {
+          qty =
+            matchedItem.purchasePriceIrr && matchedItem.purchasePriceIrr > 0
+              ? Math.max(1, Math.round(debitIrr / matchedItem.purchasePriceIrr))
+              : 1;
+        }
+        const unitCostIrr = qty > 0 ? Math.round(debitIrr / qty) : matchedItem.purchasePriceIrr || 0;
+
+        const key = `${matchedItem.id}:${whId}`;
+        const existing = doc101Targets.get(key);
+        if (existing) {
+          existing.qty += qty;
+          existing.unitCostIrr = unitCostIrr > 0 ? unitCostIrr : existing.unitCostIrr;
+        } else {
+          doc101Targets.set(key, {
+            itemId: matchedItem.id,
+            warehouseId: whId,
+            qty,
+            unitCostIrr,
+          });
+        }
+      }
+    }
+
+    interface OpeningEntryRef {
+      doc: InventoryDocumentRecord;
+      line: InventoryDocumentLine;
+      warehouseId: number;
+      isInbound: boolean;
+      isOutbound: boolean;
+      signedQty: number;
+    }
+
+    const entriesByKey = new Map<string, OpeningEntryRef[]>();
+    for (const doc of state.inventoryDocuments) {
+      if (doc.status !== 'CONFIRMED' || !this.isOpeningStockInventoryDoc(doc)) continue;
+      const isInbound =
+        doc.docType === 'INBOUND_PURCHASE' ||
+        doc.docType === 'INBOUND_RETURN' ||
+        doc.docType === 'ADJUSTMENT_IN';
+      const isOutbound =
+        doc.docType === 'OUTBOUND_SALE' ||
+        doc.docType === 'OUTBOUND_RETURN' ||
+        doc.docType === 'ADJUSTMENT_OUT';
+      if (!isInbound && !isOutbound) continue;
+
+      const whId = isInbound
+        ? Number(doc.targetWarehouseId || defaultWhId)
+        : Number(doc.sourceWarehouseId || defaultWhId);
+
+      for (const line of doc.lines || []) {
+        const qty = Number(line.quantity || 0);
+        if (qty <= 0) continue;
+        const key = `${line.itemId}:${whId}`;
+        const list = entriesByKey.get(key) || [];
+        list.push({
+          doc,
+          line,
+          warehouseId: whId,
+          isInbound,
+          isOutbound,
+          signedQty: isInbound ? qty : -qty,
+        });
+        entriesByKey.set(key, list);
+      }
+    }
+
+    const linesToRemoveByDoc = new Map<number, Set<InventoryDocumentLine>>();
+    const markLineRemoved = (docId: number, line: InventoryDocumentLine) => {
+      let set = linesToRemoveByDoc.get(docId);
+      if (!set) {
+        set = new Set<InventoryDocumentLine>();
+        linesToRemoveByDoc.set(docId, set);
+      }
+      set.add(line);
+    };
+
+    const nonInStockOpeningSerialDocNums = new Set<string>();
+    for (const s of state.itemSerials || []) {
+      if (s.status !== 'IN_STOCK' && s.initialDocNumber) {
+        nonInStockOpeningSerialDocNums.add(s.initialDocNumber);
+      }
+    }
+
+    let changed = false;
+
+    for (const [key, entries] of entriesByKey.entries()) {
+      const [itemIdStr] = key.split(':');
+      const itemId = Number(itemIdStr);
+      const item = itemById.get(itemId);
+      const target = doc101Targets.get(key);
+      const inboundEntries = entries.filter((e) => e.isInbound);
+      const outboundEntries = entries.filter((e) => e.isOutbound);
+      const netQty = entries.reduce((sum, e) => sum + e.signedQty, 0);
+
+      const hasDispatchedOpeningSerials =
+        Boolean(item?.isSerialized) &&
+        entries.some((e) => nonInStockOpeningSerialDocNums.has(e.doc.docNumber));
+
+      let desiredQty: number | null = null;
+      let desiredUnitCost: number | null = null;
+
+      if (target) {
+        if (netQty !== target.qty || entries.length > 1) {
+          desiredQty = target.qty;
+          desiredUnitCost = target.unitCostIrr;
+        }
+      } else if (inboundEntries.length > 1 && outboundEntries.length === 0) {
+        const latestInbound = [...inboundEntries].sort((a, b) => a.doc.id - b.doc.id)[
+          inboundEntries.length - 1
+        ];
+        desiredQty = Number(latestInbound.line.quantity || 0);
+        desiredUnitCost = Number(latestInbound.line.unitCostIrr || item?.purchasePriceIrr || 0);
+      } else if (netQty === 0 && entries.length > 1 && !hasDispatchedOpeningSerials) {
+        desiredQty = 0;
+        desiredUnitCost = 0;
+      }
+
+      if (desiredQty === null || hasDispatchedOpeningSerials) continue;
+
+      if (desiredQty <= 0) {
+        for (const e of entries) {
+          markLineRemoved(e.doc.id, e.line);
+        }
+        changed = true;
+        continue;
+      }
+
+      if (inboundEntries.length > 0) {
+        const sortedInbound = [...inboundEntries].sort((a, b) => a.doc.id - b.doc.id);
+        const keepEntry = sortedInbound[sortedInbound.length - 1];
+        const unitCost =
+          desiredUnitCost !== null && desiredUnitCost > 0
+            ? desiredUnitCost
+            : Number(keepEntry.line.unitCostIrr || item?.purchasePriceIrr || 0);
+
+        if (
+          Number(keepEntry.line.quantity) !== desiredQty ||
+          Number(keepEntry.line.unitCostIrr) !== unitCost ||
+          entries.length > 1
+        ) {
+          keepEntry.line.quantity = desiredQty;
+          keepEntry.line.unitCostIrr = unitCost;
+          keepEntry.line.totalCostIrr = Math.round(desiredQty * unitCost);
+          keepEntry.doc.totalAmountIrr = (keepEntry.doc.lines || []).reduce(
+            (sum, l) => sum + Number(l.totalCostIrr || 0),
+            0
+          );
+          for (const e of entries) {
+            if (e !== keepEntry) {
+              markLineRemoved(e.doc.id, e.line);
+            }
+          }
+          if (item?.isSerialized && Array.isArray(state.itemSerials)) {
+            const docNums = new Set(entries.map((e) => e.doc.docNumber));
+            const matchingSerials = state.itemSerials.filter(
+              (s) => s.itemId === itemId && s.initialDocNumber && docNums.has(s.initialDocNumber)
+            );
+            if (matchingSerials.length > desiredQty) {
+              const keepSerialIds = new Set(matchingSerials.slice(0, desiredQty).map((s) => s.id));
+              state.itemSerials = state.itemSerials.filter(
+                (s) =>
+                  !(
+                    s.itemId === itemId &&
+                    s.initialDocNumber &&
+                    docNums.has(s.initialDocNumber) &&
+                    !keepSerialIds.has(s.id) &&
+                    s.status === 'IN_STOCK'
+                  )
+              );
+              keepEntry.line.serialNumbers = state.itemSerials
+                .filter((s) => keepSerialIds.has(s.id))
+                .map((s) => s.serialNumber);
+            }
+          }
+          changed = true;
+        }
+      }
+    }
+
+    if (linesToRemoveByDoc.size > 0) {
+      const nextDocs: InventoryDocumentRecord[] = [];
+      for (const doc of state.inventoryDocuments) {
+        const removeSet = linesToRemoveByDoc.get(doc.id);
+        if (!removeSet) {
+          nextDocs.push(doc);
+          continue;
+        }
+        const remainingLines = (doc.lines || []).filter((l) => !removeSet.has(l));
+        if (remainingLines.length > 0) {
+          doc.lines = remainingLines;
+          doc.totalAmountIrr = remainingLines.reduce(
+            (sum, l) => sum + Number(l.totalCostIrr || 0),
+            0
+          );
+          nextDocs.push(doc);
+        }
+      }
+      state.inventoryDocuments = nextDocs;
+      changed = true;
+    }
+
+    if (changed) {
+      const whIds = (state.warehouses || []).map((w) => w.id);
+      const stockByItemWh = new Map<string, number>();
+      for (const doc of state.inventoryDocuments || []) {
+        if (doc.status !== 'CONFIRMED') continue;
+        for (const line of doc.lines || []) {
+          const q = Number(line.quantity || 0);
+          if (q <= 0) continue;
+          if (
+            (doc.docType === 'INBOUND_PURCHASE' ||
+              doc.docType === 'INBOUND_RETURN' ||
+              doc.docType === 'ADJUSTMENT_IN') &&
+            doc.targetWarehouseId
+          ) {
+            const k = `${line.itemId}:${doc.targetWarehouseId}`;
+            stockByItemWh.set(k, (stockByItemWh.get(k) || 0) + q);
+          } else if (
+            (doc.docType === 'OUTBOUND_SALE' ||
+              doc.docType === 'OUTBOUND_RETURN' ||
+              doc.docType === 'ADJUSTMENT_OUT') &&
+            doc.sourceWarehouseId
+          ) {
+            const k = `${line.itemId}:${doc.sourceWarehouseId}`;
+            stockByItemWh.set(k, (stockByItemWh.get(k) || 0) - q);
+          } else if (doc.docType === 'TRANSFER') {
+            if (doc.sourceWarehouseId) {
+              const k = `${line.itemId}:${doc.sourceWarehouseId}`;
+              stockByItemWh.set(k, (stockByItemWh.get(k) || 0) - q);
+            }
+            if (doc.targetWarehouseId) {
+              const k = `${line.itemId}:${doc.targetWarehouseId}`;
+              stockByItemWh.set(k, (stockByItemWh.get(k) || 0) + q);
+            }
+          }
+        }
+      }
+
+      for (const item of state.items || []) {
+        const warehouseStocks: Record<number, number> = {};
+        let total = 0;
+        for (const whId of whIds) {
+          const s = stockByItemWh.get(`${item.id}:${whId}`) || 0;
+          warehouseStocks[whId] = s;
+          total += s;
+        }
+        item.totalStock = total;
+        (item as any).stock = total;
+        item.warehouseStocks = warehouseStocks;
+        (item as any).inventoryOnHand = total;
+      }
+    }
+
+    // 2. Backfill missing item purchasePriceIrr from effective inbound/opening cost
+    for (const item of state.items || []) {
+      if ((Number(item.purchasePriceIrr) || 0) <= 0) {
+        const effectiveBuy = this.getEffectivePurchasePriceIrr(item, state);
+        if (effectiveBuy > 0) {
+          item.purchasePriceIrr = effectiveBuy;
+          changed = true;
+        }
+      }
+    }
+
+    // 3. Reconcile orphaned deleted installation job lines inside salesInvoices, backfill COGS, and sync installer wages & accounting docs
+    const activeJobCodes = new Set(
+      (state.installationJobs || []).map((j) => String(j.jobCode || '').toUpperCase()).filter(Boolean)
+    );
+    const modifiedInvoiceIds = new Set<number>();
+
+    for (const inv of state.salesInvoices || []) {
+      let invLinesChanged = false;
+      let invCogsChanged = false;
+
+      const filteredLines = (inv.lines || []).filter((line) => {
+        const lineJobCode = this.getInvoiceLineJobCode(line);
+        if (lineJobCode && !activeJobCodes.has(lineJobCode.toUpperCase())) {
+          invLinesChanged = true;
+          return false;
+        }
+        return true;
+      });
+
+      for (const line of filteredLines) {
+        const isService = Boolean(line.skipInventoryMovement || line.isService || Number(line.itemId) <= 0);
+        if (!isService && (Number(line.unitCogsIrr) || 0) <= 0) {
+          const item = itemById.get(Number(line.itemId));
+          const effBuy = item ? this.getEffectivePurchasePriceIrr(item, state) : 0;
+          if (effBuy > 0) {
+            line.unitCogsIrr = effBuy;
+            line.totalCogsIrr = effBuy * (Number(line.quantity) || 1);
+            invCogsChanged = true;
+          }
+        }
+      }
+
+      if (invLinesChanged || invCogsChanged) {
+        inv.lines = filteredLines;
+        inv.subtotalNetItemsIrr = filteredLines.reduce(
+          (s, l) => s + ((Number(l.unitPriceIrr) || 0) - (Number(l.discountIrr) || 0)) * (Number(l.quantity) || 1),
+          0
+        );
+        inv.totalDiscountIrr = filteredLines.reduce(
+          (s, l) => s + (Number(l.discountIrr) || 0) * (Number(l.quantity) || 1),
+          0
+        );
+        inv.totalVatIrr = filteredLines.reduce((s, l) => s + (Number(l.vatAmountIrr) || 0), 0);
+        inv.totalInvoiceAmountIrr = inv.subtotalNetItemsIrr + inv.totalVatIrr;
+        inv.totalCogsIrr = filteredLines.reduce((s, l) => s + (Number(l.totalCogsIrr) || 0), 0);
+        inv.paidAmountIrr =
+          inv.totalInvoiceAmountIrr > 0
+            ? Math.min(Number(inv.paidAmountIrr) || 0, inv.totalInvoiceAmountIrr)
+            : Number(inv.paidAmountIrr) || 0;
+        inv.remainingBalanceIrr = Math.max(0, inv.totalInvoiceAmountIrr - inv.paidAmountIrr);
+        if (inv.status !== 'CANCELLED') {
+          inv.status =
+            inv.remainingBalanceIrr <= 0 && inv.totalInvoiceAmountIrr > 0
+              ? 'PAID'
+              : inv.paidAmountIrr > 0
+                ? 'PARTIALLY_PAID'
+                : 'CONFIRMED';
+        }
+
+        if (invLinesChanged && Array.isArray(state.partyTransactions)) {
+          // Update SALE_INVOICE party transaction
+          const saleTx = state.partyTransactions.find(
+            (t) =>
+              t.partyId === inv.customerId &&
+              t.recordType === 'SALE_INVOICE' &&
+              t.referenceNumber === inv.invoiceNumber
+          );
+          if (saleTx) {
+            saleTx.amountIrr = inv.totalInvoiceAmountIrr;
+          }
+
+          // Reconcile WAGE-${invoiceNumber} INSTALLATION_CREDIT entries to match remaining lines
+          const wageRef = `WAGE-${inv.invoiceNumber}`;
+          state.partyTransactions = state.partyTransactions.filter(
+            (t) => !(t.recordType === 'INSTALLATION_CREDIT' && t.referenceNumber === wageRef)
+          );
+          for (const line of filteredLines) {
+            const instId = Number(line.installerId) || 0;
+            const instWage = (Number(line.installerWageIrr) || 0) + (Number(line.additionalExpensesIrr) || 0);
+            if (instId > 0 && instWage > 0) {
+              const installer = (state.parties || []).find((p) => p.id === instId);
+              if (installer) {
+                const nextPtId =
+                  state.partyTransactions.length > 0
+                    ? Math.max(...state.partyTransactions.map((t) => t.id)) + 1
+                    : 1;
+                state.partyTransactions.push({
+                  id: nextPtId,
+                  partyId: installer.id,
+                  recordType: 'INSTALLATION_CREDIT' as any,
+                  referenceNumber: wageRef,
+                  titleFa: `اجرت نصب و خدمات فنی بابت فاکتور ${inv.invoiceNumber}`,
+                  amountIrr: instWage,
+                  dateJalali: inv.dateJalali,
+                  status: 'COMPLETED',
+                  notesFa: `تطبیق خودکار اجرت نصاب «${installer.fullName}» بابت خطوط فعال فاکتور ${inv.invoiceNumber}`,
+                  createdAt: new Date().toISOString(),
+                });
+              }
+            }
+          }
+        }
+
+        modifiedInvoiceIds.add(inv.id);
+        changed = true;
+      }
+    }
+
+    if (modifiedInvoiceIds.size > 0 && Array.isArray(state.accountingDocuments)) {
+      const savedRef = this.dbState;
+      this.dbState = state;
+      try {
+        for (const invId of modifiedInvoiceIds) {
+          const hadDoc = (this.dbState.accountingDocuments || []).some(
+            (d) => d.sourceDocType === 'SALES_INVOICE' && Number(d.sourceDocId) === invId
+          );
+          if (hadDoc) {
+            this.dbState.accountingDocuments = (this.dbState.accountingDocuments || []).filter(
+              (d) => !(d.sourceDocType === 'SALES_INVOICE' && Number(d.sourceDocId) === invId)
+            );
+            if (this.isDoubleEntryAccountingEnabled()) {
+              try {
+                this.generateAccountingDocFromSalesInvoice(invId, 1);
+              } catch (err: unknown) {
+                console.warn('Accounting doc healing for sales invoice skipped:', err);
+              }
+            }
+          }
+        }
+      } finally {
+        this.dbState = savedRef;
+      }
+    }
+
+    return changed;
+  }
+
+  private getRecordedOpeningStockMap(): Map<string, number> {
+    const map = new Map<string, number>();
+    for (const doc of this.dbState.inventoryDocuments || []) {
+      if (doc.status !== 'CONFIRMED' || !this.isOpeningStockInventoryDoc(doc)) continue;
+      const isInbound =
+        doc.docType === 'INBOUND_PURCHASE' ||
+        doc.docType === 'INBOUND_RETURN' ||
+        doc.docType === 'ADJUSTMENT_IN';
+      const isOutbound =
+        doc.docType === 'OUTBOUND_SALE' ||
+        doc.docType === 'OUTBOUND_RETURN' ||
+        doc.docType === 'ADJUSTMENT_OUT';
+
+      for (const line of doc.lines || []) {
+        const qty = Number(line.quantity || 0);
+        if (qty <= 0) continue;
+        if (isInbound && doc.targetWarehouseId) {
+          const key = `${line.itemId}:${doc.targetWarehouseId}`;
+          map.set(key, (map.get(key) || 0) + qty);
+        } else if (isOutbound && doc.sourceWarehouseId) {
+          const key = `${line.itemId}:${doc.sourceWarehouseId}`;
+          map.set(key, (map.get(key) || 0) - qty);
+        }
+      }
+    }
+    return map;
+  }
+
+  private generateUniqueOpeningSerials(
+    item: { id: number; itemCode?: string } | undefined,
+    count: number,
+    prefix: string = 'SN-OPN'
+  ): string[] {
+    const existingSet = new Set(
+      (this.dbState.itemSerials || []).map((s) => s.serialNumber.trim().toUpperCase())
+    );
+    const serials: string[] = [];
+    const stamp = Date.now().toString(36).slice(-4).toUpperCase();
+    const idPart = item?.itemCode || String(item?.id || 1);
+    let seq = 1;
+    while (serials.length < count) {
+      const candidate = `${prefix}-${idPart}-${stamp}-${seq++}`.toUpperCase();
+      if (!existingSet.has(candidate)) {
+        existingSet.add(candidate);
+        serials.push(candidate);
+      }
+    }
+    return serials;
+  }
+
+  private pickOpeningInStockSerials(itemId: number, warehouseId: number, limit: number): string[] {
+    const openingDocNums = new Set(
+      (this.dbState.inventoryDocuments || [])
+        .filter((d) => d.status === 'CONFIRMED' && this.isOpeningStockInventoryDoc(d))
+        .map((d) => d.docNumber)
+    );
+    return (this.dbState.itemSerials || [])
+      .filter(
+        (s) =>
+          s.itemId === itemId &&
+          s.currentWarehouseId === warehouseId &&
+          s.status === 'IN_STOCK'
+      )
+      .sort((a, b) => {
+        const aOpn = a.initialDocNumber && openingDocNums.has(a.initialDocNumber) ? 0 : 1;
+        const bOpn = b.initialDocNumber && openingDocNums.has(b.initialDocNumber) ? 0 : 1;
+        return aOpn - bOpn;
+      })
+      .slice(0, limit)
+      .map((s) => s.serialNumber);
+  }
+
   private mergeEntriesIntoOpeningBalanceDoc(
     params: {
       inventoryEntries?: Array<{ item: ItemRecord; warehouseId: number; qty: number; unitCostIrr: number }>;
@@ -17872,7 +19176,7 @@ export class FoundationStore {
           detailTitleFa: `${idTag} ${inv.item.titleFa}`,
           debitIrr: lineAmountIrr,
           creditIrr: 0,
-          descriptionFa: `موجودی اولیه انبار (${inv.qty} عدد) - ورود از اکسل`,
+          descriptionFa: `موجودی اولیه انبار (${inv.qty} عدد) [انبار: ${inv.warehouseId}] - ورود از اکسل`,
         });
         inventoryPostedCount++;
       }
@@ -17994,11 +19298,24 @@ export class FoundationStore {
       descriptionFa: item.notesFa || `مانده افتتاحیه ${item.titleFa}`,
     }));
 
-    // Remove old opening balance doc if exists to allow update
+    // Remove old opening balance doc if exists to allow update, while capturing prior opening inventory item IDs
     const existingIndex = (this.dbState.accountingDocuments || []).findIndex(
       (d) => d.docNumber === 'DOC-OPENING-101' || d.sourceDocType === 'CLOSING_PERIOD' || d.referenceNumber === 'EXCEL-IMPORT-101'
     );
+    const previousOpeningItemIds = new Set<number>();
     if (existingIndex >= 0) {
+      const prevDoc = this.dbState.accountingDocuments[existingIndex];
+      for (const line of prevDoc.lines || []) {
+        if (line.accountCode === '10401') {
+          const idMatch = line.detailTitleFa?.match(/\[کد:\s*ITM-(\d+)\]/i);
+          if (idMatch) {
+            previousOpeningItemIds.add(Number(idMatch[1]));
+          } else if (line.accountTitleFa) {
+            const matched = (this.dbState.items || []).find((i) => i.titleFa === line.accountTitleFa);
+            if (matched) previousOpeningItemIds.add(matched.id);
+          }
+        }
+      }
       this.dbState.accountingDocuments.splice(existingIndex, 1);
     }
 
@@ -18022,7 +19339,13 @@ export class FoundationStore {
       (t) => t.referenceNumber !== 'OPENING-101'
     );
 
-    // Process module updates for Party, Inventory stock, Treasury
+    // Aggregate target opening inventory quantities per (itemId, warehouseId) so re-saving only applies deltas
+    const targetInventoryMap = new Map<
+      string,
+      { itemId: number; warehouseId: number; qty: number; unitCostIrr: number; titleFa: string }
+    >();
+
+    // Process module updates for Party, Inventory target collection, Treasury
     for (const item of items) {
       if (item.type === 'PARTY' && item.refId) {
         const p = (this.dbState.parties || []).find((party) => party.id === item.refId);
@@ -18051,30 +19374,27 @@ export class FoundationStore {
             });
           }
         }
-      } else if (item.type === 'INVENTORY' && item.warehouseId && item.qty && item.unitCostIrr) {
+      } else if (item.type === 'INVENTORY' && item.warehouseId && item.qty && Number(item.qty) > 0) {
         const targetItem = (this.dbState.items || []).find((i) => i.id === (item.refId || 1));
-        const isSer = targetItem?.isSerialized;
-        const serials = isSer
-          ? Array.from({ length: item.qty }, (_, i) => `SN-OPN-${targetItem?.id || 1}-${Date.now().toString().slice(-4)}-${i + 1}`)
-          : undefined;
-
-        this.createInventoryDocument(
-          {
-            docType: 'INBOUND_PURCHASE',
-            dateJalali,
-            targetWarehouseId: item.warehouseId,
-            notesFa: `موجودی اولیه سند افتتاحیه ${item.titleFa} [OPENING-STOCK]`,
-            lines: [
-              {
-                itemId: targetItem?.id || item.refId || 1,
-                quantity: item.qty,
-                unitCostIrr: item.unitCostIrr,
-                serialNumbers: serials,
-              },
-            ],
-          },
-          actorUserId
-        );
+        const resolvedItemId = targetItem?.id || item.refId || 1;
+        const resolvedWhId = Number(item.warehouseId);
+        const key = `${resolvedItemId}:${resolvedWhId}`;
+        const existingTarget = targetInventoryMap.get(key);
+        const addedQty = targetItem?.isSerialized ? Math.max(1, Math.round(Number(item.qty))) : Number(item.qty);
+        const unitCost = Number(item.unitCostIrr || 0);
+        if (existingTarget) {
+          const totalQty = existingTarget.qty + addedQty;
+          existingTarget.unitCostIrr = unitCost > 0 ? unitCost : existingTarget.unitCostIrr;
+          existingTarget.qty = totalQty;
+        } else {
+          targetInventoryMap.set(key, {
+            itemId: resolvedItemId,
+            warehouseId: resolvedWhId,
+            qty: addedQty,
+            unitCostIrr: unitCost,
+            titleFa: targetItem?.titleFa || item.titleFa,
+          });
+        }
       } else if (item.type === 'BANK_CASH' && item.refId) {
         const isBankCode = item.accountCode === '10101' || item.accountCode === '10102' || item.accountCode?.startsWith('BA');
         const isCashCode = item.accountCode === '10103' || item.accountCode === '10104' || item.accountCode?.startsWith('CB');
@@ -18094,6 +19414,118 @@ export class FoundationStore {
             if (cash) cash.balanceIrr = item.debitIrr - item.creditIrr;
           }
         }
+      }
+    }
+
+    // Reconcile opening inventory stock by delta vs previously recorded [OPENING-STOCK] documents
+    const recordedOpeningMap = this.getRecordedOpeningStockMap();
+    const targetItemIds = new Set<number>(
+      Array.from(targetInventoryMap.values()).map((entry) => entry.itemId)
+    );
+
+    // 1) Handle items present in target opening balance (add +delta or subtract -delta)
+    for (const [key, target] of targetInventoryMap.entries()) {
+      const targetItem = (this.dbState.items || []).find((i) => i.id === target.itemId);
+      if (!targetItem) continue;
+      const recordedQty = recordedOpeningMap.get(key) || 0;
+      const delta = target.qty - recordedQty;
+
+      if (delta > 0) {
+        const serials = targetItem.isSerialized
+          ? this.generateUniqueOpeningSerials(targetItem, delta, 'SN-OPN')
+          : undefined;
+
+        this.createInventoryDocument(
+          {
+            docType: 'INBOUND_PURCHASE',
+            dateJalali,
+            targetWarehouseId: target.warehouseId,
+            notesFa: `موجودی اولیه سند افتتاحیه ${target.titleFa} [OPENING-STOCK]`,
+            lines: [
+              {
+                itemId: targetItem.id,
+                quantity: delta,
+                unitCostIrr: target.unitCostIrr,
+                serialNumbers: serials,
+                notesFa: 'موجودی اولیه سند افتتاحیه [OPENING-STOCK]',
+              },
+            ],
+          },
+          actorUserId
+        );
+      } else if (delta < 0) {
+        const currentWhStock = this.getItemStockInWarehouse(targetItem.id, target.warehouseId);
+        let reduceQty = Math.min(Math.abs(delta), Math.max(0, currentWhStock));
+        let serials: string[] | undefined;
+        if (targetItem.isSerialized && reduceQty > 0) {
+          const inStockSerials = this.pickOpeningInStockSerials(
+            targetItem.id,
+            target.warehouseId,
+            reduceQty
+          );
+          reduceQty = Math.min(reduceQty, inStockSerials.length);
+          serials = inStockSerials.slice(0, reduceQty);
+        }
+        if (reduceQty > 0) {
+          this.createInventoryDocument(
+            {
+              docType: 'ADJUSTMENT_OUT',
+              dateJalali,
+              sourceWarehouseId: target.warehouseId,
+              notesFa: `اصلاح کاهش موجودی اولیه سند افتتاحیه ${target.titleFa} [OPENING-STOCK]`,
+              lines: [
+                {
+                  itemId: targetItem.id,
+                  quantity: reduceQty,
+                  unitCostIrr: target.unitCostIrr || targetItem.purchasePriceIrr || 0,
+                  serialNumbers: serials,
+                  notesFa: 'اصلاح کاهش موجودی اولیه سند افتتاحیه [OPENING-STOCK]',
+                },
+              ],
+            },
+            actorUserId
+          );
+        }
+      }
+    }
+
+    // 2) Reverse opening stock in other warehouses or for items removed from Opening Balance
+    for (const [key, recordedQty] of recordedOpeningMap.entries()) {
+      if (recordedQty <= 0 || targetInventoryMap.has(key)) continue;
+      const [itemIdStr, whIdStr] = key.split(':');
+      const itemId = Number(itemIdStr);
+      const warehouseId = Number(whIdStr);
+      if (!targetItemIds.has(itemId) && !previousOpeningItemIds.has(itemId)) continue;
+
+      const targetItem = (this.dbState.items || []).find((i) => i.id === itemId);
+      if (!targetItem) continue;
+      const currentWhStock = this.getItemStockInWarehouse(itemId, warehouseId);
+      let reduceQty = Math.min(recordedQty, Math.max(0, currentWhStock));
+      let serials: string[] | undefined;
+      if (targetItem.isSerialized && reduceQty > 0) {
+        const inStockSerials = this.pickOpeningInStockSerials(itemId, warehouseId, reduceQty);
+        reduceQty = Math.min(reduceQty, inStockSerials.length);
+        serials = inStockSerials.slice(0, reduceQty);
+      }
+      if (reduceQty > 0) {
+        this.createInventoryDocument(
+          {
+            docType: 'ADJUSTMENT_OUT',
+            dateJalali,
+            sourceWarehouseId: warehouseId,
+            notesFa: `اصلاح کاهش موجودی اولیه سند افتتاحیه ${targetItem.titleFa} [OPENING-STOCK]`,
+            lines: [
+              {
+                itemId: targetItem.id,
+                quantity: reduceQty,
+                unitCostIrr: targetItem.purchasePriceIrr || 0,
+                serialNumbers: serials,
+                notesFa: 'حذف/جابجایی ردیف موجودی اولیه سند افتتاحیه [OPENING-STOCK]',
+              },
+            ],
+          },
+          actorUserId
+        );
       }
     }
 
@@ -18196,7 +19628,7 @@ export class FoundationStore {
           warehouseId: inv.warehouseId,
           qty: inv.qty,
           unitCostIrr: inv.unitCostIrr,
-          notesFa: `موجودی اولیه انبار (${inv.qty} عدد)`,
+          notesFa: `موجودی اولیه انبار (${inv.qty} عدد) [انبار: ${inv.warehouseId}]`,
         });
       }
     }

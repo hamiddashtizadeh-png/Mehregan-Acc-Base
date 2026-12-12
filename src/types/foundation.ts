@@ -865,6 +865,7 @@ export interface PurchasePaymentRecord {
   paymentMethod: PurchasePaymentMethod;
   sourceAccountOrBank: string;
   trackingReference: string;
+  treasuryTxId?: number | null;
   notesFa?: string | null;
   actorUserId: number;
   createdAt: string;
@@ -970,6 +971,8 @@ export interface SalesInvoiceLine {
   installerTitleFa?: string | null;
   installerWageIrr?: number;
   additionalExpensesIrr?: number;
+  installationJobId?: number | null;
+  installationJobCode?: string | null;
 }
 
 export interface SalesInvoiceRecord {
@@ -1187,6 +1190,7 @@ export interface OperationalExpenseRecord {
   dateJalali: string;
   paymentMethod: 'CASH' | 'BANK_TRANSFER' | 'POS';
   sourceBankOrCash: string;
+  treasuryTxId?: number | null;
   notesFa?: string | null;
   actorUserId?: number;
   createdAt?: string;
@@ -1201,6 +1205,7 @@ export interface OperationalIncomeRecord {
   dateJalali: string;
   receiptMethod: 'CASH' | 'BANK_TRANSFER' | 'POS';
   targetBankOrCash: string;
+  treasuryTxId?: number | null;
   notesFa?: string | null;
   actorUserId: number;
   createdAt: string;

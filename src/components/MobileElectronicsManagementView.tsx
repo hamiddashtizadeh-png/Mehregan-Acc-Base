@@ -39,6 +39,13 @@ import {
 import { printHtmlContent } from '../utils/printUtils';
 import { Card, Button, FeedbackDialog } from './ui';
 import { PriceInput } from './PriceInput';
+import {
+  getDisplayCurrencyMode,
+  getCurrencyLabel,
+  irrToDisplayAmount,
+  displayAmountToIrr,
+  formatIrrDisplay,
+} from '../utils/currencyUtils';
 
 interface MobileElectronicsManagementViewProps {
   foundationData: FoundationDataResponse;
@@ -49,6 +56,8 @@ export const MobileElectronicsManagementView: React.FC<MobileElectronicsManageme
   foundationData,
   onRefresh,
 }) => {
+  const displayCurrency = getDisplayCurrencyMode(foundationData.settings);
+  const currLabel = getCurrencyLabel(displayCurrency);
   const [devices, setDevices] = useState<MobileDeviceRecord[]>(
     foundationData.mobileDevices || []
   );
@@ -362,8 +371,8 @@ export const MobileElectronicsManagementView: React.FC<MobileElectronicsManageme
           </div>
 
           <div style="font-size: 11px; display: flex; justify-content: space-between; font-weight: bold; margin-bottom: 10px; background: #f0f9ff; padding: 6px; rounded-md;">
-            <span>برآورد هزینه: ${s.estimatedCostIrr.toLocaleString('fa-IR')} ریال</span>
-            <span>بیعانه: ${s.depositPaidIrr.toLocaleString('fa-IR')} ریال</span>
+            <span>برآورد هزینه: ${formatIrrDisplay(s.estimatedCostIrr, displayCurrency)}</span>
+            <span>بیعانه: ${formatIrrDisplay(s.depositPaidIrr, displayCurrency)}</span>
           </div>
 
           <div style="font-size: 9px; color: #475569; text-align: justify; leading-normal; border-top: 1px solid #e2e8f0; padding-top: 6px;">
@@ -628,7 +637,7 @@ export const MobileElectronicsManagementView: React.FC<MobileElectronicsManageme
                               className="flex justify-between items-center bg-white p-1.5 rounded-lg border border-slate-200 text-[11px]"
                             >
                               <span>{p.partNameFa} (×{p.quantity})</span>
-                              <span className="font-bold text-slate-900">{p.totalCostIrr.toLocaleString('fa-IR')} ریال</span>
+                              <span className="font-bold text-slate-900">{formatIrrDisplay(p.totalCostIrr, displayCurrency)}</span>
                             </div>
                           ))}
                         </div>
@@ -639,13 +648,13 @@ export const MobileElectronicsManagementView: React.FC<MobileElectronicsManageme
                     <div className="p-2.5 rounded-xl bg-cyan-50/80 border border-cyan-200 flex items-center justify-between text-xs">
                       <div>
                         <span className="text-slate-500 block text-[10px]">جمع کل فاکتور تعمیر:</span>
-                        <span className="font-black text-cyan-950">{ticket.finalTotalIrr.toLocaleString('fa-IR')} ریال</span>
+                        <span className="font-black text-cyan-950">{formatIrrDisplay(ticket.finalTotalIrr, displayCurrency)}</span>
                       </div>
                       <div className="text-left">
                         <span className="text-slate-500 block text-[10px]">بیعانه / باقیمانده:</span>
                         <span className="font-bold text-emerald-800">
-                          {ticket.depositPaidIrr.toLocaleString('fa-IR')} /{' '}
-                          <strong className="text-rose-800">{ticket.remainingPayableIrr.toLocaleString('fa-IR')} ریال</strong>
+                          {formatIrrDisplay(ticket.depositPaidIrr, displayCurrency, { withUnit: false })} /{' '}
+                          <strong className="text-rose-800">{formatIrrDisplay(ticket.remainingPayableIrr, displayCurrency)}</strong>
                         </span>
                       </div>
                     </div>
@@ -774,7 +783,7 @@ export const MobileElectronicsManagementView: React.FC<MobileElectronicsManageme
                   <th className="py-3 px-3">مشخصات فنی</th>
                   <th className="py-3 px-3">وضعیت ظاهری و سلامت</th>
                   <th className="py-3 px-3">شرکت گارانتی‌کننده</th>
-                  <th className="py-3 px-3 text-left">قیمت فروش (ریال)</th>
+                  <th className="py-3 px-3 text-left">قیمت فروش ({currLabel})</th>
                   <th className="py-3 px-3 text-center">وضعیت انبار</th>
                 </tr>
               </thead>
@@ -809,8 +818,8 @@ export const MobileElectronicsManagementView: React.FC<MobileElectronicsManageme
                       <div className="text-[10px] text-slate-400">انقضا: {d.warrantyExpiresJalali || '—'}</div>
                     </td>
                     <td className="py-3 px-3 text-left font-black text-emerald-800">
-                      {d.salePriceIrr.toLocaleString('fa-IR')}{' '}
-                      <span className="text-[10px] font-normal text-slate-400">ریال</span>
+                      {formatIrrDisplay(d.salePriceIrr, displayCurrency, { withUnit: false })}{' '}
+                      <span className="text-[10px] font-normal text-slate-400">{currLabel}</span>
                     </td>
                     <td className="py-3 px-3 text-center">
                       <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-emerald-100 text-emerald-800">
@@ -974,12 +983,14 @@ export const MobileElectronicsManagementView: React.FC<MobileElectronicsManageme
                   </div>
                 </div>
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">قیمت فروش (ریال):</label>
+                  <label className="block font-bold text-slate-700 mb-1">قیمت فروش ({currLabel}):</label>
                   <PriceInput
-                    value={newDevice.salePriceIrr}
-                    onChange={(val) => setNewDevice({ ...newDevice, salePriceIrr: val })}
+                    value={irrToDisplayAmount(newDevice.salePriceIrr, displayCurrency)}
+                    onChange={(val) =>
+                      setNewDevice({ ...newDevice, salePriceIrr: displayAmountToIrr(val, displayCurrency) })
+                    }
                     className="w-full font-bold"
-                    unit="ریال"
+                    unit={currLabel}
                   />
                 </div>
               </div>
@@ -1088,21 +1099,31 @@ export const MobileElectronicsManagementView: React.FC<MobileElectronicsManageme
 
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">برآورد اولیه (ریال):</label>
+                  <label className="block font-bold text-slate-700 mb-1">برآورد اولیه ({currLabel}):</label>
                   <PriceInput
-                    value={newTicket.estimatedCostIrr}
-                    onChange={(val) => setNewTicket({ ...newTicket, estimatedCostIrr: val })}
+                    value={irrToDisplayAmount(newTicket.estimatedCostIrr, displayCurrency)}
+                    onChange={(val) =>
+                      setNewTicket({
+                        ...newTicket,
+                        estimatedCostIrr: displayAmountToIrr(val, displayCurrency),
+                      })
+                    }
                     className="w-full font-bold"
-                    unit="ریال"
+                    unit={currLabel}
                   />
                 </div>
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">بیعانه دریافتی (ریال):</label>
+                  <label className="block font-bold text-slate-700 mb-1">بیعانه دریافتی ({currLabel}):</label>
                   <PriceInput
-                    value={newTicket.depositPaidIrr}
-                    onChange={(val) => setNewTicket({ ...newTicket, depositPaidIrr: val })}
+                    value={irrToDisplayAmount(newTicket.depositPaidIrr, displayCurrency)}
+                    onChange={(val) =>
+                      setNewTicket({
+                        ...newTicket,
+                        depositPaidIrr: displayAmountToIrr(val, displayCurrency),
+                      })
+                    }
                     className="w-full font-bold"
-                    unit="ریال"
+                    unit={currLabel}
                   />
                 </div>
               </div>
@@ -1152,12 +1173,14 @@ export const MobileElectronicsManagementView: React.FC<MobileElectronicsManageme
 
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">قیمت قطعه (ریال):</label>
+                  <label className="block font-bold text-slate-700 mb-1">قیمت قطعه ({currLabel}):</label>
                   <PriceInput
-                    value={newPart.partCostIrr}
-                    onChange={(val) => setNewPart({ ...newPart, partCostIrr: val })}
+                    value={irrToDisplayAmount(newPart.partCostIrr, displayCurrency)}
+                    onChange={(val) =>
+                      setNewPart({ ...newPart, partCostIrr: displayAmountToIrr(val, displayCurrency) })
+                    }
                     className="w-full font-bold"
-                    unit="ریال"
+                    unit={currLabel}
                   />
                 </div>
                 <div>

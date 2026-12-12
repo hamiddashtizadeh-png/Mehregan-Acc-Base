@@ -33,6 +33,14 @@ import {
   ServiceItemsChecklistEditor,
   EditableServiceItemRow,
 } from './services/ServiceItemsChecklistEditor';
+import {
+  getDisplayCurrencyMode,
+  getCurrencyLabel,
+  irrToDisplayAmount,
+  displayAmountToIrr,
+  formatIrrDisplay,
+  formatCounterUnitEquivalent,
+} from '../utils/currencyUtils';
 
 interface ServicesContractingViewProps {
   foundationData: FoundationDataResponse;
@@ -43,6 +51,8 @@ export const ServicesContractingView: React.FC<ServicesContractingViewProps> = (
   foundationData,
   onRefresh,
 }) => {
+  const displayCurrency = getDisplayCurrencyMode(foundationData.settings);
+  const currLabel = getCurrencyLabel(displayCurrency);
   const [activeSubTab, setActiveSubTab] = useState<'NEW_TICKET' | 'TICKETS_LIST' | 'TECHNICIANS_LIST' | 'ACCOUNTING_MAP'>('NEW_TICKET');
 
   // Form State
@@ -393,8 +403,8 @@ export const ServicesContractingView: React.FC<ServicesContractingViewProps> = (
           <td style="padding: 6px 8px; border-bottom: 1px solid #e2e8f0; text-align: center;">${idx + 1}</td>
           <td style="padding: 6px 8px; border-bottom: 1px solid #e2e8f0; font-weight: bold;">${p.itemTitleFa}</td>
           <td style="padding: 6px 8px; border-bottom: 1px solid #e2e8f0; text-align: center; font-family: monospace;">${p.quantity}</td>
-          <td style="padding: 6px 8px; border-bottom: 1px solid #e2e8f0; text-align: left;">${p.unitPriceIrr.toLocaleString('fa-IR')}</td>
-          <td style="padding: 6px 8px; border-bottom: 1px solid #e2e8f0; text-align: left; font-weight: bold;">${p.totalPriceIrr.toLocaleString('fa-IR')}</td>
+          <td style="padding: 6px 8px; border-bottom: 1px solid #e2e8f0; text-align: left;">${formatIrrDisplay(p.unitPriceIrr, displayCurrency, { withUnit: false })}</td>
+          <td style="padding: 6px 8px; border-bottom: 1px solid #e2e8f0; text-align: left; font-weight: bold;">${formatIrrDisplay(p.totalPriceIrr, displayCurrency, { withUnit: false })}</td>
         </tr>
       `
             )
@@ -443,8 +453,8 @@ export const ServicesContractingView: React.FC<ServicesContractingViewProps> = (
                 <th style="padding: 6px 8px; text-align: center;">ردیف</th>
                 <th style="padding: 6px 8px; text-align: right;">شرح قطعه / کالا</th>
                 <th style="padding: 6px 8px; text-align: center;">تعداد</th>
-                <th style="padding: 6px 8px; text-align: left;">فی (ریال)</th>
-                <th style="padding: 6px 8px; text-align: left;">مبلغ کل (ریال)</th>
+                <th style="padding: 6px 8px; text-align: left;">فی (${currLabel})</th>
+                <th style="padding: 6px 8px; text-align: left;">مبلغ کل (${currLabel})</th>
               </tr>
             </thead>
             <tbody>
@@ -456,18 +466,18 @@ export const ServicesContractingView: React.FC<ServicesContractingViewProps> = (
         <div style="border-top: 2px solid #0f172a; padding-top: 10px; font-size: 11px; line-height: 1.8;">
           <div style="display: flex; justify-content: space-between;">
             <span>اجرت و دستمزد خدمات فنی:</span>
-            <strong>${t.laborFeeIrr.toLocaleString('fa-IR')} ریال</strong>
+            <strong>${formatIrrDisplay(t.laborFeeIrr, displayCurrency)}</strong>
           </div>
           <div style="display: flex; justify-content: space-between;">
             <span>جمع قطعات مصرفی:</span>
-            <strong>${t.sparePartsTotalIrr.toLocaleString('fa-IR')} ریال</strong>
+            <strong>${formatIrrDisplay(t.sparePartsTotalIrr, displayCurrency)}</strong>
           </div>
           <div style="display: flex; justify-content: space-between; font-size: 14px; font-weight: 900; border-top: 2px solid #0f172a; padding-top: 8px; margin-top: 8px; color: #4338ca;">
             <span>جمع کل هزینه خدمات و قطعات:</span>
-            <span>${t.totalCostIrr.toLocaleString('fa-IR')} ریال</span>
+            <span>${formatIrrDisplay(t.totalCostIrr, displayCurrency)}</span>
           </div>
           <div style="text-align: left; font-size: 10px; color: #64748b;">
-            (معادل ${Math.round(t.totalCostIrr / 10).toLocaleString('fa-IR')} تومان)
+            ${t.totalCostIrr > 0 ? `(${formatCounterUnitEquivalent(t.totalCostIrr, displayCurrency)})` : ''}
           </div>
         </div>
 
@@ -518,7 +528,7 @@ export const ServicesContractingView: React.FC<ServicesContractingViewProps> = (
             </div>
             <div className="bg-white/10 backdrop-blur-md px-4 py-2.5 rounded-2xl border border-white/20 text-center shadow-inner">
               <span className="text-[10px] text-indigo-200 block font-medium">کل درآمد خدمات</span>
-              <span className="text-xl font-black text-emerald-200">{Math.round(stats.totalRevenueIrr / 10).toLocaleString('fa-IR')} تومان</span>
+              <span className="text-xl font-black text-emerald-200">{formatIrrDisplay(stats.totalRevenueIrr, displayCurrency)}</span>
             </div>
           </div>
         </div>
@@ -652,12 +662,12 @@ export const ServicesContractingView: React.FC<ServicesContractingViewProps> = (
             </div>
 
             <div className="space-y-1">
-              <label className="block font-bold text-slate-700">اجرت و دستمزد تخمینی (ریال):</label>
+              <label className="block font-bold text-slate-700">اجرت و دستمزد تخمینی ({currLabel}):</label>
               <PriceInput
-                value={laborFeeIrr}
-                onChange={(val) => setLaborFeeIrr(val)}
+                value={irrToDisplayAmount(laborFeeIrr, displayCurrency)}
+                onChange={(val) => setLaborFeeIrr(displayAmountToIrr(val, displayCurrency))}
                 className="w-full font-black text-emerald-800"
-                unit="ریال"
+                unit={currLabel}
               />
             </div>
 
@@ -700,6 +710,7 @@ export const ServicesContractingView: React.FC<ServicesContractingViewProps> = (
             onChangeTemplateName={setNewTicketTemplateName}
             onTemplatesChanged={onRefresh}
             titleFa="لیست اقلام و قطعات مصرفی سفارش (ورود دستی یا انتخاب الگو)"
+            displayCurrency={displayCurrency}
           />
 
           <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-100">
@@ -794,7 +805,7 @@ export const ServicesContractingView: React.FC<ServicesContractingViewProps> = (
                   <th className="py-3 px-3">عنوان کار</th>
                   <th className="py-3 px-3">تکنسین مسئول</th>
                   <th className="py-3 px-3 text-center">اولویت</th>
-                  <th className="py-3 px-3 text-left">هزینه کل (ریال)</th>
+                  <th className="py-3 px-3 text-left">هزینه کل ({currLabel})</th>
                   <th className="py-3 px-3 text-center">وضعیت</th>
                   <th className="py-3 px-3 text-center">عملیات</th>
                 </tr>
@@ -850,8 +861,8 @@ export const ServicesContractingView: React.FC<ServicesContractingViewProps> = (
                       </span>
                     </td>
                     <td className="py-3 px-3 text-left font-black text-emerald-800">
-                      {t.totalCostIrr.toLocaleString('fa-IR')}{' '}
-                      <span className="text-[10px] font-normal text-slate-400">ریال</span>
+                      {formatIrrDisplay(t.totalCostIrr, displayCurrency, { withUnit: false })}{' '}
+                      <span className="text-[10px] font-normal text-slate-400">{currLabel}</span>
                     </td>
                     <td className="py-3 px-3 text-center">
                       <select
@@ -1027,10 +1038,11 @@ export const ServicesContractingView: React.FC<ServicesContractingViewProps> = (
                     </div>
 
                     <div className="space-y-1">
-                      <label className="font-bold text-slate-700">مبلغ اجرت (ریال):</label>
+                      <label className="font-bold text-slate-700">مبلغ اجرت ({currLabel}):</label>
                       <PriceInput
-                        value={editLaborFee}
-                        onChange={setEditLaborFee}
+                        value={irrToDisplayAmount(editLaborFee, displayCurrency)}
+                        onChange={(val) => setEditLaborFee(displayAmountToIrr(val, displayCurrency))}
+                        unit={currLabel}
                         className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-mono font-bold"
                       />
                     </div>
@@ -1048,6 +1060,7 @@ export const ServicesContractingView: React.FC<ServicesContractingViewProps> = (
                     onChangeTemplateName={setEditTicketTemplateName}
                     onTemplatesChanged={onRefresh}
                     titleFa="ویرایش لیست اقلام و قطعات سفارش (دستی یا الگو)"
+                    displayCurrency={displayCurrency}
                   />
                 </div>
 
@@ -1126,7 +1139,7 @@ export const ServicesContractingView: React.FC<ServicesContractingViewProps> = (
                     </div>
                     <div className="flex justify-between">
                       <span className="text-slate-500">مجموع اجرت کارکرد: </span>
-                      <span className="font-black text-emerald-800">{totalTechLaborIrr.toLocaleString('fa-IR')} ریال</span>
+                      <span className="font-black text-emerald-800">{formatIrrDisplay(totalTechLaborIrr, displayCurrency)}</span>
                     </div>
                   </div>
                 </div>
@@ -1255,7 +1268,7 @@ export const ServicesContractingView: React.FC<ServicesContractingViewProps> = (
                   >
                     {foundationData.items?.map((item) => (
                       <option key={item.id} value={item.id}>
-                        {item.titleFa} - {(item.salePriceIrr || 0).toLocaleString('fa-IR')} ریال
+                        {item.titleFa} - {formatIrrDisplay(item.salePriceIrr || 0, displayCurrency)}
                       </option>
                     ))}
                   </select>
@@ -1283,10 +1296,11 @@ export const ServicesContractingView: React.FC<ServicesContractingViewProps> = (
                       />
                     </div>
                     <div className="space-y-1">
-                      <label className="font-bold text-slate-700">قیمت واحد (ریال):</label>
+                      <label className="font-bold text-slate-700">قیمت واحد ({currLabel}):</label>
                       <PriceInput
-                        value={manualPartPriceIrr}
-                        onChange={setManualPartPriceIrr}
+                        value={irrToDisplayAmount(manualPartPriceIrr, displayCurrency)}
+                        onChange={(val) => setManualPartPriceIrr(displayAmountToIrr(val, displayCurrency))}
+                        unit={currLabel}
                         className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-mono font-bold"
                       />
                     </div>
