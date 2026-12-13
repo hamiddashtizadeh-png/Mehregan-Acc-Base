@@ -626,6 +626,7 @@ export interface ItemRecord {
   purchasePriceIrr: number;
   salePriceIrr: number;
   status: 'ACTIVE' | 'INACTIVE';
+  imageUrl?: string | null;
   notes?: string | null;
   isDemo?: boolean;
   createdAt: string;

@@ -72,18 +72,30 @@ export const ItemCardMobile: React.FC<ItemCardMobileProps> = ({
       </div>
 
       {/* Title & Hardware Model */}
-      <div>
-        <h4 className="text-xs font-black text-slate-900 dark:text-slate-100 leading-snug">
-          {item.titleFa}
-        </h4>
-        <div className="flex items-center gap-2 mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-          <span className="font-mono font-bold text-blue-700 dark:text-blue-400">
-            {item.model}
-          </span>
-          <span>•</span>
-          <span>{categoryName || item.categoryNameFa || 'دسته‌بندی'}</span>
-          <span>•</span>
-          <span>{brandName || item.brandName || 'برند'}</span>
+      <div className="flex items-start gap-2.5">
+        {item.imageUrl && (
+          <div className="w-12 h-12 rounded-xl border border-slate-200 dark:border-slate-700 bg-white overflow-hidden shrink-0 flex items-center justify-center p-0.5">
+            <img
+              src={item.imageUrl}
+              alt={item.model || item.titleFa}
+              className="w-full h-full object-contain"
+              loading="lazy"
+            />
+          </div>
+        )}
+        <div className="min-w-0 flex-1">
+          <h4 className="text-xs font-black text-slate-900 dark:text-slate-100 leading-snug">
+            {item.titleFa}
+          </h4>
+          <div className="flex items-center gap-2 mt-1 text-[11px] text-slate-500 dark:text-slate-400 flex-wrap">
+            <span className="font-mono font-bold text-blue-700 dark:text-blue-400">
+              {item.model}
+            </span>
+            <span>•</span>
+            <span>{categoryName || item.categoryNameFa || 'دسته‌بندی'}</span>
+            <span>•</span>
+            <span>{brandName || item.brandName || 'برند'}</span>
+          </div>
         </div>
       </div>
 

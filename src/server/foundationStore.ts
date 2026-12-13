@@ -7118,6 +7118,7 @@ export class FoundationStore {
       purchasePriceIrr: Number(data.purchasePriceIrr || 0),
       salePriceIrr: Number(data.salePriceIrr || 0),
       status: data.status || 'ACTIVE',
+      imageUrl: data.imageUrl ? String(data.imageUrl).trim() : null,
       notes: data.notes ? data.notes.trim() : null,
       isDemo: false,
       createdAt: nowIso,
@@ -7178,6 +7179,7 @@ export class FoundationStore {
     if (data.maxStockLevel !== undefined) item.maxStockLevel = Number(data.maxStockLevel);
     if (data.purchasePriceIrr !== undefined) item.purchasePriceIrr = Number(data.purchasePriceIrr);
     if (data.salePriceIrr !== undefined) item.salePriceIrr = Number(data.salePriceIrr);
+    if (data.imageUrl !== undefined) item.imageUrl = data.imageUrl ? String(data.imageUrl).trim() : null;
     if (data.notes !== undefined) item.notes = data.notes;
     item.updatedAt = new Date().toISOString();
 
@@ -7214,6 +7216,7 @@ export class FoundationStore {
         warehouseName?: string;
         isSerialized?: boolean;
         hasMacAddress?: boolean;
+        imageUrl?: string | null;
         notes?: string;
         technicalSpecs?: Record<string, string>;
       }>;
@@ -7225,6 +7228,7 @@ export class FoundationStore {
       duplicateStrategy?: 'UPDATE' | 'SKIP';
       importInitialStock?: boolean;
       registerStockInOpeningBalance?: boolean;
+      sourceType?: 'EXCEL' | 'PDF';
     },
     actorUserId: number = 1
   ): {
@@ -7421,7 +7425,7 @@ export class FoundationStore {
       const minStockAlert = Math.max(0, Number(row.minStockAlert !== undefined ? row.minStockAlert : 5));
       const initialStock = Math.max(0, Number(row.initialStock || 0));
 
-      // Duplicate lookup: barcode first, then normalized titleFa + model
+      // Duplicate lookup: barcode first, then normalized titleFa + model, then unique model match (for PDF price lists)
       let existing = barcodeClean
         ? this.dbState.items.find((i) => i.barcode && norm(i.barcode) === norm(barcodeClean))
         : undefined;
@@ -7432,6 +7436,14 @@ export class FoundationStore {
             (norm(i.model) === norm(modelClean) || modelClean === 'استاندارد')
         );
       }
+      if (!existing && modelClean !== 'استاندارد') {
+        const modelMatches = this.dbState.items.filter((i) => norm(i.model) === norm(modelClean));
+        if (modelMatches.length === 1) {
+          existing = modelMatches[0];
+        }
+      }
+
+      const imageClean = row.imageUrl ? String(row.imageUrl).trim() : '';
 
       let targetItem: ItemRecord;
       if (existing) {
@@ -7439,7 +7451,9 @@ export class FoundationStore {
           skippedCount++;
           continue;
         }
-        existing.titleFa = titleClean;
+        if (data.sourceType !== 'PDF' || norm(existing.titleFa) === norm(existing.model)) {
+          existing.titleFa = titleClean;
+        }
         if (modelClean !== 'استاندارد') existing.model = modelClean;
         if (row.categoryName) existing.categoryId = categoryId;
         if (row.brandName) existing.brandId = brandId;
@@ -7450,6 +7464,7 @@ export class FoundationStore {
         if (row.minStockAlert !== undefined) existing.minStockAlert = minStockAlert;
         if (row.isSerialized !== undefined) existing.isSerialized = Boolean(row.isSerialized);
         if (row.hasMacAddress !== undefined) existing.hasMacAddress = Boolean(row.hasMacAddress);
+        if (imageClean) existing.imageUrl = imageClean;
         if (row.notes) existing.notes = String(row.notes).trim();
         if (row.technicalSpecs && Object.keys(row.technicalSpecs).length > 0) {
           existing.technicalSpecs = { ...(existing.technicalSpecs || {}), ...row.technicalSpecs };
@@ -7490,6 +7505,7 @@ export class FoundationStore {
           purchasePriceIrr,
           salePriceIrr,
           status: 'ACTIVE',
+          imageUrl: imageClean || null,
           notes: row.notes ? String(row.notes).trim() : null,
           isDemo: false,
           createdAt: nowIso,

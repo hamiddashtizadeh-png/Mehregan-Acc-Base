@@ -1285,6 +1285,25 @@ async function startServer() {
     }
   });
 
+  // 4c. AI Vision Catalog/Price-List PDF Page Parser (fallback for scanned / image PDFs)
+  app.post('/api/inventory/parse-catalog-pdf', requirePermission('inventory.items.manage'), async (req: Request, res: Response) => {
+    try {
+      const { imageBase64, mimeType } = req.body || {};
+      if (!imageBase64 || typeof imageBase64 !== 'string') {
+        return res.status(400).json({ ok: false, messageFa: 'تصویر صفحه PDF ارسال نشده است.' });
+      }
+      const { parseCatalogPdfPageWithGemini } = await import('./src/server/geminiService');
+      const result = await parseCatalogPdfPageWithGemini(imageBase64, mimeType || 'image/jpeg');
+      res.json(result);
+    } catch (err: unknown) {
+      res.status(500).json({
+        ok: false,
+        items: [],
+        messageFa: err instanceof Error ? err.message : 'خطا در تحلیل صفحه PDF کاتالوگ.',
+      });
+    }
+  });
+
   // 5. Update Item
   app.put('/api/inventory/items/:id', requirePermission('inventory.items.manage'), (req: Request, res: Response) => {
     try {

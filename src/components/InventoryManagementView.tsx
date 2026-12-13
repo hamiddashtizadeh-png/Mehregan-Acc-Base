@@ -221,6 +221,7 @@ export function InventoryManagementView({ foundationData, onRefresh }: Inventory
     maxStockLevel: 50,
     purchasePriceIrr: 0,
     salePriceIrr: 0,
+    imageUrl: '' as string,
     notes: '',
     specResolution: '4MP (2688x1520)',
     specLens: '2.8mm Starlight Fixed',
@@ -560,6 +561,7 @@ export function InventoryManagementView({ foundationData, onRefresh }: Inventory
       maxStockLevel: 50,
       purchasePriceIrr: 0,
       salePriceIrr: 0,
+      imageUrl: '',
       notes: '',
       specResolution: '4MP (2688x1520)',
       specLens: '2.8mm Starlight Fixed',
@@ -587,6 +589,7 @@ export function InventoryManagementView({ foundationData, onRefresh }: Inventory
       maxStockLevel: item.maxStockLevel || 50,
       purchasePriceIrr: item.purchasePriceIrr,
       salePriceIrr: item.salePriceIrr,
+      imageUrl: item.imageUrl || '',
       notes: item.notes || '',
       specResolution: String(item.technicalSpecs?.resolution || '4MP (2688x1520)'),
       specLens: String(item.technicalSpecs?.lens || '2.8mm Starlight Fixed'),
@@ -617,6 +620,7 @@ export function InventoryManagementView({ foundationData, onRefresh }: Inventory
         maxStockLevel: Number(itemFormData.maxStockLevel),
         purchasePriceIrr: Number(itemFormData.purchasePriceIrr),
         salePriceIrr: Number(itemFormData.salePriceIrr),
+        imageUrl: itemFormData.imageUrl || null,
         notes: itemFormData.notes,
         technicalSpecs: {
           resolution: itemFormData.specResolution,
@@ -1075,7 +1079,7 @@ export function InventoryManagementView({ foundationData, onRefresh }: Inventory
             onClick={() => setIsExcelImportModalOpen(true)}
             leftIcon={<FileSpreadsheet className="w-4 h-4 text-emerald-600" />}
           >
-            ورود هوشمند از اکسل
+            ورود هوشمند از اکسل / PDF
           </Button>
 
           <Button
@@ -1331,33 +1335,45 @@ export function InventoryManagementView({ foundationData, onRefresh }: Inventory
                             className={item.status !== 'ACTIVE' ? 'opacity-65 bg-slate-50/60 dark:bg-slate-900/40' : ''}
                           >
                             <TableCell className="px-3 py-2 min-w-0">
-                              <div
-                                className="font-bold text-slate-900 dark:text-slate-100 truncate leading-snug"
-                                title={item.titleFa}
-                              >
-                                {item.titleFa}
-                              </div>
-                              <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5 flex items-center gap-1">
-                                <span className="font-mono font-semibold text-slate-600 dark:text-slate-300">
-                                  {item.itemCode}
-                                </span>
-                                {hasDistinctModel && (
-                                  <>
-                                    <span aria-hidden="true">·</span>
-                                    <span className="font-mono text-blue-700 dark:text-blue-400 truncate">
-                                      {item.model}
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                {item.imageUrl && (
+                                  <div className="w-10 h-10 rounded-lg border border-slate-200 dark:border-slate-700 bg-white overflow-hidden shrink-0 flex items-center justify-center p-0.5">
+                                    <img
+                                      src={item.imageUrl}
+                                      alt={item.model || item.titleFa}
+                                      className="w-full h-full object-contain"
+                                      loading="lazy"
+                                    />
+                                  </div>
+                                )}
+                                <div className="min-w-0 flex-1">
+                                  <div
+                                    className="font-bold text-slate-900 dark:text-slate-100 truncate leading-snug"
+                                    title={item.titleFa}
+                                  >
+                                    {item.titleFa}
+                                  </div>
+                                  <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5 flex items-center gap-1">
+                                    <span className="font-mono font-semibold text-slate-600 dark:text-slate-300">
+                                      {item.itemCode}
                                     </span>
-                                  </>
-                                )}
-                                {item.barcode && (
-                                  <>
-                                    <span aria-hidden="true">·</span>
-                                    <span className="font-mono">{item.barcode}</span>
-                                  </>
-                                )}
-                                {item.isSerialized && (
-                                  <>
-                                    <span aria-hidden="true">·</span>
+                                    {hasDistinctModel && (
+                                      <>
+                                        <span aria-hidden="true">·</span>
+                                        <span className="font-mono text-blue-700 dark:text-blue-400 truncate">
+                                          {item.model}
+                                        </span>
+                                      </>
+                                    )}
+                                    {item.barcode && (
+                                      <>
+                                        <span aria-hidden="true">·</span>
+                                        <span className="font-mono">{item.barcode}</span>
+                                      </>
+                                    )}
+                                    {item.isSerialized && (
+                                      <>
+                                        <span aria-hidden="true">·</span>
                                     <span className="text-purple-700 dark:text-purple-400 font-semibold">
                                       سریال‌دار{item.hasMacAddress ? '+MAC' : ''}
                                     </span>
@@ -1371,6 +1387,8 @@ export function InventoryManagementView({ foundationData, onRefresh }: Inventory
                                     </span>
                                   </>
                                 )}
+                                  </div>
+                                </div>
                               </div>
                             </TableCell>
 

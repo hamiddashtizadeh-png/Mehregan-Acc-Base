@@ -12,7 +12,11 @@ import {
   FileSpreadsheet,
   ShieldCheck,
   Check,
+  Image as ImageIcon,
+  Upload,
+  Trash2,
 } from 'lucide-react';
+import { resizeItemImageFileToDataUrl } from '../../utils/itemPdfUtils';
 import {
   ItemRecord,
   ItemCategoryRecord,
@@ -48,6 +52,7 @@ interface ItemFormModalProps {
     maxStockLevel: number;
     purchasePriceIrr: number;
     salePriceIrr: number;
+    imageUrl?: string | null;
     notes: string;
     specResolution: string;
     specLens: string;
@@ -112,7 +117,7 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({
             <div className="flex items-center gap-2 text-xs text-emerald-900 dark:text-emerald-200">
               <FileSpreadsheet className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
               <span>
-                قصد انتقال لیست کالاها از نرم‌افزار دیگر یا فایل اکسل را دارید؟
+                قصد انتقال لیست کالاها از فایل اکسل یا لیست قیمت PDF را دارید؟
               </span>
             </div>
             <Button
@@ -125,7 +130,7 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({
               }}
               leftIcon={<FileSpreadsheet className="w-3.5 h-3.5" />}
             >
-              ورود هوشمند از اکسل
+              ورود هوشمند از اکسل / PDF
             </Button>
           </div>
         )}
@@ -338,6 +343,64 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({
               className="font-mono text-left tracking-wider"
               rightIcon={<Barcode className="w-4 h-4" />}
             />
+
+            {/* Product Thumbnail Upload / Preview */}
+            <div className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/30 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="w-14 h-14 rounded-xl border border-slate-200 dark:border-slate-700 bg-white overflow-hidden flex items-center justify-center shrink-0">
+                  {formData.imageUrl ? (
+                    <img
+                      src={formData.imageUrl}
+                      alt={formData.model || formData.titleFa || 'عکس کالا'}
+                      className="w-full h-full object-contain p-0.5"
+                    />
+                  ) : (
+                    <ImageIcon className="w-6 h-6 text-slate-300" />
+                  )}
+                </div>
+                <div className="space-y-0.5">
+                  <div className="text-xs font-extrabold text-slate-800 dark:text-slate-200">
+                    تصویر محصول (اختیاری)
+                  </div>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                    به‌صورت خودکار از فایل PDF لیست فروش استخراج می‌شود یا می‌توانید دستی انتخاب کنید
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer transition-colors">
+                  <Upload className="w-3.5 h-3.5" />
+                  <span>{formData.imageUrl ? 'تغییر عکس' : 'انتخاب عکس'}</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={async (e) => {
+                      const imgFile = e.target.files?.[0];
+                      if (!imgFile) return;
+                      try {
+                        const dataUrl = await resizeItemImageFileToDataUrl(imgFile);
+                        setFormData((prev: any) => ({ ...prev, imageUrl: dataUrl }));
+                      } catch {
+                        // ignore invalid image
+                      }
+                      e.target.value = '';
+                    }}
+                  />
+                </label>
+                {formData.imageUrl && (
+                  <button
+                    type="button"
+                    onClick={() => setFormData((prev: any) => ({ ...prev, imageUrl: '' }))}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-rose-200 dark:border-rose-800 text-xs font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    حذف
+                  </button>
+                )}
+              </div>
+            </div>
           </div>
         )}
 

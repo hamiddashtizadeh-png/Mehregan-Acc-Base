@@ -479,3 +479,147 @@ export async function transcribeVoiceAudio(
   };
 }
 
+export interface CatalogPdfExtractedEntry {
+  model: string;
+  priceRaw: number;
+  isCallPrice: boolean;
+  currency: 'IRR' | 'IRT' | 'UNKNOWN';
+  categoryName?: string;
+  brandName?: string;
+  /** [ymin, xmin, ymax, xmax] normalized 0..1000 */
+  imageBox?: [number, number, number, number];
+}
+
+export async function parseCatalogPdfPageWithGemini(
+  pageImageBase64: string,
+  mimeType: string = 'image/jpeg'
+): Promise<{
+  ok: boolean;
+  missingApiKey?: boolean;
+  items: CatalogPdfExtractedEntry[];
+  detectedCurrency?: 'IRR' | 'IRT' | 'UNKNOWN';
+  detectedBrand?: string;
+  error?: string;
+}> {
+  const ai = getGeminiClient();
+  if (!ai) {
+    return {
+      ok: false,
+      missingApiKey: true,
+      items: [],
+      error: 'کلید Gemini در سرور تنظیم نشده است.',
+    };
+  }
+
+  const cleanBase64 = pageImageBase64.replace(/^data:[^;]+;base64,/, '').trim();
+  if (!cleanBase64) {
+    return { ok: false, items: [], error: 'تصویر صفحه ارسال نشده است.' };
+  }
+
+  const prompt = `شما استخراج‌کننده هوشمند کاتالوگ و لیست قیمت PDF برای سیستم انبار هستید.
+از این صفحه کاتالوگ/لیست فروش، فقط محصولات را با این فیلدها استخراج کن:
+۱. model: کد مدل یا Part Number دقیق محصول (اگر زیر کد اصلی یک خط Spec هست مثل TC-C321N و زیرش Spec:I3/E/Y/2.8mm، آن‌ها را به شکل «TC-C321N (I3/E/Y/2.8mm)» ترکیب کن تا مدل‌ها یکتا بمانند).
+۲. priceRaw: مبلغ عددی دقیق قیمت بدون تبدیل (اگر «Call» یا «تماس» نوشته شده عدد 0 و isCallPrice = true بگذار).
+۳. currency: اگر کنار قیمت یا صفحه «ریال» نوشته شده "IRR"، اگر «تومان» نوشته شده "IRT" وگرنه "UNKNOWN".
+۴. categoryName و brandName: در صورت وجود در هدر صفحه (مثلاً Tiandy و 2MP Bullet یا NVR).
+۵. imageBox: باکس دقیق تصویر خود محصول [ymin, xmin, ymax, xmax] در مقیاس 0 تا 1000 (فقط عکس سخت‌افزار محصول، بدون آیکون‌های کوچک میکروفن/اسپیکر/SD یا دکمه‌های پایین و بدون لوگو).`;
+
+  const models = ['gemini-4-hydrogen', 'gemini-3.5-flash-lite'];
+  for (const modelName of models) {
+    try {
+      const response = await ai.models.generateContent({
+        model: modelName,
+        contents: {
+          parts: [
+            {
+              inlineData: {
+                mimeType: mimeType || 'image/jpeg',
+                data: cleanBase64,
+              },
+            },
+            { text: prompt },
+          ],
+        },
+        config: {
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              detectedCurrency: { type: Type.STRING },
+              detectedBrand: { type: Type.STRING },
+              items: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    model: { type: Type.STRING },
+                    priceRaw: { type: Type.NUMBER },
+                    isCallPrice: { type: Type.BOOLEAN },
+                    currency: { type: Type.STRING },
+                    categoryName: { type: Type.STRING },
+                    brandName: { type: Type.STRING },
+                    imageBox: {
+                      type: Type.ARRAY,
+                      items: { type: Type.NUMBER },
+                    },
+                  },
+                  required: ['model', 'priceRaw', 'isCallPrice'],
+                },
+              },
+            },
+            required: ['items'],
+          },
+        },
+      });
+
+      const txt = (response.text || '').trim().replace(/^```json\s*/i, '').replace(/```$/i, '');
+      if (!txt) continue;
+      const parsed = JSON.parse(txt);
+      const items: CatalogPdfExtractedEntry[] = Array.isArray(parsed.items)
+        ? parsed.items
+            .map((it: any) => {
+              const rawBox = Array.isArray(it.imageBox) && it.imageBox.length === 4
+                ? (it.imageBox.map((n: any) => Math.max(0, Math.min(1000, Number(n) || 0))) as [number, number, number, number])
+                : undefined;
+              const priceRaw = parseNum(it.priceRaw);
+              const isCall = Boolean(it.isCallPrice) || priceRaw === 0;
+              return {
+                model: String(it.model || '').trim(),
+                priceRaw,
+                isCallPrice: isCall,
+                currency:
+                  it.currency === 'IRR' || it.currency === 'IRT'
+                    ? it.currency
+                    : parsed.detectedCurrency === 'IRR' || parsed.detectedCurrency === 'IRT'
+                    ? parsed.detectedCurrency
+                    : 'UNKNOWN',
+                categoryName: it.categoryName ? String(it.categoryName).trim() : undefined,
+                brandName: it.brandName ? String(it.brandName).trim() : parsed.detectedBrand ? String(parsed.detectedBrand).trim() : undefined,
+                imageBox: rawBox,
+              };
+            })
+            .filter((it: CatalogPdfExtractedEntry) => it.model.length > 0)
+        : [];
+
+      return {
+        ok: true,
+        items,
+        detectedCurrency:
+          parsed.detectedCurrency === 'IRR' || parsed.detectedCurrency === 'IRT'
+            ? parsed.detectedCurrency
+            : 'UNKNOWN',
+        detectedBrand: parsed.detectedBrand ? String(parsed.detectedBrand).trim() : undefined,
+      };
+    } catch (err) {
+      console.warn(`PDF catalog Gemini vision (${modelName}) failed:`, err);
+    }
+  }
+
+  return {
+    ok: false,
+    items: [],
+    error: 'امکان تحلیل تصویری صفحه PDF با سرویس ابری فراهم نشد.',
+  };
+}
+
+

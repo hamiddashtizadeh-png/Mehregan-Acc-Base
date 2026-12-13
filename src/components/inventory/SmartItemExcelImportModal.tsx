@@ -1,6 +1,7 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
   FileSpreadsheet,
+  FileText,
   Upload,
   Sparkles,
   AlertTriangle,
@@ -10,6 +11,7 @@ import {
   X,
   Check,
   HelpCircle,
+  Image as ImageIcon,
 } from 'lucide-react';
 import {
   Modal,
@@ -26,6 +28,7 @@ import type {
 } from '../../types/foundation';
 import {
   DisplayCurrencyMode,
+  displayAmountToIrr,
   getCurrencyLabel,
   irrToDisplayAmount,
 } from '../../utils/currencyUtils';
@@ -39,6 +42,10 @@ import {
   normalizePersianText,
   SmartExcelWorkbookAnalysis,
 } from '../../utils/itemExcelUtils';
+import {
+  analyzeItemsPdfFile,
+  PdfItemsAnalysisResult,
+} from '../../utils/itemPdfUtils';
 
 interface SmartItemExcelImportModalProps {
   isOpen: boolean;
@@ -95,6 +102,19 @@ export const SmartItemExcelImportModal: React.FC<SmartItemExcelImportModalProps>
   // Zero-stock & Negative-stock explicit user decisions
   const [zeroStockDecision, setZeroStockDecision] = useState<'ASK' | 'INCLUDE' | 'EXCLUDE'>('ASK');
   const [negativeStockDecision, setNegativeStockDecision] = useState<'ASK' | 'INCLUDE_ZERO' | 'EXCLUDE'>('ASK');
+
+  // PDF Price-List Extraction State (photo + model + price ONLY)
+  const [pdfAnalysis, setPdfAnalysis] = useState<PdfItemsAnalysisResult | null>(null);
+  const [pdfProgress, setPdfProgress] = useState<{ current: number; total: number } | null>(null);
+  const [pdfCurrency, setPdfCurrency] = useState<DisplayCurrencyMode>('IRR');
+  const [pdfPriceTarget, setPdfPriceTarget] = useState<'SALE' | 'PURCHASE' | 'BOTH'>('SALE');
+  const [pdfUseDetectedCategories, setPdfUseDetectedCategories] = useState<boolean>(true);
+  const [pdfUseDetectedBrand, setPdfUseDetectedBrand] = useState<boolean>(true);
+  const [pdfIncludeCallRows, setPdfIncludeCallRows] = useState<boolean>(true);
+  const [pdfModelOverrides, setPdfModelOverrides] = useState<Record<number, string>>({});
+  const [pdfPriceOverrides, setPdfPriceOverrides] = useState<Record<number, number>>({});
+  const [pdfCategoryOverrides, setPdfCategoryOverrides] = useState<Record<number, string>>({});
+  const [pdfDeselectedIndices, setPdfDeselectedIndices] = useState<Set<number>>(new Set());
 
   const activeSheet = useMemo(() => {
     if (!analysis) return null;
@@ -234,8 +254,85 @@ export const SmartItemExcelImportModal: React.FC<SmartItemExcelImportModalProps>
     return Object.values(effectiveMapping).filter(Boolean).length;
   }, [effectiveMapping]);
 
+  const existingModelSet = useMemo(() => {
+    const byModel = new Set<string>();
+    for (const item of existingItems) {
+      if (item.model) byModel.add(normalizePersianText(item.model).toLowerCase());
+      if (item.titleFa) byModel.add(normalizePersianText(item.titleFa).toLowerCase());
+    }
+    return byModel;
+  }, [existingItems]);
+
+  const pdfRowsWithStatus = useMemo(() => {
+    if (!pdfAnalysis) return [];
+    const fallbackBrand =
+      pdfUseDetectedBrand && pdfAnalysis.detectedBrand
+        ? pdfAnalysis.detectedBrand
+        : defaultBrandName;
+
+    return pdfAnalysis.rows.map((row) => {
+      const effectiveModel = (pdfModelOverrides[row.rowIndex] ?? row.model).trim();
+      const effectivePriceRaw =
+        pdfPriceOverrides[row.rowIndex] !== undefined
+          ? pdfPriceOverrides[row.rowIndex]
+          : row.priceRaw;
+      const effectiveCategory =
+        (pdfCategoryOverrides[row.rowIndex] ??
+          (pdfUseDetectedCategories && row.categoryName ? row.categoryName : '')) ||
+        defaultCategoryName;
+      const effectiveBrand =
+        pdfUseDetectedBrand && row.brandName ? row.brandName : fallbackBrand;
+      const priceIrr = Math.max(0, displayAmountToIrr(effectivePriceRaw, pdfCurrency));
+      const isDuplicate = effectiveModel
+        ? existingModelSet.has(normalizePersianText(effectiveModel).toLowerCase())
+        : false;
+      const excludedByCallFilter = !pdfIncludeCallRows && effectivePriceRaw <= 0;
+      const checked =
+        effectiveModel.length > 0 &&
+        !excludedByCallFilter &&
+        !pdfDeselectedIndices.has(row.rowIndex);
+
+      return {
+        ...row,
+        model: effectiveModel,
+        priceRaw: effectivePriceRaw,
+        priceIrr,
+        isCallPrice: effectivePriceRaw <= 0,
+        categoryName: effectiveCategory,
+        brandName: effectiveBrand,
+        isDuplicate,
+        excludedByCallFilter,
+        checked,
+      };
+    });
+  }, [
+    pdfAnalysis,
+    pdfUseDetectedBrand,
+    pdfUseDetectedCategories,
+    pdfModelOverrides,
+    pdfPriceOverrides,
+    pdfCategoryOverrides,
+    pdfCurrency,
+    pdfIncludeCallRows,
+    pdfDeselectedIndices,
+    defaultBrandName,
+    defaultCategoryName,
+    existingModelSet,
+  ]);
+
+  const pdfSelectedRows = useMemo(
+    () => pdfRowsWithStatus.filter((r) => r.checked),
+    [pdfRowsWithStatus]
+  );
+
   const resetFileState = () => {
     setAnalysis(null);
+    setPdfAnalysis(null);
+    setPdfProgress(null);
+    setPdfModelOverrides({});
+    setPdfPriceOverrides({});
+    setPdfCategoryOverrides({});
+    setPdfDeselectedIndices(new Set());
     setSelectedSheet('');
     setMapping(null);
     setDeselectedRowIndices(new Set());
@@ -257,28 +354,55 @@ export const SmartItemExcelImportModal: React.FC<SmartItemExcelImportModalProps>
   const handleProcessFile = async (file: File) => {
     setErrorMsg(null);
     setParsing(true);
+    setPdfProgress(null);
     try {
-      const result = await analyzeItemsExcelFile(file);
-      const sheet = result.sheets[result.selectedSheetName];
-      if (!sheet || sheet.rawRows.length === 0) {
-        throw new Error('هیچ ردیف داده‌ای در فایل اکسل یافت نشد.');
+      const isPdf =
+        file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+
+      if (isPdf) {
+        setAnalysis(null);
+        const result = await analyzeItemsPdfFile(file, {
+          onProgress: (current, total) => setPdfProgress({ current, total }),
+          allowAiFallback: true,
+        });
+        if (!result.rows || result.rows.length === 0) {
+          throw new Error('هیچ مدل و قیمتی در فایل PDF یافت نشد. لطفاً مطمئن شوید فایل حاوی لیست قیمت است.');
+        }
+        setPdfAnalysis(result);
+        setPdfCurrency(result.detectedCurrency);
+        setPdfPriceTarget('SALE');
+        setPdfUseDetectedCategories(true);
+        setPdfUseDetectedBrand(true);
+        setPdfIncludeCallRows(true);
+        setPdfModelOverrides({});
+        setPdfPriceOverrides({});
+        setPdfCategoryOverrides({});
+        setPdfDeselectedIndices(new Set());
+      } else {
+        setPdfAnalysis(null);
+        const result = await analyzeItemsExcelFile(file);
+        const sheet = result.sheets[result.selectedSheetName];
+        if (!sheet || sheet.rawRows.length === 0) {
+          throw new Error('هیچ ردیف داده‌ای در فایل اکسل یافت نشد.');
+        }
+        setAnalysis(result);
+        setSelectedSheet(result.selectedSheetName);
+        setMapping({ ...sheet.columnMapping });
+        setExcelCurrency(sheet.detectedCurrency);
+        setDeselectedRowIndices(new Set());
+        setCategoryOverrides({});
+        setCustomCategoryRowIdx(null);
+        setZeroStockDecision('ASK');
+        setNegativeStockDecision('ASK');
+        setShowMappingEditor(true);
       }
-      setAnalysis(result);
-      setSelectedSheet(result.selectedSheetName);
-      setMapping({ ...sheet.columnMapping });
-      setExcelCurrency(sheet.detectedCurrency);
-      setDeselectedRowIndices(new Set());
-      setCategoryOverrides({});
-      setCustomCategoryRowIdx(null);
-      setZeroStockDecision('ASK');
-      setNegativeStockDecision('ASK');
-      setShowMappingEditor(true);
     } catch (err: unknown) {
       setErrorMsg(
-        err instanceof Error ? err.message : 'خطا در تحلیل فایل اکسل. لطفاً فرمت فایل را بررسی کنید.'
+        err instanceof Error ? err.message : 'خطا در تحلیل فایل. لطفاً فرمت فایل را بررسی کنید.'
       );
     } finally {
       setParsing(false);
+      setPdfProgress(null);
     }
   };
 
@@ -434,7 +558,64 @@ export const SmartItemExcelImportModal: React.FC<SmartItemExcelImportModalProps>
     }
   };
 
+  const handleSubmitPdfImport = async () => {
+    if (pdfSelectedRows.length === 0) {
+      setErrorMsg('حداقل یک کالا باید برای ثبت از فایل PDF انتخاب شده باشد.');
+      return;
+    }
+
+    setErrorMsg(null);
+    setSubmitting(true);
+    try {
+      const payload = {
+        items: pdfSelectedRows.map((r) => ({
+          titleFa: r.model,
+          model: r.model,
+          categoryName: r.categoryName,
+          brandName: r.brandName,
+          unitName: defaultUnitName,
+          purchasePriceIrr:
+            pdfPriceTarget === 'PURCHASE' || pdfPriceTarget === 'BOTH' ? r.priceIrr : 0,
+          salePriceIrr:
+            pdfPriceTarget === 'SALE' || pdfPriceTarget === 'BOTH' ? r.priceIrr : 0,
+          initialStock: 0,
+          imageUrl: r.imageUrl || null,
+        })),
+        defaultCategoryId,
+        defaultBrandId,
+        defaultUnitId,
+        targetWarehouseId,
+        autoCreateMasterData: pdfUseDetectedCategories || pdfUseDetectedBrand,
+        duplicateStrategy,
+        importInitialStock: false,
+        registerStockInOpeningBalance: false,
+        sourceType: 'PDF' as const,
+      };
+
+      const res = await fetch('/api/inventory/items/import-excel', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok) {
+        throw new Error(json.messageFa || 'خطا در ثبت کالاها از فایل PDF.');
+      }
+
+      const msg =
+        json.messageFa || `${pdfSelectedRows.length} کالا (عکس، مدل و قیمت) با موفقیت ثبت شد.`;
+      resetFileState();
+      onClose();
+      await onSuccess(msg);
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : 'خطا در ورود کالاها از فایل PDF.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   const currLabel = getCurrencyLabel(excelCurrency);
+  const pdfCurrLabel = getCurrencyLabel(pdfCurrency);
   const displayCurrLabel = getCurrencyLabel(displayCurrency);
 
   return (
@@ -444,11 +625,15 @@ export const SmartItemExcelImportModal: React.FC<SmartItemExcelImportModalProps>
       size="xl"
       title={
         <span className="flex items-center gap-2">
-          <FileSpreadsheet className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
-          ورود هوشمند کالاها از فایل اکسل
+          {pdfAnalysis ? (
+            <FileText className="w-5 h-5 text-rose-600 dark:text-rose-400" />
+          ) : (
+            <FileSpreadsheet className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
+          )}
+          {pdfAnalysis ? 'ورود هوشمند عکس، مدل و قیمت از فایل PDF' : 'ورود هوشمند کالاها از اکسل یا PDF'}
         </span>
       }
-      subtitle="فایل اکسل خروجی‌گرفته‌شده از هر نرم‌افزار دیگر (هلو، سپیدار، محک، پارسیان یا لیست شخصی) را بارگذاری کنید تا نام، مدل، برند، گروه کالا، قیمت و موجودی به‌صورت خودکار تشخیص داده شده و موجودی در سند افتتاحیه ثبت شود."
+      subtitle="فایل اکسل (هلو، سپیدار، محک...) یا فایل PDF لیست فروش/کاتالوگ را بارگذاری کنید. در فایل PDF فقط عکس محصول، مدل و قیمت به‌صورت خودکار استخراج و در لیست کالاها ثبت می‌شوند."
     >
       <div className="space-y-4">
         {errorMsg && (
@@ -461,7 +646,7 @@ export const SmartItemExcelImportModal: React.FC<SmartItemExcelImportModalProps>
         <input
           ref={fileInputRef}
           type="file"
-          accept=".xlsx,.xls,.csv"
+          accept=".xlsx,.xls,.csv,.pdf,application/pdf"
           className="hidden"
           onChange={(e) => {
             const file = e.target.files?.[0];
@@ -469,7 +654,7 @@ export const SmartItemExcelImportModal: React.FC<SmartItemExcelImportModalProps>
           }}
         />
 
-        {!analysis ? (
+        {!analysis && !pdfAnalysis ? (
           <div className="space-y-4">
             <div
               onDragOver={(e) => {
@@ -483,7 +668,7 @@ export const SmartItemExcelImportModal: React.FC<SmartItemExcelImportModalProps>
                 const file = e.dataTransfer.files?.[0];
                 if (file) handleProcessFile(file);
               }}
-              onClick={() => fileInputRef.current?.click()}
+              onClick={() => !parsing && fileInputRef.current?.click()}
               className={`border-2 border-dashed rounded-2xl p-8 text-center cursor-pointer transition-all ${
                 isDragging
                   ? 'border-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/30'
@@ -498,28 +683,35 @@ export const SmartItemExcelImportModal: React.FC<SmartItemExcelImportModalProps>
                 )}
               </div>
               <h4 className="text-sm font-extrabold text-slate-900 dark:text-slate-100">
-                {parsing ? 'در حال تحلیل هوشمند ستون‌ها و ردیف‌ها...' : 'فایل اکسل را اینجا بکشید یا کلیک کنید'}
+                {parsing
+                  ? pdfProgress
+                    ? `در حال تحلیل هوشمند PDF (صفحه ${pdfProgress.current.toLocaleString('fa-IR')} از ${pdfProgress.total.toLocaleString('fa-IR')})...`
+                    : 'در حال تحلیل هوشمند فایل...'
+                  : 'فایل اکسل یا PDF لیست فروش را اینجا بکشید یا کلیک کنید'}
               </h4>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1.5 max-w-lg mx-auto leading-relaxed">
-                پشتیبانی از فرمت‌های XLSX، XLS و CSV · تشخیص خودکار سطر سرستون، نام کالا، مدل سخت‌افزاری، گروه کالا، برند، قیمت خرید/فروش و انتقال موجودی به سند افتتاحیه
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1.5 max-w-xl mx-auto leading-relaxed">
+                پشتیبانی از <strong>اکسل (XLSX / XLS / CSV)</strong> برای ورود کامل کالا و موجودی اولیه و همچنین{' '}
+                <strong>PDF لیست قیمت / کاتالوگ</strong> برای استخراج سریع <strong>عکس + مدل + قیمت</strong>
               </p>
               <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
                 <Button
                   type="button"
                   variant="primary"
                   size="sm"
+                  disabled={parsing}
                   onClick={(e) => {
                     e.stopPropagation();
                     fileInputRef.current?.click();
                   }}
                   leftIcon={<Upload className="w-4 h-4" />}
                 >
-                  انتخاب فایل اکسل
+                  انتخاب فایل اکسل یا PDF
                 </Button>
                 <Button
                   type="button"
                   variant="outline"
                   size="sm"
+                  disabled={parsing}
                   onClick={(e) => {
                     e.stopPropagation();
                     downloadSampleItemsExcelTemplate(displayCurrency);
@@ -529,6 +721,322 @@ export const SmartItemExcelImportModal: React.FC<SmartItemExcelImportModalProps>
                   دانلود نمونه اکسل
                 </Button>
               </div>
+            </div>
+          </div>
+        ) : pdfAnalysis ? (
+          <div className="space-y-4">
+            {/* PDF Summary Header */}
+            <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-200 dark:border-slate-800">
+              <div className="flex flex-wrap items-center gap-2.5 text-xs">
+                <span className="inline-flex items-center gap-1.5 font-extrabold text-slate-900 dark:text-slate-100">
+                  <Sparkles className="w-4 h-4 text-rose-600" />
+                  {pdfAnalysis.fileName}
+                </span>
+                <span className="text-slate-400">·</span>
+                <span className="text-slate-600 dark:text-slate-400">
+                  {pdfAnalysis.pageCount.toLocaleString('fa-IR')} صفحه بررسی شد
+                </span>
+                <span className="text-slate-400">·</span>
+                <span className="font-bold text-emerald-700 dark:text-emerald-400">
+                  {pdfAnalysis.rows.length.toLocaleString('fa-IR')} محصول ({pdfAnalysis.rows.filter((r) => Boolean(r.imageUrl)).length.toLocaleString('fa-IR')} دارای عکس) استخراج شد
+                </span>
+              </div>
+
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={resetFileState}
+                leftIcon={<X className="w-3.5 h-3.5" />}
+              >
+                تغییر فایل
+              </Button>
+            </div>
+
+            <div className="px-3 py-2.5 rounded-xl bg-blue-50/80 dark:bg-blue-950/30 border border-blue-200/80 dark:border-blue-800/70 text-[11px] text-blue-900 dark:text-blue-200 leading-relaxed">
+              حالت لیست فروش PDF فعال است: تنها <strong>عکس محصول</strong>، <strong>مدل</strong> و{' '}
+              <strong>قیمت</strong> به لیست کالاها اضافه می‌شود (بدون ثبت موجودی یا تغییر در سند افتتاحیه).
+              می‌توانید مدل یا قیمت هر ردیف را قبل از ثبت ویرایش کنید.
+            </div>
+
+            {/* PDF Config Controls */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pb-3 border-b border-slate-200 dark:border-slate-800">
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">
+                  واحد مبلغ در PDF
+                </label>
+                <Select
+                  value={pdfCurrency}
+                  onChange={(e) => setPdfCurrency(e.target.value as DisplayCurrencyMode)}
+                >
+                  <option value="IRR">ریال (ثبت مستقیم ریالی)</option>
+                  <option value="IRT">تومان (تبدیل خودکار به ریال)</option>
+                </Select>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">
+                  ثبت قیمت به‌عنوان
+                </label>
+                <Select
+                  value={pdfPriceTarget}
+                  onChange={(e) => setPdfPriceTarget(e.target.value as 'SALE' | 'PURCHASE' | 'BOTH')}
+                >
+                  <option value="SALE">قیمت فروش کالا (پیشنهادی)</option>
+                  <option value="PURCHASE">قیمت خرید کالا</option>
+                  <option value="BOTH">هر دو (خرید و فروش یکسان)</option>
+                </Select>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">
+                  دسته و برند پیش‌فرض
+                </label>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <Select
+                    value={defaultCategoryId}
+                    onChange={(e) => setDefaultCategoryId(Number(e.target.value))}
+                  >
+                    {categories.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.nameFa || c.titleFa}
+                      </option>
+                    ))}
+                  </Select>
+                  <Select
+                    value={defaultBrandId}
+                    onChange={(e) => setDefaultBrandId(Number(e.target.value))}
+                  >
+                    {brands.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.nameFa}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">
+                  تکلیف مدل‌های تکراری
+                </label>
+                <Select
+                  value={duplicateStrategy}
+                  onChange={(e) => setDuplicateStrategy(e.target.value as 'UPDATE' | 'SKIP')}
+                >
+                  <option value="UPDATE">به‌روزرسانی عکس و قیمت</option>
+                  <option value="SKIP">رد کردن تکراری‌ها</option>
+                </Select>
+              </div>
+            </div>
+
+            {/* PDF Options Bar */}
+            <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
+              <div className="flex flex-wrap items-center gap-4">
+                <label className="inline-flex items-center gap-2 cursor-pointer text-slate-700 dark:text-slate-300">
+                  <input
+                    type="checkbox"
+                    checked={pdfUseDetectedCategories}
+                    onChange={(e) => setPdfUseDetectedCategories(e.target.checked)}
+                    className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                  />
+                  <span>استفاده از دسته‌بندی‌های صفحات PDF</span>
+                </label>
+
+                {pdfAnalysis.detectedBrand && (
+                  <label className="inline-flex items-center gap-2 cursor-pointer text-slate-700 dark:text-slate-300">
+                    <input
+                      type="checkbox"
+                      checked={pdfUseDetectedBrand}
+                      onChange={(e) => setPdfUseDetectedBrand(e.target.checked)}
+                      className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                    />
+                    <span>برند خودکار ({pdfAnalysis.detectedBrand})</span>
+                  </label>
+                )}
+
+                {pdfRowsWithStatus.some((r) => r.priceRaw <= 0) && (
+                  <label className="inline-flex items-center gap-2 cursor-pointer text-slate-700 dark:text-slate-300">
+                    <input
+                      type="checkbox"
+                      checked={pdfIncludeCallRows}
+                      onChange={(e) => setPdfIncludeCallRows(e.target.checked)}
+                      className="rounded border-slate-300 text-amber-600 focus:ring-amber-500"
+                    />
+                    <span>شامل موارد بدون قیمت / Call ({pdfRowsWithStatus.filter((r) => r.priceRaw <= 0).length.toLocaleString('fa-IR')})</span>
+                  </label>
+                )}
+              </div>
+
+              <div className="text-[11px] text-slate-600 dark:text-slate-400">
+                انتخاب‌شده: <strong className="text-slate-900 dark:text-white">{pdfSelectedRows.length.toLocaleString('fa-IR')}</strong> از{' '}
+                <strong>{pdfRowsWithStatus.length.toLocaleString('fa-IR')}</strong> کالا
+              </div>
+            </div>
+
+            {/* PDF Extracted Preview Table (Photo + Model + Price) */}
+            <div className="max-h-80 overflow-auto rounded-xl border border-slate-200 dark:border-slate-800">
+              <table className="w-full text-right border-collapse text-xs">
+                <thead className="sticky top-0 z-10 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-b border-slate-200 dark:border-slate-700">
+                  <tr>
+                    <th className="p-2.5 text-center w-9">
+                      <input
+                        type="checkbox"
+                        checked={
+                          pdfRowsWithStatus.length > 0 &&
+                          pdfSelectedRows.length === pdfRowsWithStatus.filter((r) => !r.excludedByCallFilter).length
+                        }
+                        onChange={() => {
+                          const eligible = pdfRowsWithStatus.filter((r) => !r.excludedByCallFilter);
+                          if (pdfSelectedRows.length === eligible.length) {
+                            setPdfDeselectedIndices(new Set(pdfRowsWithStatus.map((r) => r.rowIndex)));
+                          } else {
+                            setPdfDeselectedIndices(new Set());
+                          }
+                        }}
+                        className="rounded border-slate-300 text-blue-600"
+                        aria-label="انتخاب همه کالاهای PDF"
+                      />
+                    </th>
+                    <th className="p-2.5 text-center w-16">عکس</th>
+                    <th className="p-2.5 min-w-[200px]">مدل کالا</th>
+                    <th className="p-2.5 w-44">قیمت ({pdfCurrLabel})</th>
+                    <th className="p-2.5 w-36">دسته‌بندی</th>
+                    <th className="p-2.5 text-center w-20">صفحه</th>
+                    <th className="p-2.5 text-center w-24">وضعیت</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800 bg-white dark:bg-slate-900">
+                  {pdfRowsWithStatus.map((row) => (
+                    <tr
+                      key={row.rowIndex}
+                      className={`${
+                        !row.checked
+                          ? 'opacity-45 bg-slate-50/50 dark:bg-slate-900/40'
+                          : 'hover:bg-slate-50 dark:hover:bg-slate-800/40'
+                      }`}
+                    >
+                      <td className="p-2 text-center">
+                        <input
+                          type="checkbox"
+                          disabled={row.excludedByCallFilter}
+                          checked={row.checked}
+                          onChange={() => {
+                            setPdfDeselectedIndices((prev) => {
+                              const next = new Set(prev);
+                              if (next.has(row.rowIndex)) next.delete(row.rowIndex);
+                              else next.add(row.rowIndex);
+                              return next;
+                            });
+                          }}
+                          className="rounded border-slate-300 text-blue-600"
+                        />
+                      </td>
+                      <td className="p-2 text-center">
+                        <div className="w-11 h-11 mx-auto rounded-lg border border-slate-200 dark:border-slate-700 bg-white overflow-hidden flex items-center justify-center p-0.5">
+                          {row.imageUrl ? (
+                            <img
+                              src={row.imageUrl}
+                              alt={row.model}
+                              className="w-full h-full object-contain"
+                            />
+                          ) : (
+                            <ImageIcon className="w-5 h-5 text-slate-300" />
+                          )}
+                        </div>
+                      </td>
+                      <td className="p-2">
+                        <input
+                          type="text"
+                          value={pdfModelOverrides[row.rowIndex] ?? row.model}
+                          onChange={(e) =>
+                            setPdfModelOverrides((prev) => ({
+                              ...prev,
+                              [row.rowIndex]: e.target.value,
+                            }))
+                          }
+                          dir="ltr"
+                          className="w-full px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 font-mono text-[11px] font-bold text-slate-900 dark:text-slate-100 text-left focus:outline-none focus:border-blue-500"
+                        />
+                      </td>
+                      <td className="p-2">
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            type="number"
+                            min={0}
+                            value={
+                              pdfPriceOverrides[row.rowIndex] !== undefined
+                                ? pdfPriceOverrides[row.rowIndex]
+                                : row.priceRaw
+                            }
+                            onChange={(e) =>
+                              setPdfPriceOverrides((prev) => ({
+                                ...prev,
+                                [row.rowIndex]: Math.max(0, Number(e.target.value) || 0),
+                              }))
+                            }
+                            dir="ltr"
+                            className="w-full px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 font-mono text-[11px] font-bold text-emerald-700 dark:text-emerald-400 text-left tabular-nums focus:outline-none focus:border-blue-500"
+                          />
+                          {row.isCallPrice && (
+                            <Badge variant="warning" size="sm">
+                              Call
+                            </Badge>
+                          )}
+                        </div>
+                      </td>
+                      <td className="p-2 text-[11px]">
+                        <input
+                          type="text"
+                          value={
+                            pdfCategoryOverrides[row.rowIndex] !== undefined
+                              ? pdfCategoryOverrides[row.rowIndex]
+                              : row.categoryName
+                          }
+                          onChange={(e) =>
+                            setPdfCategoryOverrides((prev) => ({
+                              ...prev,
+                              [row.rowIndex]: e.target.value,
+                            }))
+                          }
+                          className="w-full px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-[11px] text-slate-700 dark:text-slate-200 focus:outline-none focus:border-blue-500"
+                        />
+                      </td>
+                      <td className="p-2 text-center font-mono text-[11px] text-slate-500">
+                        {row.pageNumber.toLocaleString('fa-IR')}
+                      </td>
+                      <td className="p-2 text-center">
+                        {row.isDuplicate ? (
+                          <Badge variant={duplicateStrategy === 'UPDATE' ? 'warning' : 'neutral'} size="sm">
+                            {duplicateStrategy === 'UPDATE' ? 'به‌روزرسانی' : 'رد می‌شود'}
+                          </Badge>
+                        ) : (
+                          <Badge variant="success" size="sm">
+                            جدید
+                          </Badge>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            {/* PDF Footer Actions */}
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-3 border-t border-slate-200 dark:border-slate-800">
+              <Button type="button" variant="ghost" onClick={handleClose} disabled={submitting}>
+                انصراف
+              </Button>
+              <Button
+                type="button"
+                variant="primary"
+                onClick={handleSubmitPdfImport}
+                isLoading={submitting}
+                disabled={pdfSelectedRows.length === 0 || submitting}
+                leftIcon={<Check className="w-4 h-4" />}
+              >
+                ثبت نهایی {pdfSelectedRows.length.toLocaleString('fa-IR')} کالا (عکس، مدل و قیمت) در لیست کالاها
+              </Button>
             </div>
           </div>
         ) : (
