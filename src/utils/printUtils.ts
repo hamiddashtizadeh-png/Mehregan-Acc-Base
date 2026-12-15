@@ -9,6 +9,16 @@ export function generatePrintDocumentHtml(options: {
   isThermal?: boolean;
 }): string {
   const { title, bodyHtml, isThermal = false } = options;
+  const resolveFontUrl = (fileName: string): string => {
+    try {
+      if (typeof window !== 'undefined' && window.location?.href) {
+        return new URL(`fonts/${fileName}`, window.location.href).href;
+      }
+    } catch {
+      // fallback to relative path
+    }
+    return `./fonts/${fileName}`;
+  };
 
   return `<!DOCTYPE html>
 <html dir="rtl" lang="fa">
@@ -21,28 +31,28 @@ export function generatePrintDocumentHtml(options: {
       font-style: normal;
       font-weight: 100 900;
       font-display: swap;
-      src: url('/fonts/vazirmatn-arabic-wght-normal.woff2') format('woff2');
+      src: url('${resolveFontUrl('vazirmatn-arabic-wght-normal.woff2')}') format('woff2');
     }
     @font-face {
       font-family: 'Vazirmatn';
       font-style: normal;
       font-weight: 100 900;
       font-display: swap;
-      src: url('/fonts/vazirmatn-latin-wght-normal.woff2') format('woff2');
+      src: url('${resolveFontUrl('vazirmatn-latin-wght-normal.woff2')}') format('woff2');
     }
     @font-face {
       font-family: 'Estedad';
       font-style: normal;
       font-weight: 100 900;
       font-display: swap;
-      src: url('/fonts/estedad-arabic-wght-normal.woff2') format('woff2');
+      src: url('${resolveFontUrl('estedad-arabic-wght-normal.woff2')}') format('woff2');
     }
     @font-face {
       font-family: 'Estedad';
       font-style: normal;
       font-weight: 100 900;
       font-display: swap;
-      src: url('/fonts/estedad-latin-wght-normal.woff2') format('woff2');
+      src: url('${resolveFontUrl('estedad-latin-wght-normal.woff2')}') format('woff2');
     }
 
     @page {

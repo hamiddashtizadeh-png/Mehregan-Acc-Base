@@ -15,10 +15,14 @@ import {
   ArrowRightLeft,
   Sliders,
   Check,
+  Download,
+  MonitorDown,
 } from 'lucide-react';
 import { ConnectionMode, FoundationDataResponse, TlsMode } from '../types/foundation';
 import { CloudflareDiagnosticPanel } from './CloudflareDiagnosticPanel';
 import { FeedbackDialog } from './ui';
+import { PWAInstallButton } from './PWAInstallButton';
+import { downloadBuildAppExeBat } from '../utils/exeBuilderScript';
 
 interface ConnectionDeploymentViewProps {
   foundationData: FoundationDataResponse;
@@ -716,9 +720,57 @@ export const ConnectionDeploymentView: React.FC<ConnectionDeploymentViewProps> =
                 Signature: {installerManifest.manifestSignature?.slice(0, 16)}...
               </span>
             </div>
+
+            <div className="rounded-xl border border-indigo-200 bg-indigo-50/70 p-4 flex flex-wrap items-center justify-between gap-3">
+              <div className="space-y-1">
+                <div className="font-black text-indigo-950 flex items-center gap-2">
+                  <MonitorDown className="h-4 w-4 text-indigo-600 shrink-0" />
+                  <span>ساخت تک‌فایل Portable .exe (Electron) و نصب دسکتاپ PWA</span>
+                </div>
+                <p className="text-[11px] text-indigo-900/80">
+                  اجرای <span className="font-mono font-bold" dir="ltr">Build-App-EXE.bat</span> خروجی تک‌فایل ویندوز را در پوشه <span className="font-mono font-bold" dir="ltr">release</span> تولید می‌کند.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <PWAInstallButton variant="button" />
+                <button
+                  type="button"
+                  onClick={() => {
+                    downloadBuildAppExeBat();
+                    setFeedbackMsg({
+                      type: 'SUCCESS',
+                      textFa: 'فایل Build-App-EXE.bat با فرمت خط ویندوزی (CRLF) دانلود شد.',
+                    });
+                  }}
+                  className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 px-4 py-2.5 text-xs font-bold text-white shadow-sm transition-colors cursor-pointer"
+                >
+                  <Download className="h-4 w-4 shrink-0" />
+                  <span>دانلود Build-App-EXE.bat</span>
+                </button>
+              </div>
+            </div>
           </div>
         ) : (
-          <div className="text-xs text-slate-500">در حال دریافت مانیفست پکیج نصبی...</div>
+          <div className="space-y-3 text-xs">
+            <div className="text-slate-500">در حال دریافت مانیفست پکیج نصبی...</div>
+            <div className="flex flex-wrap items-center gap-2">
+              <PWAInstallButton variant="button" />
+              <button
+                type="button"
+                onClick={() => {
+                  downloadBuildAppExeBat();
+                  setFeedbackMsg({
+                    type: 'SUCCESS',
+                    textFa: 'فایل Build-App-EXE.bat با فرمت خط ویندوزی (CRLF) دانلود شد.',
+                  });
+                }}
+                className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 px-4 py-2.5 text-xs font-bold text-white shadow-sm transition-colors cursor-pointer"
+              >
+                <Download className="h-4 w-4 shrink-0" />
+                <span>دانلود Build-App-EXE.bat</span>
+              </button>
+            </div>
+          </div>
         )}
       </div>
     </div>

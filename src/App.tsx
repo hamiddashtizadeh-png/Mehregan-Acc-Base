@@ -43,7 +43,17 @@ import {
 } from './addons/mehregan-invoice/utils/factoraStorageSync';
 import { ReportsHubView, ReportCategoryKey } from './components/ReportsHubView';
 import { AutoBackupScheduler } from './components/AutoBackupScheduler';
+import { OfflineIndicator } from './components/OfflineIndicator';
 import { Button, Card } from './components/ui';
+import {
+  getDesktopServerBaseUrl,
+  isFileProtocolRuntime,
+  setDesktopServerBaseUrl,
+} from './utils/apiClient';
+import {
+  createStandaloneOfflineFoundationFallback,
+  saveOfflineFoundationSnapshot,
+} from './utils/offlineFoundationFallback';
 
 export default function App() {
   // Industry Profiles Supported: SUPERMARKET_GROCERY, RETAIL_GENERAL, CCTV_SECURITY
@@ -52,6 +62,7 @@ export default function App() {
   const [foundationData, setFoundationData] = useState<FoundationDataResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [networkError, setNetworkError] = useState<string | null>(null);
+  const [desktopServerInput, setDesktopServerInput] = useState<string>(() => getDesktopServerBaseUrl());
 
   const [isLoginModalOpen, setIsLoginModalOpen] = useState(false);
   const [isChangePassOpen, setIsChangePassOpen] = useState(false);
@@ -187,6 +198,7 @@ export default function App() {
             });
           }
           setFoundationData(loaded);
+          saveOfflineFoundationSnapshot(loaded);
         }
       } else {
         if (json.errorCode === 'UNAUTHENTICATED' || json.authenticated === false) {
@@ -196,7 +208,8 @@ export default function App() {
         }
       }
     } catch (err: unknown) {
-      if (retryCount < 3) {
+      const maxRetries = isFileProtocolRuntime() ? 0 : 3;
+      if (retryCount < maxRetries) {
         await new Promise((r) => setTimeout(r, 800));
         return fetchFoundationData(retryCount + 1);
       }
@@ -325,38 +338,83 @@ export default function App() {
 
   if (!foundationData || !foundationData.activeUser) {
     if (networkError && !networkError.includes('وارد حساب')) {
+      const isFileRuntime = isFileProtocolRuntime();
       return (
         <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex items-center justify-center p-6" dir="rtl">
           <Card variant="default" padding="lg" className="w-full max-w-lg border-rose-200 space-y-4">
             <div className="flex items-center gap-2.5 text-rose-800">
               <AlertTriangle className="h-6 w-6 text-rose-600 shrink-0" />
               <div>
-                <h1 className="text-sm font-extrabold">خطا در برقراری ارتباط با سرور دیتابیس</h1>
+                <h1 className="text-sm font-extrabold">
+                  {isFileRuntime
+                    ? 'نسخه مستقل دسکتاپ: سرور محلی در دسترس نیست'
+                    : 'خطا در برقراری ارتباط با سرور دیتابیس'}
+                </h1>
                 <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
-                  سرویس مرکزی Backend روی پورت 3000 در دسترس نیست یا خطایی رخ داده است.
+                  {isFileRuntime
+                    ? 'می‌توانید آدرس سرور شبکه/محلی را وارد کنید یا مستقیم وارد حالت آفلاین مستقل شوید.'
+                    : 'سرویس مرکزی Backend روی پورت 3000 در دسترس نیست یا خطایی رخ داده است.'}
                 </p>
               </div>
             </div>
             <div className="rounded-xl border border-rose-200 bg-rose-50 dark:bg-rose-950/40 p-3.5 text-xs text-rose-950 dark:text-rose-200 font-mono">
               {networkError}
             </div>
-            <Button
-              variant="primary"
-              size="md"
-              leftIcon={<RefreshCw className="w-3.5 h-3.5" />}
-              onClick={() => {
-                setLoading(true);
-                fetchFoundationData();
-              }}
-            >
-              تلاش مجدد
-            </Button>
+            {isFileRuntime && (
+              <div className="space-y-1.5 text-xs">
+                <label className="block font-bold text-slate-700 dark:text-slate-300">
+                  آدرس سرور مهرگان (اختیاری):
+                </label>
+                <input
+                  type="url"
+                  dir="ltr"
+                  value={desktopServerInput}
+                  onChange={(e) => setDesktopServerInput(e.target.value)}
+                  placeholder="http://127.0.0.1:3000"
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 font-mono text-xs text-slate-900 dark:text-slate-100"
+                />
+              </div>
+            )}
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                variant="primary"
+                size="md"
+                leftIcon={<RefreshCw className="w-3.5 h-3.5" />}
+                onClick={() => {
+                  if (isFileRuntime) {
+                    setDesktopServerBaseUrl(desktopServerInput);
+                  }
+                  setLoading(true);
+                  fetchFoundationData();
+                }}
+              >
+                تلاش مجدد
+              </Button>
+              {isFileRuntime && (
+                <Button
+                  variant="secondary"
+                  size="md"
+                  onClick={() => {
+                    setNetworkError(null);
+                    setFoundationData(createStandaloneOfflineFoundationFallback());
+                  }}
+                >
+                  ادامه در حالت آفلاین مستقل
+                </Button>
+              )}
+            </div>
           </Card>
+          <OfflineIndicator />
         </div>
       );
     }
 
-    return <LoginScreen onLoginSuccess={handleLoginSuccess} />;
+    return (
+      <>
+        <LoginScreen onLoginSuccess={handleLoginSuccess} />
+        <OfflineIndicator />
+      </>
+    );
   }
 
   const activeUser = foundationData.activeUser;
@@ -440,6 +498,7 @@ export default function App() {
               onClose={() => setIsActionInboxOpen(false)}
             />
           )}
+          <OfflineIndicator />
         </div>
       </ThemeProvider>
     );
@@ -755,6 +814,7 @@ export default function App() {
             onClose={() => setIsActionInboxOpen(false)}
           />
         )}
+        <OfflineIndicator />
       </ERPLayout>
     </ThemeProvider>
   );

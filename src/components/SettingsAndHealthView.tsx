@@ -32,6 +32,7 @@ import {
   Upload,
   FileJson,
   RefreshCw,
+  MonitorDown,
 } from 'lucide-react';
 import {
   EnvDocItem,
@@ -49,6 +50,8 @@ import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 import { Badge, FeedbackDialog } from './ui';
 import { apiFetch } from '../utils/apiClient';
 import { AutoBackupPanel } from './AutoBackupPanel';
+import { PWAInstallButton } from './PWAInstallButton';
+import { downloadBuildAppExeBat } from '../utils/exeBuilderScript';
 import {
   clearFactoraLocalStorage,
   ensureLocalFactoraSyncedBeforeBackup,
@@ -2243,6 +2246,53 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
                   <span>
                     {isExecutingRestore ? 'در حال بازگردانی...' : 'تأیید و بازگردانی کامل اطلاعات از فایل'}
                   </span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Windows Portable EXE Builder & Desktop PWA Card */}
+          <div className="rounded-2xl border border-indigo-200 dark:border-indigo-900/60 bg-white dark:bg-slate-900 p-6 space-y-4 shadow-xs">
+            <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 dark:border-slate-800 pb-4">
+              <div className="flex items-center gap-3">
+                <div className="p-2.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-400">
+                  <MonitorDown className="h-5 w-5" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-black text-slate-900 dark:text-slate-100">
+                    خروجی تک‌فایل ویندوز (Portable .exe) و نصب دسکتاپ مستقل (PWA)
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    ساخت تک‌فایل اجرایی ویندوزی بدون نیاز به نصب (Electron Portable) یا نصب مستقیم به‌عنوان برنامه مستقل دسکتاپ
+                  </p>
+                </div>
+              </div>
+              <PWAInstallButton variant="button" />
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-3 text-xs">
+              <div className="lg:col-span-2 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/80 p-3.5 space-y-1.5 text-slate-700 dark:text-slate-300 leading-relaxed">
+                <div className="font-bold text-slate-900 dark:text-slate-100">
+                  راهنمای ساخت تک‌فایل Portable .exe روی ویندوز (بدون نیاز به دسترسی Admin):
+                </div>
+                <p>
+                  فایل <span className="font-mono font-bold text-indigo-700 dark:text-indigo-300" dir="ltr">Build-App-EXE.bat</span> را در پوشه اصلی پروژه قرار داده و دابل‌کلیک کنید تا پس از بررسی Node.js، پکیج‌های Electron با <span className="font-mono" dir="ltr">--legacy-peer-deps</span> نصب و تک‌فایل خروجی در پوشه <span className="font-mono font-bold" dir="ltr">release</span> ساخته شود.
+                </p>
+              </div>
+              <div className="flex items-center">
+                <button
+                  type="button"
+                  onClick={() => {
+                    downloadBuildAppExeBat();
+                    setFeedbackMsg({
+                      type: 'SUCCESS',
+                      textFa: 'فایل Build-App-EXE.bat با فرمت استاندارد ویندوز (CRLF) دانلود شد. آن را در ریشه پروژه اجرا کنید.',
+                    });
+                  }}
+                  className="w-full px-4 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-xs shadow-md transition-colors cursor-pointer flex items-center justify-center gap-2"
+                >
+                  <Download className="h-4 w-4 shrink-0" />
+                  <span>دانلود اسکریپت Build-App-EXE.bat</span>
                 </button>
               </div>
             </div>

@@ -1,5 +1,48 @@
+const DESKTOP_SERVER_URL_KEY = 'mehregan_desktop_server_url';
+const DEFAULT_DESKTOP_SERVER_URL = 'http://127.0.0.1:3000';
+
+export function isFileProtocolRuntime(): boolean {
+  return typeof window !== 'undefined' && window.location?.protocol === 'file:';
+}
+
+export function getDesktopServerBaseUrl(): string {
+  if (typeof window === 'undefined') return DEFAULT_DESKTOP_SERVER_URL;
+  try {
+    const saved = localStorage.getItem(DESKTOP_SERVER_URL_KEY);
+    if (saved && /^https?:\/\//i.test(saved.trim())) {
+      return saved.trim().replace(/\/+$/, '');
+    }
+  } catch {
+    // ignore storage failures
+  }
+  return DEFAULT_DESKTOP_SERVER_URL;
+}
+
+export function setDesktopServerBaseUrl(url: string): void {
+  if (typeof window === 'undefined') return;
+  const cleaned = url.trim().replace(/\/+$/, '');
+  try {
+    if (!cleaned) {
+      localStorage.removeItem(DESKTOP_SERVER_URL_KEY);
+    } else if (/^https?:\/\//i.test(cleaned)) {
+      localStorage.setItem(DESKTOP_SERVER_URL_KEY, cleaned);
+    }
+  } catch {
+    // ignore storage failures
+  }
+}
+
+export function resolveApiUrl(rawUrl: string): string {
+  if (!rawUrl || !rawUrl.startsWith('/api/')) return rawUrl;
+  if (isFileProtocolRuntime()) {
+    return `${getDesktopServerBaseUrl()}${rawUrl}`;
+  }
+  return rawUrl;
+}
+
 export async function apiFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
-  const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+  const rawUrl = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+  const resolvedInput = typeof input === 'string' ? resolveApiUrl(rawUrl) : input;
 
   init = init || {};
   const headers = new Headers(init.headers || {});
@@ -21,13 +64,13 @@ export async function apiFetch(input: RequestInfo | URL, init?: RequestInit): Pr
 
   init.headers = headers;
 
-  const response = await window.fetch(input, init);
+  const response = await window.fetch(resolvedInput, init);
 
   if (
     response.status === 401 &&
-    url.startsWith('/api/') &&
-    !url.includes('/api/auth/login') &&
-    !url.includes('/api/foundation/overview')
+    rawUrl.startsWith('/api/') &&
+    !rawUrl.includes('/api/auth/login') &&
+    !rawUrl.includes('/api/foundation/overview')
   ) {
     localStorage.removeItem('mehregan_session_token');
     window.dispatchEvent(new CustomEvent('mehregan:unauthenticated'));
@@ -68,9 +111,13 @@ export function setupFetchInterceptor(): void {
     if (!originalFetch) return;
 
     const customFetch = async function (input: RequestInfo | URL, init?: RequestInit) {
-      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      const rawUrl = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      let targetInput: RequestInfo | URL = input;
 
-      if (typeof url === 'string' && url.startsWith('/api/')) {
+      if (typeof rawUrl === 'string' && rawUrl.startsWith('/api/')) {
+        if (typeof input === 'string') {
+          targetInput = resolveApiUrl(rawUrl);
+        }
         init = init || {};
         const headers = new Headers(init.headers || {});
 
@@ -99,16 +146,17 @@ export function setupFetchInterceptor(): void {
       const method = (init?.method || 'GET').toUpperCase();
       let response: Response;
       try {
-        response = await originalFetch.call(window, input, init);
+        response = await originalFetch.call(window, targetInput, init);
       } catch (fetchErr: any) {
         const isTransientNetworkErr =
           fetchErr?.name === 'TypeError' &&
-          typeof url === 'string' &&
-          url.startsWith('/api/') &&
-          method === 'GET';
+          typeof rawUrl === 'string' &&
+          rawUrl.startsWith('/api/') &&
+          method === 'GET' &&
+          !isFileProtocolRuntime();
         if (isTransientNetworkErr) {
           await new Promise((r) => setTimeout(r, 400));
-          response = await originalFetch.call(window, input, init);
+          response = await originalFetch.call(window, targetInput, init);
         } else {
           throw fetchErr;
         }
@@ -116,10 +164,10 @@ export function setupFetchInterceptor(): void {
 
       if (
         response.status === 401 &&
-        typeof url === 'string' &&
-        url.startsWith('/api/') &&
-        !url.includes('/api/auth/login') &&
-        !url.includes('/api/foundation/overview')
+        typeof rawUrl === 'string' &&
+        rawUrl.startsWith('/api/') &&
+        !rawUrl.includes('/api/auth/login') &&
+        !rawUrl.includes('/api/foundation/overview')
       ) {
         localStorage.removeItem('mehregan_session_token');
         window.dispatchEvent(new CustomEvent('mehregan:unauthenticated'));

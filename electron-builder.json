@@ -1,0 +1,28 @@
+{
+  "$schema": "https://raw.githubusercontent.com/electron-userland/electron-builder/master/packages/app-builder-lib/scheme.json",
+  "appId": "ir.mehregan.erp.portable",
+  "productName": "Mehregan-ERP",
+  "asar": true,
+  "directories": {
+    "output": "release"
+  },
+  "files": [
+    "dist/**/*",
+    "electron/**/*",
+    "package.json",
+    "!dist/**/*.map"
+  ],
+  "win": {
+    "target": [
+      {
+        "target": "portable",
+        "arch": ["x64"]
+      }
+    ],
+    "icon": "public/mehregan.ico",
+    "signAndEditExecutable": false
+  },
+  "portable": {
+    "artifactName": "${productName}-${version}-Portable-x64.exe"
+  }
+}

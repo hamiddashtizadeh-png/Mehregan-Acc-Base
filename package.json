@@ -3,9 +3,11 @@
   "private": true,
   "version": "1.0.0",
   "type": "module",
+  "main": "electron/main.cjs",
   "scripts": {
     "dev": "tsx server.ts",
     "build": "vite build",
+    "electron:build": "vite build --base=./ && electron-builder --config electron-builder.json",
     "start": "node --import tsx server.ts",
     "preview": "vite preview",
     "clean": "rm -rf dist",

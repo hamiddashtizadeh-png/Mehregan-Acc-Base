@@ -1,20 +1,29 @@
 import { createRoot } from 'react-dom/client';
+import { registerSW } from 'virtual:pwa-register';
 import App from './App';
 import './index.css';
 import { setupFetchInterceptor } from './utils/apiClient';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { NotificationDialogProvider } from './contexts/NotificationDialogContext';
 
-// Initialize global fetch interceptor safely (handles read-only / getter-only window.fetch)
+// Initialize global fetch interceptor safely (handles read-only / getter-only window.fetch and file:// base URL)
 setupFetchInterceptor();
 
-// In development, ensure any stale dev service worker registration is released
-if (import.meta.env.DEV && 'serviceWorker' in navigator) {
-  navigator.serviceWorker.getRegistrations().then((registrations) => {
-    for (const reg of registrations) {
-      reg.unregister();
-    }
-  });
+// Register PWA Service Worker over HTTP/HTTPS (skip in file:// Electron portable runtime)
+if (typeof window !== 'undefined' && window.location.protocol !== 'file:' && 'serviceWorker' in navigator) {
+  try {
+    registerSW({
+      immediate: true,
+      onOfflineReady() {
+        window.dispatchEvent(new CustomEvent('mehregan:pwa-offline-ready'));
+      },
+      onNeedRefresh() {
+        window.dispatchEvent(new CustomEvent('mehregan:pwa-need-refresh'));
+      },
+    });
+  } catch {
+    // ignore SW registration failure on unsupported origins
+  }
 }
 
 const container = document.getElementById('root');
