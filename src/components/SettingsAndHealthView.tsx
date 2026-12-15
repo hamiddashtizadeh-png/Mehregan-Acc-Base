@@ -50,6 +50,11 @@ import { Badge, FeedbackDialog } from './ui';
 import { apiFetch } from '../utils/apiClient';
 import { AutoBackupPanel } from './AutoBackupPanel';
 import {
+  clearFactoraLocalStorage,
+  ensureLocalFactoraSyncedBeforeBackup,
+  writeFactoraToLocalStorage,
+} from '../addons/mehregan-invoice/utils/factoraStorageSync';
+import {
   getDisplayCurrencyMode,
   getCurrencyLabel,
   irrToDisplayAmount,
@@ -336,6 +341,7 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
     cashBoxesCount: number;
     warehousesCount: number;
     usersCount: number;
+    mehreganInvoicesCount?: number;
     suspiciousTenXInvoicesCount?: number;
     suspiciousTenXInvoiceNumbers?: string[];
   } | null>(null);
@@ -1974,6 +1980,12 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
                       {(foundationData.bankAccounts || []).length.toLocaleString('fa-IR')}
                     </span>
                   </div>
+                  <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/80">
+                    <span className="text-[10px] text-slate-500 block">فاکتور اختصاصی مهرگان</span>
+                    <span className="font-mono font-black text-slate-900 dark:text-slate-100">
+                      {(foundationData.mehreganInvoiceData?.invoices || []).length.toLocaleString('fa-IR')}
+                    </span>
+                  </div>
                 </div>
               </div>
 
@@ -1985,6 +1997,7 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
                     setIsDownloadingBackup(true);
                     setFeedbackMsg(null);
                     try {
+                      await ensureLocalFactoraSyncedBeforeBackup(foundationData.mehreganInvoiceData);
                       const res = await apiFetch('/api/settings/backup');
                       const data = await parseJsonResponseSafe<{ ok: boolean; backup?: unknown; messageFa?: string }>(
                         res,
@@ -2125,6 +2138,7 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
                       <div>خرید: {restorePreview.purchaseInvoicesCount.toLocaleString('fa-IR')}</div>
                       <div>اسناد: {restorePreview.accountingDocumentsCount.toLocaleString('fa-IR')}</div>
                       <div>بانک: {restorePreview.bankAccountsCount.toLocaleString('fa-IR')}</div>
+                      <div>فاکتور اختصاصی: {(restorePreview.mehreganInvoicesCount ?? 0).toLocaleString('fa-IR')}</div>
                     </div>
 
                     {(restorePreview.suspiciousTenXInvoicesCount || 0) > 0 && (
@@ -2193,6 +2207,15 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
                       setRestorePayload(null);
                       setRestorePreview(null);
                       if (data.foundationData) {
+                        writeFactoraToLocalStorage(
+                          data.foundationData.mehreganInvoiceData || {
+                            invoices: [],
+                            products: [],
+                            customers: [],
+                            settings: {},
+                            templates: [],
+                          }
+                        );
                         window.dispatchEvent(
                           new CustomEvent('mehregan:foundation-data-replace', {
                             detail: data.foundationData,
@@ -2268,10 +2291,27 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
                     factoryReset: wipeType === 'FACTORY_RESET',
                   }),
                 });
-                const data = await parseJsonResponseSafe<{ ok: boolean; messageFa: string }>(
+                const data = await parseJsonResponseSafe<{
+                  ok: boolean;
+                  messageFa: string;
+                  resetFactoraToDefaults?: boolean;
+                  foundationData?: FoundationDataResponse;
+                }>(
                   res,
                   'خطا در پاکسازی دیتابیس'
                 );
+                if (data.resetFactoraToDefaults) {
+                  clearFactoraLocalStorage();
+                } else if (data.foundationData?.mehreganInvoiceData) {
+                  writeFactoraToLocalStorage(data.foundationData.mehreganInvoiceData);
+                }
+                if (data.foundationData) {
+                  window.dispatchEvent(
+                    new CustomEvent('mehregan:foundation-data-replace', {
+                      detail: data.foundationData,
+                    })
+                  );
+                }
                 setFeedbackMsg({ type: 'SUCCESS', textFa: data.messageFa });
                 form.reset();
                 await onRefresh();

@@ -14,6 +14,7 @@ import {
   Info,
 } from 'lucide-react';
 import { FactoraProvider, useFactora } from './context/FactoraContext';
+import type { MehreganInvoiceAddonState } from '../../types/foundation';
 import { getTodayShamsiLong } from './utils/persianDate';
 import { mehreganStoreImg } from './assets/brandingImages';
 import { FactoraTab } from './types';
@@ -212,9 +213,17 @@ const AddonWorkspace: React.FC = () => {
   );
 };
 
-export const MehreganInvoiceAddonView: React.FC = () => {
+export interface MehreganInvoiceAddonViewProps {
+  serverState?: MehreganInvoiceAddonState | null;
+  onServerStateSynced?: (next: MehreganInvoiceAddonState) => void;
+}
+
+export const MehreganInvoiceAddonView: React.FC<MehreganInvoiceAddonViewProps> = ({
+  serverState,
+  onServerStateSynced,
+}) => {
   return (
-    <FactoraProvider>
+    <FactoraProvider serverState={serverState} onServerStateSynced={onServerStateSynced}>
       <AddonWorkspace />
     </FactoraProvider>
   );

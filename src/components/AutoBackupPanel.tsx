@@ -24,6 +24,7 @@ import {
 } from '../types/foundation';
 import { apiFetch } from '../utils/apiClient';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
+import { ensureLocalFactoraSyncedBeforeBackup } from '../addons/mehregan-invoice/utils/factoraStorageSync';
 import {
   GoogleDriveBackupFile,
   deleteGoogleDriveBackup,
@@ -255,6 +256,7 @@ export const AutoBackupPanel: React.FC<AutoBackupPanelProps> = ({
   const handleRunBackupNow = async () => {
     setIsRunningBackupNow(true);
     try {
+      await ensureLocalFactoraSyncedBeforeBackup(foundationData?.mehreganInvoiceData);
       if (config.destination === 'HARD_DISK') {
         // Ensure latest subfolder/retention settings are saved first
         await apiFetch('/api/settings/auto-backup', {

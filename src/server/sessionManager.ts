@@ -47,28 +47,58 @@ class SessionManager {
       }
       if (fs.existsSync(SESSION_VAULT_FILE)) {
         const raw = fs.readFileSync(SESSION_VAULT_FILE, 'utf-8');
-        const list: UserSession[] = JSON.parse(raw);
+        const cleaned = raw.replace(/^\uFEFF/, '').replace(/\u0000+$/g, '').trim();
+        if (!cleaned) {
+          this.sessions.clear();
+          this.saveToDisk();
+          return;
+        }
+        const parsed = JSON.parse(cleaned);
+        if (!Array.isArray(parsed)) {
+          this.sessions.clear();
+          this.saveToDisk();
+          return;
+        }
         const now = Date.now();
         this.sessions.clear();
-        for (const sess of list) {
-          if (sess.expiresAt > now) {
+        for (const sess of parsed as UserSession[]) {
+          if (sess && typeof sess.sessionId === 'string' && sess.expiresAt > now) {
             this.sessions.set(sess.sessionId, sess);
           }
         }
       }
     } catch (err) {
-      console.warn('[SessionManager] Error loading sessions from disk vault:', err);
+      console.warn('[SessionManager] Corrupted sessions vault detected, resetting cleanly:', err);
+      this.sessions.clear();
+      this.saveToDisk();
     }
   }
 
   private saveToDisk(): void {
+    const tmpFile = `${SESSION_VAULT_FILE}.${process.pid}.tmp`;
     try {
       if (!fs.existsSync(DATA_VAULT_DIR)) {
         fs.mkdirSync(DATA_VAULT_DIR, { recursive: true });
       }
       const list = Array.from(this.sessions.values());
-      fs.writeFileSync(SESSION_VAULT_FILE, JSON.stringify(list, null, 2), 'utf-8');
+      const content = JSON.stringify(list, null, 2);
+      fs.writeFileSync(tmpFile, content, 'utf-8');
+      try {
+        fs.renameSync(tmpFile, SESSION_VAULT_FILE);
+      } catch {
+        fs.copyFileSync(tmpFile, SESSION_VAULT_FILE);
+        try {
+          fs.unlinkSync(tmpFile);
+        } catch {
+          // ignore
+        }
+      }
     } catch (err) {
+      try {
+        if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile);
+      } catch {
+        // ignore
+      }
       console.warn('[SessionManager] Error saving sessions to disk vault:', err);
     }
   }

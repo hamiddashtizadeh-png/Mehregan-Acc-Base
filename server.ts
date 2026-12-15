@@ -4814,11 +4814,57 @@ async function startServer() {
         },
         activeUser.id
       );
-      res.json(result);
+      const postResetUser =
+        foundationStore.getUserById(activeUser.id) || foundationStore.getActiveUser();
+      const activeSess = (req as any).userSession as UserSession | undefined;
+      if (activeSess && postResetUser) {
+        const roles = foundationStore.getUserRoles(postResetUser.id);
+        sessionManager.updateSessionUser(activeSess.sessionId, postResetUser, roles);
+      }
+      res.json({
+        ...result,
+        foundationData: sanitizeForLogAndApi(foundationStore.getFoundationData(postResetUser)),
+      });
     } catch (err: unknown) {
       res.status(400).json({
         ok: false,
         messageFa: err instanceof Error ? err.message : 'خطا در پاکسازی دیتابیس.',
+      });
+    }
+  });
+
+  // 93b. Mehregan Dedicated Invoice Addon State Persistence (synced with full backup/restore/reset)
+  app.get('/api/addons/mehregan-invoice/state', (req: Request, res: Response) => {
+    try {
+      const activeUser = getRequestUser(req);
+      if (!activeUser) {
+        return res.status(401).json({ ok: false, messageFa: 'لطفاً وارد حساب کاربری خود شوید.' });
+      }
+      res.json({
+        ok: true,
+        state: foundationStore.getMehreganInvoiceData(),
+      });
+    } catch (err: unknown) {
+      res.status(500).json({
+        ok: false,
+        messageFa: err instanceof Error ? err.message : 'خطا در دریافت اطلاعات فاکتور اختصاصی.',
+      });
+    }
+  });
+
+  app.put('/api/addons/mehregan-invoice/state', (req: Request, res: Response) => {
+    try {
+      const activeUser = getRequestUser(req);
+      if (!activeUser) {
+        return res.status(401).json({ ok: false, messageFa: 'لطفاً وارد حساب کاربری خود شوید.' });
+      }
+      const payload = req.body && typeof req.body === 'object' ? req.body : {};
+      const state = foundationStore.updateMehreganInvoiceData(payload);
+      res.json({ ok: true, state });
+    } catch (err: unknown) {
+      res.status(400).json({
+        ok: false,
+        messageFa: err instanceof Error ? err.message : 'خطا در ذخیره‌سازی اطلاعات فاکتور اختصاصی.',
       });
     }
   });

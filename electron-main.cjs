@@ -166,18 +166,24 @@ async function ensureBackendServerRunning() {
   logElectron(`Spawning backend server via ${cmd} (${hasDist ? 'production' : 'dev'})`);
   startedServerHere = true;
   let spawnError = null;
+  const serverEnv = {
+    ...process.env,
+    NODE_ENV: hasDist ? 'production' : 'development',
+    MEHREGAN_STANDALONE: '1',
+    MEHREGAN_AUTO_PORT: '1',
+    MEHREGAN_PORT_PREF: prefPort,
+  };
+  if (systemNode) {
+    delete serverEnv.ELECTRON_RUN_AS_NODE;
+  } else {
+    serverEnv.ELECTRON_RUN_AS_NODE = '1';
+  }
+
   serverProcess = spawn(cmd, args, {
     cwd: APP_ROOT,
     windowsHide: true,
     shell: false,
-    env: {
-      ...process.env,
-      ...(systemNode ? {} : { ELECTRON_RUN_AS_NODE: '1' }),
-      NODE_ENV: hasDist ? 'production' : 'development',
-      MEHREGAN_STANDALONE: '1',
-      MEHREGAN_AUTO_PORT: '1',
-      MEHREGAN_PORT_PREF: prefPort,
-    },
+    env: serverEnv,
     stdio: ['ignore', logOut, logOut],
   });
   serverProcess.on('error', (err) => {
@@ -190,7 +196,18 @@ async function ensureBackendServerRunning() {
       throw new Error(`خطا در اجرای سرور داخلی مهرگان: ${spawnError.message}`);
     }
     if (serverProcess && serverProcess.exitCode !== null) {
-      throw new Error('سرور داخلی مهرگان هنگام اجرا متوقف شد. فایل .mehregan-data/server.log را بررسی کنید.');
+      let tail = '';
+      try {
+        if (fs.existsSync(SERVER_LOG_FILE)) {
+          tail = fs.readFileSync(SERVER_LOG_FILE, 'utf8').trim().split(/\r?\n/).slice(-12).join('\n');
+        }
+      } catch {
+        // ignore tail read error
+      }
+      throw new Error(
+        `سرور داخلی مهرگان هنگام اجرا متوقف شد (کد ${serverProcess.exitCode}).` +
+          (tail ? `\n\nجزئیات:\n${tail}` : '\nفایل .mehregan-data/server.log را بررسی کنید.')
+      );
     }
     const candidate = readRuntimePortUrl();
     if (candidate && (await checkIdentity(candidate))) {

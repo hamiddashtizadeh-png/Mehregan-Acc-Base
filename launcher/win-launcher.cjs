@@ -198,18 +198,21 @@ async function ensureServerRunning() {
 
   let childExitedCode = null;
   let childSpawnError = null;
+  const serverEnv = {
+    ...process.env,
+    NODE_ENV: hasDist ? 'production' : 'development',
+    MEHREGAN_STANDALONE: '1',
+    MEHREGAN_AUTO_PORT: '1',
+    MEHREGAN_PORT_PREF: String(PREFERRED_PORT),
+  };
+  delete serverEnv.ELECTRON_RUN_AS_NODE;
+
   const child = spawn(process.execPath, spawnArgs, {
     cwd: APP_ROOT,
     detached: true,
     windowsHide: true,
     stdio: ['ignore', logOut, logOut],
-    env: {
-      ...process.env,
-      NODE_ENV: hasDist ? 'production' : 'development',
-      MEHREGAN_STANDALONE: '1',
-      MEHREGAN_AUTO_PORT: '1',
-      MEHREGAN_PORT_PREF: String(PREFERRED_PORT),
-    },
+    env: serverEnv,
   });
   child.on('error', (err) => {
     childSpawnError = err;
@@ -225,7 +228,7 @@ async function ensureServerRunning() {
       throw new Error(`خطا در اجرای Node.js برای سرور مهرگان: ${childSpawnError.message}`);
     }
     if (childExitedCode !== null && childExitedCode !== 0) {
-      const tail = readLogTail(SERVER_LOG_FILE, 8);
+      const tail = readLogTail(SERVER_LOG_FILE, 24);
       throw new Error(
         `سرور داخلی مهرگان هنگام شروع بسته شد (کد ${childExitedCode}).` +
           (tail ? `\n\nجزئیات:\n${tail}` : '')
@@ -239,7 +242,7 @@ async function ensureServerRunning() {
     await new Promise((r) => setTimeout(r, 200));
   }
 
-  const tail = readLogTail(SERVER_LOG_FILE, 8);
+  const tail = readLogTail(SERVER_LOG_FILE, 24);
   throw new Error(
     'مهلت راه‌اندازی سرور داخلی مهرگان به پایان رسید. فایل .mehregan-data/server.log را بررسی کنید.' +
       (tail ? `\n\nآخرین گزارش سرور:\n${tail}` : '')
@@ -321,17 +324,28 @@ function openStandaloneWindow(url) {
 }
 
 async function tryLaunchElectron() {
-  const localElectronExe = findExecutable([
-    path.join(APP_ROOT, 'node_modules', 'electron', 'dist', 'electron.exe'),
-    path.join(APP_ROOT, 'node_modules', '.bin', 'electron'),
-  ]);
+  const electronCandidates =
+    process.platform === 'win32'
+      ? [path.join(APP_ROOT, 'node_modules', 'electron', 'dist', 'electron.exe')]
+      : [
+          path.join(APP_ROOT, 'node_modules', 'electron', 'dist', 'electron.exe'),
+          path.join(APP_ROOT, 'node_modules', '.bin', 'electron'),
+        ];
+  const localElectronExe = findExecutable(electronCandidates);
   const electronMain = path.join(APP_ROOT, 'electron-main.cjs');
   if (!localElectronExe || !fs.existsSync(electronMain)) {
+    logInfo('Electron desktop binary not found; using isolated App-Window mode.');
     return false;
   }
 
   logInfo('Launching standalone Electron desktop window...');
   const errOut = fs.openSync(ELECTRON_LOG_FILE, 'a');
+  const electronEnv = {
+    ...process.env,
+    MEHREGAN_NODE_EXE: process.execPath,
+    MEHREGAN_PORT_PREF: String(PREFERRED_PORT),
+  };
+  delete electronEnv.ELECTRON_RUN_AS_NODE;
 
   return new Promise((resolve) => {
     let settled = false;
@@ -340,11 +354,7 @@ async function tryLaunchElectron() {
       detached: true,
       windowsHide: false,
       stdio: ['ignore', errOut, errOut],
-      env: {
-        ...process.env,
-        MEHREGAN_NODE_EXE: process.execPath,
-        MEHREGAN_PORT_PREF: String(PREFERRED_PORT),
-      },
+      env: electronEnv,
     });
 
     child.on('error', (err) => {

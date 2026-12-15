@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useFactora } from '../context/FactoraContext';
 import { defaultSettings } from '../data/initialData';
 import { Building2, Check, CreditCard, FileText, Save, RotateCcw, Store } from 'lucide-react';
@@ -9,6 +9,10 @@ export default function SettingsView() {
   const { settings, updateSettings, requestConfirm, showToast } = useFactora();
   const [formData, setFormData] = useState<FactoraSettings>({ ...settings });
   const [savedNotification, setSavedNotification] = useState(false);
+
+  useEffect(() => {
+    setFormData({ ...settings });
+  }, [settings]);
 
   const handleChange = (field: keyof FactoraSettings, value: string) => {
     setFormData((prev) => ({ ...prev, [field]: value }));

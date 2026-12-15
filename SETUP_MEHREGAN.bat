@@ -64,10 +64,16 @@ rem 3. Install dedicated Electron desktop shell (browser-independent) if missing
 if not exist "%APP_ROOT%\node_modules\electron\dist\electron.exe" (
     echo [3/5] Installing standalone Electron desktop engine ^(browser-independent^)...
     call npm install --no-save --no-audit --no-fund electron
-    if %errorlevel% neq 0 (
-        echo [WARN] Could not download Electron right now; fallback isolated App-Window mode will be used.
-    ) else (
+    if not exist "%APP_ROOT%\node_modules\electron\dist\electron.exe" (
+        if exist "%APP_ROOT%\node_modules\electron\install.js" (
+            echo [3/5] Downloading Electron runtime binary directly...
+            "%NODE_BIN%" "%APP_ROOT%\node_modules\electron\install.js"
+        )
+    )
+    if exist "%APP_ROOT%\node_modules\electron\dist\electron.exe" (
         echo [3/5] Electron desktop engine installed successfully.
+    ) else (
+        echo [WARN] Could not download Electron binary right now; isolated App-Window mode will be used.
     )
 ) else (
     echo [3/5] Electron desktop engine already ready.

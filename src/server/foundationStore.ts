@@ -2,6 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
 import {
+  BACKUPS_ROOT_DIR,
   CONNECTION_VAULT_FILE,
   DATA_VAULT_DIR,
   LOCAL_STATE_DB_FILE,
@@ -140,6 +141,7 @@ import {
   GoogleSheetsSyncConfig,
   GoogleSheetsSyncLog,
   AutoBackupConfig,
+  MehreganInvoiceAddonState,
 } from '../types/foundation';
 
 export const INDUSTRY_PROFILES: Record<string, IndustryProfileConfig> = {
@@ -709,6 +711,7 @@ export interface FoundationDatabaseState {
   mobileDevices?: MobileDeviceRecord[];
   mobileRepairTickets?: MobileRepairTicketRecord[];
   inventoryTransfers?: InventoryTransferRecord[];
+  mehreganInvoiceData?: MehreganInvoiceAddonState | null;
   remoteTunnelConfig?: RemoteTunnelConfig;
   googleSheetsSyncConfig?: GoogleSheetsSyncConfig;
   googleSheetsSyncLogs?: GoogleSheetsSyncLog[];
@@ -3847,6 +3850,175 @@ function buildDefaultConnectionVault(): ConnectionVaultState {
   };
 }
 
+function sanitizeJsonText(raw: string): string {
+  if (!raw) return '';
+  return raw.replace(/^\uFEFF/, '').replace(/\u0000+$/g, '').trim();
+}
+
+function isValidDbStateStructure(parsed: unknown): parsed is FoundationDatabaseState {
+  if (!parsed || typeof parsed !== 'object') return false;
+  const candidate = parsed as Record<string, unknown>;
+  return Array.isArray(candidate.users) && Array.isArray(candidate.permissions);
+}
+
+function isValidVaultStateStructure(parsed: unknown): parsed is ConnectionVaultState {
+  if (!parsed || typeof parsed !== 'object') return false;
+  const candidate = parsed as Record<string, unknown>;
+  return Boolean(candidate.activeProfile && typeof candidate.activeProfile === 'object');
+}
+
+function tryParseSanitizedJson(raw: string): unknown | null {
+  const cleaned = sanitizeJsonText(raw);
+  if (!cleaned) return null;
+  try {
+    return JSON.parse(cleaned);
+  } catch {
+    return null;
+  }
+}
+
+function sleepSyncMs(ms: number): void {
+  try {
+    const sab = new SharedArrayBuffer(4);
+    Atomics.wait(new Int32Array(sab), 0, 0, ms);
+  } catch {
+    const end = Date.now() + ms;
+    while (Date.now() < end) {
+      // brief fallback busy wait
+    }
+  }
+}
+
+function renameOrCopyWithWindowsRetry(tempFile: string, targetFile: string): void {
+  const retryableCodes = new Set(['EPERM', 'EBUSY', 'EACCES']);
+  let lastError: unknown = null;
+
+  for (let attempt = 0; attempt < 6; attempt++) {
+    try {
+      fs.renameSync(tempFile, targetFile);
+      return;
+    } catch (err) {
+      lastError = err;
+      const code = (err as NodeJS.ErrnoException)?.code || '';
+      if (!retryableCodes.has(code)) {
+        throw err;
+      }
+      sleepSyncMs(30 * (attempt + 1));
+    }
+  }
+
+  // Fallback for Windows antivirus/indexer locks where renameSync still throws EPERM/EBUSY
+  try {
+    fs.copyFileSync(tempFile, targetFile);
+    try {
+      fs.unlinkSync(tempFile);
+    } catch {
+      // ignore temp cleanup error after successful copy
+    }
+    return;
+  } catch (copyErr) {
+    throw lastError || copyErr;
+  }
+}
+
+function updateRollingBackupMirror(targetFile: string, knownValidSerialized: string | null): void {
+  const bakFile = `${targetFile}.bak`;
+  const bakTmp = `${targetFile}.bak.${process.pid}.tmp`;
+  try {
+    let contentToMirror: string | null = null;
+    if (fs.existsSync(targetFile)) {
+      const existingRaw = fs.readFileSync(targetFile, 'utf8');
+      if (tryParseSanitizedJson(existingRaw) !== null) {
+        contentToMirror = sanitizeJsonText(existingRaw);
+      }
+    }
+    if (!contentToMirror && knownValidSerialized && tryParseSanitizedJson(knownValidSerialized) !== null) {
+      contentToMirror = knownValidSerialized;
+    }
+    if (!contentToMirror) return;
+
+    fs.writeFileSync(bakTmp, contentToMirror, 'utf8');
+    renameOrCopyWithWindowsRetry(bakTmp, bakFile);
+  } catch {
+    try {
+      if (fs.existsSync(bakTmp)) fs.unlinkSync(bakTmp);
+    } catch {
+      // ignore cleanup error
+    }
+  }
+}
+
+function quarantineCorruptedFile(filePath: string): string | null {
+  try {
+    if (!fs.existsSync(filePath)) return null;
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+    const parsedPath = path.parse(filePath);
+    const quarantinedPath = path.join(
+      parsedPath.dir,
+      `${parsedPath.name}.corrupted-${stamp}${parsedPath.ext || '.json'}`
+    );
+    try {
+      renameOrCopyWithWindowsRetry(filePath, quarantinedPath);
+    } catch {
+      fs.copyFileSync(filePath, quarantinedPath);
+      try {
+        fs.unlinkSync(filePath);
+      } catch {
+        // keep original only if unlink fails; copy is preserved
+      }
+    }
+    return quarantinedPath;
+  } catch {
+    return null;
+  }
+}
+
+function collectJsonBackupCandidates(dir: string, depth = 0): Array<{ filePath: string; mtimeMs: number }> {
+  if (depth > 2 || !fs.existsSync(dir)) return [];
+  const results: Array<{ filePath: string; mtimeMs: number }> = [];
+  try {
+    const entries = fs.readdirSync(dir, { withFileTypes: true });
+    for (const entry of entries) {
+      const fullPath = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        results.push(...collectJsonBackupCandidates(fullPath, depth + 1));
+      } else if (entry.isFile() && entry.name.toLowerCase().endsWith('.json')) {
+        try {
+          const st = fs.statSync(fullPath);
+          if (st.size > 50) {
+            results.push({ filePath: fullPath, mtimeMs: st.mtimeMs });
+          }
+        } catch {
+          // ignore unreadable stat
+        }
+      }
+    }
+  } catch {
+    // ignore unreadable directory
+  }
+  return results;
+}
+
+function findNewestValidDbBackup(): { state: FoundationDatabaseState; sourcePath: string } | null {
+  const candidates = collectJsonBackupCandidates(BACKUPS_ROOT_DIR).sort((a, b) => b.mtimeMs - a.mtimeMs);
+  for (const item of candidates) {
+    try {
+      const raw = fs.readFileSync(item.filePath, 'utf8');
+      const parsed = tryParseSanitizedJson(raw) as Record<string, unknown> | null;
+      if (!parsed) continue;
+      if (isValidDbStateStructure(parsed)) {
+        return { state: parsed, sourcePath: item.filePath };
+      }
+      if (parsed.database && isValidDbStateStructure(parsed.database)) {
+        return { state: parsed.database, sourcePath: item.filePath };
+      }
+    } catch {
+      // skip invalid candidate
+    }
+  }
+  return null;
+}
+
 export class FoundationStore {
   private dbState: FoundationDatabaseState;
   private vaultState: ConnectionVaultState;
@@ -3874,42 +4046,71 @@ export class FoundationStore {
   }
 
   private loadOrInitDbState(): FoundationDatabaseState {
+    let parsed: FoundationDatabaseState | null = null;
+    let dirty = false;
+    let quarantinedCorruptPath: string | null = null;
+
     if (fs.existsSync(LOCAL_STATE_DB_FILE)) {
-      let raw: string;
+      let raw = '';
+      let readFailed = false;
       try {
         raw = fs.readFileSync(LOCAL_STATE_DB_FILE, 'utf8');
       } catch (readErr) {
-        throw new Error(
-          `خطای بحرانی در خواندن فایل پایگاه داده [${LOCAL_STATE_DB_FILE}]: ${
-            readErr instanceof Error ? readErr.message : String(readErr)
+        readFailed = true;
+        console.warn('[FoundationStore] Failed to read primary DB file:', readErr);
+      }
+
+      if (!readFailed) {
+        const sanitized = sanitizeJsonText(raw);
+        if (sanitized !== raw.trim() && sanitized.length > 0) {
+          dirty = true;
+        }
+        const candidate = tryParseSanitizedJson(raw);
+        if (isValidDbStateStructure(candidate)) {
+          parsed = candidate;
+          this.lastPersistedDbStateRaw = sanitized;
+        }
+      }
+
+      if (!parsed) {
+        quarantinedCorruptPath = quarantineCorruptedFile(LOCAL_STATE_DB_FILE);
+        console.warn(
+          `[FoundationStore] Corrupted or unreadable primary DB detected. Preserved copy at: ${
+            quarantinedCorruptPath || LOCAL_STATE_DB_FILE
           }`
         );
       }
+    }
 
-      let parsed: FoundationDatabaseState;
-      try {
-        parsed = JSON.parse(raw) as FoundationDatabaseState;
-        this.lastPersistedDbStateRaw = raw;
-      } catch (parseErr) {
-        throw new Error(
-          `پایگاه داده موجود در مسیر [${LOCAL_STATE_DB_FILE}] مخدوش است و امکان پارس JSON آن وجود ندارد. جهت جلوگیری از نابودی داده‌های مالی و کسب‌وکار، سیستم متوقف گردید. فایل دست‌نخورده باقی مانده است. جزئیات خطا: ${
-            parseErr instanceof Error ? parseErr.message : String(parseErr)
-          }`
-        );
+    // Attempt recovery from rolling .bak mirror if primary DB was missing or corrupted
+    if (!parsed) {
+      const bakFile = `${LOCAL_STATE_DB_FILE}.bak`;
+      if (fs.existsSync(bakFile)) {
+        try {
+          const bakRaw = fs.readFileSync(bakFile, 'utf8');
+          const bakCandidate = tryParseSanitizedJson(bakRaw);
+          if (isValidDbStateStructure(bakCandidate)) {
+            parsed = bakCandidate;
+            dirty = true;
+            console.warn(`[FoundationStore] Automatically recovered database from rolling backup: ${bakFile}`);
+          }
+        } catch {
+          // ignore unreadable .bak and continue to backups scan
+        }
       }
+    }
 
-      if (
-        !parsed ||
-        typeof parsed !== 'object' ||
-        !Array.isArray(parsed.users) ||
-        !Array.isArray(parsed.permissions)
-      ) {
-        throw new Error(
-          `ساختار فایل پایگاه داده موجود در مسیر [${LOCAL_STATE_DB_FILE}] نامعتبر است (آرایه‌های بنیادین users یا permissions یافت نشدند). جهت جلوگیری از رونویسی و حذف احتمالی داده‌های کسب‌وکار، سیستم متوقف شد.`
-        );
+    // Attempt recovery from newest valid backup inside .mehregan-data/backups/
+    if (!parsed && (quarantinedCorruptPath || fs.existsSync(BACKUPS_ROOT_DIR))) {
+      const recovered = findNewestValidDbBackup();
+      if (recovered) {
+        parsed = recovered.state;
+        dirty = true;
+        console.warn(`[FoundationStore] Automatically recovered database from backup: ${recovered.sourcePath}`);
       }
+    }
 
-      let dirty = false;
+    if (parsed) {
       const defaultInitial = buildDefaultState();
 
           // 1. Ensure arrays are initialized if missing in older database versions
@@ -4386,8 +4587,25 @@ export class FoundationStore {
       return parsed;
     }
 
-    // Database genuinely does not exist on disk -> safe clean initialization
+    // Database genuinely does not exist on disk or had no recoverable backup -> safe clean initialization
     const initial = buildDefaultState();
+    if (quarantinedCorruptPath) {
+      initial.auditLogs.unshift({
+        id: initial.auditLogs.length + 1,
+        traceId: `TRC-${Date.now().toString().slice(-6)}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`,
+        timestamp: new Date().toISOString(),
+        actorUserId: null,
+        actorUsername: 'SYSTEM_RECOVERY',
+        actorRoleSummary: 'SYSTEM',
+        action: 'DB_CORRUPTION_QUARANTINED',
+        category: 'SETTINGS',
+        targetEntity: 'database',
+        targetId: path.basename(quarantinedCorruptPath),
+        status: 'SUCCESS',
+        detailsFa: `فایل پایگاه داده قبلی به دلیل خطای ساختار در مسیر [${quarantinedCorruptPath}] محفوظ ماند و پایگاه داده سالم بازسازی شد.`,
+        sanitizedMetadata: { quarantinedFile: path.basename(quarantinedCorruptPath) },
+      });
+    }
     this.saveDbState(initial);
     return initial;
   }
@@ -4429,7 +4647,8 @@ export class FoundationStore {
         throw new Error('فایل موقت پایگاه داده خالی است.');
       }
 
-      fs.renameSync(tempFile, LOCAL_STATE_DB_FILE);
+      updateRollingBackupMirror(LOCAL_STATE_DB_FILE, this.lastPersistedDbStateRaw);
+      renameOrCopyWithWindowsRetry(tempFile, LOCAL_STATE_DB_FILE);
       this.lastPersistedDbStateRaw = serialized;
     } catch (err) {
       if (fd !== null) {
@@ -4455,7 +4674,7 @@ export class FoundationStore {
         } catch {
           if (fs.existsSync(LOCAL_STATE_DB_FILE)) {
             try {
-              const diskRaw = fs.readFileSync(LOCAL_STATE_DB_FILE, 'utf8');
+              const diskRaw = sanitizeJsonText(fs.readFileSync(LOCAL_STATE_DB_FILE, 'utf8'));
               this.dbState = JSON.parse(diskRaw);
               this.lastPersistedDbStateRaw = diskRaw;
             } catch {
@@ -4465,7 +4684,7 @@ export class FoundationStore {
         }
       } else if (fs.existsSync(LOCAL_STATE_DB_FILE)) {
         try {
-          const diskRaw = fs.readFileSync(LOCAL_STATE_DB_FILE, 'utf8');
+          const diskRaw = sanitizeJsonText(fs.readFileSync(LOCAL_STATE_DB_FILE, 'utf8'));
           this.dbState = JSON.parse(diskRaw);
           this.lastPersistedDbStateRaw = diskRaw;
         } catch {
@@ -4483,31 +4702,40 @@ export class FoundationStore {
 
   private loadOrInitVaultState(): ConnectionVaultState {
     if (fs.existsSync(CONNECTION_VAULT_FILE)) {
-      let raw: string;
       try {
-        raw = fs.readFileSync(CONNECTION_VAULT_FILE, 'utf8');
+        const raw = fs.readFileSync(CONNECTION_VAULT_FILE, 'utf8');
+        const sanitized = sanitizeJsonText(raw);
+        const candidate = tryParseSanitizedJson(raw);
+        if (isValidVaultStateStructure(candidate)) {
+          this.lastPersistedVaultStateRaw = sanitized;
+          if (sanitized !== raw.trim()) {
+            this.saveVaultState(candidate);
+          }
+          return candidate;
+        }
       } catch (readErr) {
-        throw new Error(
-          `خطای بحرانی در خواندن مخزن اتصال [${CONNECTION_VAULT_FILE}]: ${
-            readErr instanceof Error ? readErr.message : String(readErr)
-          }`
-        );
+        console.warn('[FoundationStore] Failed reading connection vault:', readErr);
       }
 
-      let parsed: ConnectionVaultState;
-      try {
-        parsed = JSON.parse(raw) as ConnectionVaultState;
-        this.lastPersistedVaultStateRaw = raw;
-      } catch (parseErr) {
-        throw new Error(
-          `مخزن اتصال موجود در مسیر [${CONNECTION_VAULT_FILE}] مخدوش است و امکان پارس JSON آن وجود ندارد. جزئیات خطا: ${
-            parseErr instanceof Error ? parseErr.message : String(parseErr)
-          }`
-        );
-      }
+      const quarantined = quarantineCorruptedFile(CONNECTION_VAULT_FILE);
+      console.warn(
+        `[FoundationStore] Corrupted connection vault detected. Preserved copy at: ${
+          quarantined || CONNECTION_VAULT_FILE
+        }`
+      );
 
-      if (parsed && parsed.activeProfile) {
-        return parsed;
+      const bakVault = `${CONNECTION_VAULT_FILE}.bak`;
+      if (fs.existsSync(bakVault)) {
+        try {
+          const bakRaw = fs.readFileSync(bakVault, 'utf8');
+          const bakCandidate = tryParseSanitizedJson(bakRaw);
+          if (isValidVaultStateStructure(bakCandidate)) {
+            this.saveVaultState(bakCandidate);
+            return bakCandidate;
+          }
+        } catch {
+          // ignore unreadable vault backup
+        }
       }
     }
 
@@ -4533,7 +4761,8 @@ export class FoundationStore {
       fs.closeSync(fd);
       fd = null;
 
-      fs.renameSync(tempFile, CONNECTION_VAULT_FILE);
+      updateRollingBackupMirror(CONNECTION_VAULT_FILE, this.lastPersistedVaultStateRaw);
+      renameOrCopyWithWindowsRetry(tempFile, CONNECTION_VAULT_FILE);
       this.lastPersistedVaultStateRaw = serialized;
     } catch (err) {
       if (fd !== null) {
@@ -8415,11 +8644,46 @@ export class FoundationStore {
       mobileDevices: isInstallerUser ? [] : this.getMobileDevices(),
       mobileRepairTickets: isInstallerUser ? [] : this.getMobileRepairTickets(),
       inventoryTransfers: isInstallerUser ? [] : this.getInventoryTransfers(),
+      mehreganInvoiceData: isInstallerUser ? null : this.getMehreganInvoiceData(),
       executiveBi: isInstallerUser ? undefined : this.getExecutiveBiMetrics(),
       remoteTunnelConfig: this.getRemoteTunnelConfig(),
       googleSheetsSyncConfig: this.getGoogleSheetsSyncConfig(),
       googleSheetsSyncLogs: this.getGoogleSheetsSyncLogs(),
     };
+  }
+
+  public normalizeMehreganInvoiceData(raw: unknown): MehreganInvoiceAddonState | null {
+    if (!raw || typeof raw !== 'object') return null;
+    const obj = raw as Record<string, unknown>;
+    return {
+      invoices: Array.isArray(obj.invoices) ? JSON.parse(JSON.stringify(obj.invoices)) : [],
+      products: Array.isArray(obj.products) ? JSON.parse(JSON.stringify(obj.products)) : [],
+      customers: Array.isArray(obj.customers) ? JSON.parse(JSON.stringify(obj.customers)) : [],
+      settings: obj.settings && typeof obj.settings === 'object' ? JSON.parse(JSON.stringify(obj.settings)) : {},
+      templates: Array.isArray(obj.templates) ? JSON.parse(JSON.stringify(obj.templates)) : [],
+      updatedAt: typeof obj.updatedAt === 'string' && obj.updatedAt ? obj.updatedAt : new Date().toISOString(),
+    };
+  }
+
+  public getMehreganInvoiceData(): MehreganInvoiceAddonState | null {
+    return this.dbState.mehreganInvoiceData
+      ? this.normalizeMehreganInvoiceData(this.dbState.mehreganInvoiceData)
+      : null;
+  }
+
+  public updateMehreganInvoiceData(raw: unknown): MehreganInvoiceAddonState {
+    const normalized = this.normalizeMehreganInvoiceData(raw) || {
+      invoices: [],
+      products: [],
+      customers: [],
+      settings: {},
+      templates: [],
+      updatedAt: new Date().toISOString(),
+    };
+    normalized.updatedAt = new Date().toISOString();
+    this.dbState.mehreganInvoiceData = normalized;
+    this.saveDbState();
+    return normalized;
   }
 
   // ==========================================================================
@@ -16704,7 +16968,7 @@ export class FoundationStore {
   public resetDatabase(
     options: { wipeOperationalOnly?: boolean; factoryReset?: boolean; cleanZeroSlate?: boolean },
     actorUserId: number = 1
-  ): { ok: boolean; messageFa: string } {
+  ): { ok: boolean; messageFa: string; resetFactoraToDefaults?: boolean } {
     if (options.cleanZeroSlate) {
       // 1. Wipe all operational documents & transactions
       this.dbState.salesInvoices = [];
@@ -16738,6 +17002,14 @@ export class FoundationStore {
       this.dbState.mobileRepairTickets = [];
       this.dbState.mobileDevices = [];
       this.dbState.serviceItemTemplates = [];
+      this.dbState.mehreganInvoiceData = {
+        invoices: [],
+        products: [],
+        customers: [],
+        settings: {},
+        templates: [],
+        updatedAt: new Date().toISOString(),
+      };
 
       // 2. Wipe parties & items to absolute clean slate
       this.dbState.parties = [];
@@ -16845,6 +17117,7 @@ export class FoundationStore {
 
     if (options.factoryReset) {
       this.dbState = buildDefaultState();
+      this.dbState.mehreganInvoiceData = null;
       this.saveDbState();
       this.recordAuditLog({
         action: 'DATABASE_FACTORY_RESET',
@@ -16855,7 +17128,11 @@ export class FoundationStore {
         detailsFa: 'بازنشانی کامل دیتابیس به تنظیمات اولیّه کارخانه با داده‌های نمونه',
         actorUserId,
       });
-      return { ok: true, messageFa: 'دیتابیس با موفقیت به تنظیمات اولیه کارخانه (با داده‌های نمایشی) بازنشانی گردید.' };
+      return {
+        ok: true,
+        resetFactoraToDefaults: true,
+        messageFa: 'دیتابیس با موفقیت به تنظیمات اولیه کارخانه (با داده‌های نمایشی) بازنشانی گردید.',
+      };
     }
 
     if (options.wipeOperationalOnly) {
@@ -16878,6 +17155,22 @@ export class FoundationStore {
       this.dbState.accountingDocuments = (this.dbState.accountingDocuments || []).filter(
         (d) => d.docType === 'MANUAL' || d.sourceDocType === 'CLOSING_PERIOD'
       );
+      if (this.dbState.mehreganInvoiceData) {
+        this.dbState.mehreganInvoiceData = {
+          ...this.dbState.mehreganInvoiceData,
+          invoices: [],
+          updatedAt: new Date().toISOString(),
+        };
+      } else {
+        this.dbState.mehreganInvoiceData = {
+          invoices: [],
+          products: [],
+          customers: [],
+          settings: {},
+          templates: [],
+          updatedAt: new Date().toISOString(),
+        };
+      }
 
       // Reset party balances to 0
       (this.dbState.parties || []).forEach((p) => {
@@ -16939,6 +17232,7 @@ export class FoundationStore {
       cashBoxesCount: (stateClone.cashBoxes || []).length,
       warehousesCount: (stateClone.warehouses || []).length,
       usersCount: (stateClone.users || []).length,
+      mehreganInvoicesCount: (stateClone.mehreganInvoiceData?.invoices || []).length,
     };
 
     if (!options?.skipAudit) {
@@ -16948,7 +17242,7 @@ export class FoundationStore {
         targetEntity: 'database',
         targetId: 'BACKUP',
         status: 'SUCCESS',
-        detailsFa: `تهیه فایل پشتیبان کامل از دیتابیس (${summary.salesInvoicesCount} فاکتور فروش، ${summary.purchaseInvoicesCount} فاکتور خرید، ${summary.itemsCount} کالا)`,
+        detailsFa: `تهیه فایل پشتیبان کامل از دیتابیس (${summary.salesInvoicesCount} فاکتور فروش، ${summary.purchaseInvoicesCount} فاکتور خرید، ${summary.itemsCount} کالا، ${summary.mehreganInvoicesCount} فاکتور اختصاصی)`,
         actorUserId,
       });
     }
@@ -16986,6 +17280,7 @@ export class FoundationStore {
       cashBoxesCount: number;
       warehousesCount: number;
       usersCount: number;
+      mehreganInvoicesCount: number;
       suspiciousTenXInvoicesCount: number;
       suspiciousTenXInvoiceNumbers: string[];
     };
@@ -17062,6 +17357,10 @@ export class FoundationStore {
       .filter((inv) => suspiciousIds.has(Number(inv.id)))
       .map((inv) => String(inv.invoiceNumber || inv.supplierInvoiceNumber || inv.id));
 
+    const candidateMehregan =
+      (candidateData.mehreganInvoiceData as Record<string, unknown> | undefined) ??
+      (rawObj.mehreganInvoiceData as Record<string, unknown> | undefined);
+
     const exportedAt =
       typeof rawObj.exportedAt === 'string' ? rawObj.exportedAt : new Date().toISOString();
     const settingsObj = candidateData.settings as Record<string, unknown>;
@@ -17082,6 +17381,7 @@ export class FoundationStore {
       cashBoxesCount: Array.isArray(candidateData.cashBoxes) ? candidateData.cashBoxes.length : 0,
       warehousesCount: Array.isArray(candidateData.warehouses) ? candidateData.warehouses.length : 0,
       usersCount: Array.isArray(candidateData.users) ? candidateData.users.length : 0,
+      mehreganInvoicesCount: Array.isArray(candidateMehregan?.invoices) ? candidateMehregan.invoices.length : 0,
       suspiciousTenXInvoicesCount: suspiciousIds.size,
       suspiciousTenXInvoiceNumbers: suspiciousNumbers,
     };
@@ -17091,7 +17391,7 @@ export class FoundationStore {
         ok: true,
         preview: true,
         summary,
-        messageFa: `فایل بکاپ معتبر است: ${summary.companyName} — ${summary.partiesCount} شخص، ${summary.itemsCount} کالا، ${summary.salesInvoicesCount} فاکتور فروش و ${summary.purchaseInvoicesCount} فاکتور خرید.`,
+        messageFa: `فایل بکاپ معتبر است: ${summary.companyName} — ${summary.partiesCount} شخص، ${summary.itemsCount} کالا، ${summary.salesInvoicesCount} فاکتور فروش، ${summary.purchaseInvoicesCount} فاکتور خرید${summary.mehreganInvoicesCount > 0 ? ` و ${summary.mehreganInvoicesCount} فاکتور اختصاصی` : ''}.`,
       };
     }
 
@@ -17160,6 +17460,15 @@ export class FoundationStore {
       }
     }
     const restoredState: FoundationDatabaseState = JSON.parse(JSON.stringify(rawRestored));
+    const normalizedMehregan = this.normalizeMehreganInvoiceData(candidateMehregan);
+    restoredState.mehreganInvoiceData = normalizedMehregan || {
+      invoices: [],
+      products: [],
+      customers: [],
+      settings: {},
+      templates: [],
+      updatedAt: new Date().toISOString(),
+    };
 
     let fixedTenXCount = 0;
     if (options.fixTenXScanInflation && suspiciousIds.size > 0) {
@@ -17280,6 +17589,7 @@ export class FoundationStore {
       cashBoxesCount: (this.dbState.cashBoxes || []).length,
       warehousesCount: (this.dbState.warehouses || []).length,
       usersCount: (this.dbState.users || []).length,
+      mehreganInvoicesCount: (this.dbState.mehreganInvoiceData?.invoices || []).length,
     };
 
     this.recordAuditLog({
@@ -17288,7 +17598,7 @@ export class FoundationStore {
       targetEntity: 'database',
       targetId: 'RESTORE',
       status: 'SUCCESS',
-      detailsFa: `بازگردانی کامل دیتابیس از فایل پشتیبان (${verifiedSummary.companyName} — ${verifiedSummary.salesInvoicesCount} فروش، ${verifiedSummary.purchaseInvoicesCount} خرید${fixedTenXCount > 0 ? `، تصحیح ${fixedTenXCount} فاکتور ۱۰ برابری اسکن قبلی` : ''}${dedupedOpening ? '، پاکسازی و اصلاح موجودی‌های تکراری سند افتتاحیه' : ''}). نسخه ایمنی قبلی در ${safetyFilename} ذخیره شد.`,
+      detailsFa: `بازگردانی کامل دیتابیس از فایل پشتیبان (${verifiedSummary.companyName} — ${verifiedSummary.salesInvoicesCount} فروش، ${verifiedSummary.purchaseInvoicesCount} خرید، ${verifiedSummary.mehreganInvoicesCount} فاکتور اختصاصی${fixedTenXCount > 0 ? `، تصحیح ${fixedTenXCount} فاکتور ۱۰ برابری اسکن قبلی` : ''}${dedupedOpening ? '، پاکسازی و اصلاح موجودی‌های تکراری سند افتتاحیه' : ''}). نسخه ایمنی قبلی در ${safetyFilename} ذخیره شد.`,
       actorUserId,
     });
 
@@ -17298,7 +17608,7 @@ export class FoundationStore {
       summary: verifiedSummary,
       fixedTenXCount,
       safetyBackupFile: safetyFilename,
-      messageFa: `اطلاعات دیتابیس با موفقیت از فایل پشتیبان بازگردانی شد (${verifiedSummary.partiesCount} شخص، ${verifiedSummary.itemsCount} کالا، ${verifiedSummary.salesInvoicesCount} فاکتور فروش، ${verifiedSummary.purchaseInvoicesCount} فاکتور خرید${fixedTenXCount > 0 ? ` و تصحیح ${fixedTenXCount} فاکتور اسکن قبلی` : ''}${dedupedOpening ? ' و پاکسازی ردیف‌های تکراری موجودی افتتاحیه' : ''}).`,
+      messageFa: `اطلاعات دیتابیس با موفقیت از فایل پشتیبان بازگردانی شد (${verifiedSummary.partiesCount} شخص، ${verifiedSummary.itemsCount} کالا، ${verifiedSummary.salesInvoicesCount} فاکتور فروش، ${verifiedSummary.purchaseInvoicesCount} فاکتور خرید، ${verifiedSummary.mehreganInvoicesCount} فاکتور اختصاصی${fixedTenXCount > 0 ? ` و تصحیح ${fixedTenXCount} فاکتور اسکن قبلی` : ''}${dedupedOpening ? ' و پاکسازی ردیف‌های تکراری موجودی افتتاحیه' : ''}).`,
     };
   }
 

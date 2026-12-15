@@ -356,6 +356,15 @@ export interface EnvDocItem {
   descriptionFa: string;
 }
 
+export interface MehreganInvoiceAddonState {
+  invoices: Array<Record<string, any>>;
+  products: Array<Record<string, any>>;
+  customers: Array<Record<string, any>>;
+  settings: Record<string, any>;
+  templates: Array<Record<string, any>>;
+  updatedAt?: string;
+}
+
 export interface FoundationDataResponse {
   activeUser: PublicUser;
   settings: SystemSettingsRecord;
@@ -425,6 +434,7 @@ export interface FoundationDataResponse {
   mobileDevices?: MobileDeviceRecord[];
   mobileRepairTickets?: MobileRepairTicketRecord[];
   inventoryTransfers?: InventoryTransferRecord[];
+  mehreganInvoiceData?: MehreganInvoiceAddonState | null;
   executiveBi?: ExecutiveBiMetrics;
   remoteTunnelConfig?: RemoteTunnelConfig;
   googleSheetsSyncConfig?: GoogleSheetsSyncConfig;

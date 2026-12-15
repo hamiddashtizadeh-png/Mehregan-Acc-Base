@@ -37,6 +37,10 @@ import { MobileElectronicsManagementView } from './components/MobileElectronicsM
 import { ServicesContractingView } from './components/ServicesContractingView';
 import { InstallerPortalView } from './components/InstallerPortalView';
 import { MehreganInvoiceAddonView } from './addons/mehregan-invoice/MehreganInvoiceAddonView';
+import {
+  ensureLocalFactoraSyncedBeforeBackup,
+  writeFactoraToLocalStorage,
+} from './addons/mehregan-invoice/utils/factoraStorageSync';
 import { ReportsHubView, ReportCategoryKey } from './components/ReportsHubView';
 import { AutoBackupScheduler } from './components/AutoBackupScheduler';
 import { Button, Card } from './components/ui';
@@ -170,7 +174,19 @@ export default function App() {
         if (json.authenticated === false || !json.data) {
           setFoundationData(null);
         } else {
-          setFoundationData(json.data);
+          const loaded = json.data as FoundationDataResponse;
+          if (loaded.mehreganInvoiceData) {
+            writeFactoraToLocalStorage(loaded.mehreganInvoiceData);
+          } else {
+            void ensureLocalFactoraSyncedBeforeBackup(null).then((synced) => {
+              if (synced) {
+                setFoundationData((prev) =>
+                  prev ? { ...prev, mehreganInvoiceData: synced } : prev
+                );
+              }
+            });
+          }
+          setFoundationData(loaded);
         }
       } else {
         if (json.errorCode === 'UNAUTHENTICATED' || json.authenticated === false) {
@@ -200,6 +216,9 @@ export default function App() {
     const handleFoundationReplace = (e: Event) => {
       const detail = (e as CustomEvent<FoundationDataResponse>).detail;
       if (detail && detail.activeUser) {
+        if (detail.mehreganInvoiceData) {
+          writeFactoraToLocalStorage(detail.mehreganInvoiceData);
+        }
         setFoundationData(detail);
         setNetworkError(null);
       }
@@ -483,7 +502,14 @@ export default function App() {
           />
         )}
         {activeTab === 'MEHREGAN_DEDICATED_INVOICE' && enableMehreganDedicatedInvoice && (
-          <MehreganInvoiceAddonView />
+          <MehreganInvoiceAddonView
+            serverState={foundationData.mehreganInvoiceData}
+            onServerStateSynced={(next) =>
+              setFoundationData((prev) =>
+                prev ? { ...prev, mehreganInvoiceData: next } : prev
+              )
+            }
+          />
         )}
         {activeTab === 'PURCHASES' && (
           <PurchasesManagementView

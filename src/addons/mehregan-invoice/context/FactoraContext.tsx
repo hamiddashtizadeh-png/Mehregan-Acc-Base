@@ -1,4 +1,6 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
+import { apiFetch } from '../../../utils/apiClient';
+import type { MehreganInvoiceAddonState } from '../../../types/foundation';
 import {
   initialInvoices,
   initialProducts,
@@ -6,6 +8,13 @@ import {
   defaultSettings,
   initialTemplates,
 } from '../data/initialData';
+import {
+  FACTORA_STORAGE_KEYS,
+  normalizeFactoraData,
+  pushFactoraStateToServer,
+  readFactoraFromLocalStorage,
+  type NormalizedFactoraData,
+} from '../utils/factoraStorageSync';
 import {
   FactoraCustomer,
   FactoraInvoice,
@@ -76,31 +85,58 @@ interface FactoraContextValue {
 
 const FactoraContext = createContext<FactoraContextValue | null>(null);
 
-function loadStorage<T>(key: string, fallback: T): T {
+function serializeFactoraSnapshot(data: NormalizedFactoraData): string {
+  return JSON.stringify({
+    invoices: data.invoices,
+    products: data.products,
+    customers: data.customers,
+    settings: data.settings,
+    templates: data.templates,
+  });
+}
+
+function persistLocalFactoraSnapshot(data: NormalizedFactoraData): void {
   try {
-    const saved = localStorage.getItem(key);
-    return saved ? (JSON.parse(saved) as T) : fallback;
+    localStorage.setItem(FACTORA_STORAGE_KEYS.invoices, JSON.stringify(data.invoices));
+    localStorage.setItem(FACTORA_STORAGE_KEYS.products, JSON.stringify(data.products));
+    localStorage.setItem(FACTORA_STORAGE_KEYS.customers, JSON.stringify(data.customers));
+    localStorage.setItem(FACTORA_STORAGE_KEYS.settings, JSON.stringify(data.settings));
+    localStorage.setItem(FACTORA_STORAGE_KEYS.templates, JSON.stringify(data.templates));
   } catch {
-    return fallback;
+    // ignore storage quota errors
   }
 }
 
-export const FactoraProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [invoices, setInvoices] = useState<FactoraInvoice[]>(() =>
-    loadStorage('factora_invoices', initialInvoices)
+export interface FactoraProviderProps {
+  children: React.ReactNode;
+  serverState?: MehreganInvoiceAddonState | null;
+  onServerStateSynced?: (next: MehreganInvoiceAddonState) => void;
+}
+
+export const FactoraProvider: React.FC<FactoraProviderProps> = ({
+  children,
+  serverState,
+  onServerStateSynced,
+}) => {
+  const initialSnapshotRef = useRef<NormalizedFactoraData | null>(null);
+  if (!initialSnapshotRef.current) {
+    initialSnapshotRef.current = serverState
+      ? normalizeFactoraData(serverState)
+      : readFactoraFromLocalStorage();
+  }
+
+  const [invoices, setInvoices] = useState<FactoraInvoice[]>(initialSnapshotRef.current.invoices);
+  const [products, setProducts] = useState<FactoraProduct[]>(initialSnapshotRef.current.products);
+  const [customers, setCustomers] = useState<FactoraCustomer[]>(initialSnapshotRef.current.customers);
+  const [settings, setSettings] = useState<FactoraSettings>(initialSnapshotRef.current.settings);
+  const [templates, setTemplates] = useState<FactoraTemplate[]>(initialSnapshotRef.current.templates);
+
+  const lastSyncedSnapshotRef = useRef<string>(
+    serializeFactoraSnapshot(initialSnapshotRef.current)
   );
-  const [products, setProducts] = useState<FactoraProduct[]>(() =>
-    loadStorage('factora_products', initialProducts)
-  );
-  const [customers, setCustomers] = useState<FactoraCustomer[]>(() =>
-    loadStorage('factora_customers', initialCustomers)
-  );
-  const [settings, setSettings] = useState<FactoraSettings>(() =>
-    loadStorage('factora_settings', defaultSettings)
-  );
-  const [templates, setTemplates] = useState<FactoraTemplate[]>(() =>
-    loadStorage('factora_templates', initialTemplates)
-  );
+  const serverHydratedRef = useRef<boolean>(Boolean(serverState));
+  const onServerStateSyncedRef = useRef(onServerStateSynced);
+  onServerStateSyncedRef.current = onServerStateSynced;
 
   const [currentTab, setCurrentTab] = useState<FactoraTab>('invoices');
   const [isInvoiceModalOpen, setIsInvoiceModalOpen] = useState(false);
@@ -131,45 +167,120 @@ export const FactoraProvider: React.FC<{ children: React.ReactNode }> = ({ child
     setPendingConfirm(null);
   }, []);
 
-  useEffect(() => {
-    try {
-      localStorage.setItem('factora_invoices', JSON.stringify(invoices));
-    } catch {
-      // ignore storage quota errors
+  const applyNormalizedSnapshot = useCallback((normalized: NormalizedFactoraData) => {
+    const serialized = serializeFactoraSnapshot(normalized);
+    if (serialized === lastSyncedSnapshotRef.current) {
+      persistLocalFactoraSnapshot(normalized);
+      return;
     }
-  }, [invoices]);
+    lastSyncedSnapshotRef.current = serialized;
+    persistLocalFactoraSnapshot(normalized);
+    setInvoices(normalized.invoices);
+    setProducts(normalized.products);
+    setCustomers(normalized.customers);
+    setSettings(normalized.settings);
+    setTemplates(normalized.templates);
+  }, []);
 
+  // Hydrate from serverState prop when available or updated externally (restore / reset)
   useEffect(() => {
-    try {
-      localStorage.setItem('factora_products', JSON.stringify(products));
-    } catch {
-      // ignore
+    if (serverState) {
+      serverHydratedRef.current = true;
+      applyNormalizedSnapshot(normalizeFactoraData(serverState));
     }
-  }, [products]);
+  }, [serverState, applyNormalizedSnapshot]);
 
+  // Initial server bootstrap check if serverState wasn't already populated
   useEffect(() => {
-    try {
-      localStorage.setItem('factora_customers', JSON.stringify(customers));
-    } catch {
-      // ignore
+    let cancelled = false;
+    if (serverState) {
+      persistLocalFactoraSnapshot(normalizeFactoraData(serverState));
+      return;
     }
-  }, [customers]);
+    (async () => {
+      try {
+        const res = await apiFetch(`/api/addons/mehregan-invoice/state?_t=${Date.now()}`);
+        if (cancelled || !res.ok) return;
+        const json = await res.json();
+        if (cancelled) return;
+        if (json?.ok && json.state) {
+          serverHydratedRef.current = true;
+          const normalized = normalizeFactoraData(json.state);
+          applyNormalizedSnapshot(normalized);
+          onServerStateSyncedRef.current?.(json.state as MehreganInvoiceAddonState);
+        } else if (json?.ok && json.state === null) {
+          // Server has never persisted addon state yet -> seed server with initial local snapshot
+          serverHydratedRef.current = true;
+          const localSnapshot = readFactoraFromLocalStorage();
+          persistLocalFactoraSnapshot(localSnapshot);
+          const pushed = await pushFactoraStateToServer(localSnapshot);
+          if (!cancelled && pushed) {
+            lastSyncedSnapshotRef.current = serializeFactoraSnapshot(localSnapshot);
+            onServerStateSyncedRef.current?.(pushed);
+          }
+        }
+      } catch {
+        // offline/transient fallback to localStorage
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [serverState, applyNormalizedSnapshot]);
 
+  // Listen to global restore/reset sync events even while mounted
   useEffect(() => {
-    try {
-      localStorage.setItem('factora_settings', JSON.stringify(settings));
-    } catch {
-      // ignore
-    }
-  }, [settings]);
+    const handleSyncEvent = (e: Event) => {
+      const detail = (e as CustomEvent<MehreganInvoiceAddonState | NormalizedFactoraData>).detail;
+      if (detail && typeof detail === 'object') {
+        serverHydratedRef.current = true;
+        applyNormalizedSnapshot(normalizeFactoraData(detail));
+      }
+    };
+    const handleResetDefaults = () => {
+      serverHydratedRef.current = false;
+      const defaults: NormalizedFactoraData = {
+        invoices: initialInvoices,
+        products: initialProducts,
+        customers: initialCustomers,
+        settings: defaultSettings,
+        templates: initialTemplates,
+      };
+      applyNormalizedSnapshot(defaults);
+    };
+    window.addEventListener('mehregan:factora-sync', handleSyncEvent);
+    window.addEventListener('mehregan:factora-reset-defaults', handleResetDefaults);
+    return () => {
+      window.removeEventListener('mehregan:factora-sync', handleSyncEvent);
+      window.removeEventListener('mehregan:factora-reset-defaults', handleResetDefaults);
+    };
+  }, [applyNormalizedSnapshot]);
 
+  // Persist local mutations to both localStorage and backend database
   useEffect(() => {
-    try {
-      localStorage.setItem('factora_templates', JSON.stringify(templates));
-    } catch {
-      // ignore
+    const currentSnapshot: NormalizedFactoraData = {
+      invoices,
+      products,
+      customers,
+      settings,
+      templates,
+    };
+    persistLocalFactoraSnapshot(currentSnapshot);
+    const serialized = serializeFactoraSnapshot(currentSnapshot);
+    if (serialized === lastSyncedSnapshotRef.current) {
+      return;
     }
-  }, [templates]);
+
+    const timer = setTimeout(async () => {
+      const pushed = await pushFactoraStateToServer(currentSnapshot);
+      if (pushed) {
+        lastSyncedSnapshotRef.current = serialized;
+        onServerStateSyncedRef.current?.(pushed);
+      }
+    }, 150);
+
+    return () => clearTimeout(timer);
+  }, [invoices, products, customers, settings, templates]);
 
   const getNextInvoiceNumber = () => {
     const numbers = invoices.map((i) => {
