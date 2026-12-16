@@ -1,4 +1,4 @@
-﻿$ErrorActionPreference = 'Stop'
+$ErrorActionPreference = 'Stop'
 
 $LauncherDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $AppRoot = Split-Path -Parent $LauncherDir
@@ -37,13 +37,31 @@ function Find-NodeExe {
 $TsxCli = Join-Path $AppRoot 'node_modules\tsx\dist\cli.mjs'
 $DistHtml = Join-Path $AppRoot 'dist\index.html'
 $SetupBat = Join-Path $AppRoot 'SETUP_MEHREGAN.bat'
+$WizardBat = Join-Path $AppRoot 'Mehregan-Setup-Wizard.bat'
+$ProfileFile = Join-Path $AppRoot '.mehregan-data\launcher-profile.json'
 
-if ((-not (Test-Path $TsxCli)) -or (-not (Test-Path $DistHtml))) {
+$IsPortableMode = $false
+if (Test-Path $ProfileFile) {
+  try {
+    $prof = Get-Content -LiteralPath $ProfileFile -Raw -Encoding UTF8 | ConvertFrom-Json
+    if ($prof.installMode -eq 'PORTABLE_EXE') {
+      $IsPortableMode = $true
+    }
+  } catch {
+    # ignore profile parse error
+  }
+}
+
+if (-not $IsPortableMode -and ((-not (Test-Path $TsxCli)) -or (-not (Test-Path $DistHtml)))) {
+  if (Test-Path $WizardBat) {
+    Start-Process -FilePath 'cmd.exe' -ArgumentList '/c', "`"$WizardBat`"" -WorkingDirectory $AppRoot
+    exit 0
+  }
   if (Test-Path $SetupBat) {
     Start-Process -FilePath 'cmd.exe' -ArgumentList '/c', "`"$SetupBat`"" -WorkingDirectory $AppRoot
     exit 0
   }
-  Show-MehreganError 'فایل‌های اولیه برنامه یا بیلد آماده نیستند. لطفاً فایل SETUP_MEHREGAN.bat را یک بار اجرا کنید.'
+  Show-MehreganError 'فایل‌های اولیه برنامه یا بیلد آماده نیستند. لطفاً فایل Mehregan-Setup-Wizard.bat را اجرا کنید.'
   exit 1
 }
 

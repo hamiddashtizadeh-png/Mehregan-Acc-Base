@@ -1,0 +1,9 @@
+{
+  "app": "mehregan-erp-suite",
+  "version": "2.0.0",
+  "pid": 114,
+  "port": 3000,
+  "url": "http://127.0.0.1:3000",
+  "standalone": false,
+  "startedAt": "2026-12-16T15:22:09.301Z"
+}

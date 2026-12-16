@@ -264,6 +264,12 @@ export const ReportsHubView: React.FC<ReportsHubViewProps> = ({
       const bal = Number(p.transactionsSummary?.netBalanceIrr || 0);
       return bal > 0 ? s + bal : s;
     }, 0);
+    const supplierPayablesIrr = parties.reduce((s, p) => {
+      const isSupplier = p.primaryType === 'SUPPLIER' || Boolean(p.roles?.includes('SUPPLIER'));
+      if (!isSupplier) return s;
+      const bal = Number(p.transactionsSummary?.netBalanceIrr || 0);
+      return bal > 0 ? s + bal : s;
+    }, 0);
 
     return {
       totalSalesIrr,
@@ -282,6 +288,7 @@ export const ReportsHubView: React.FC<ReportsHubViewProps> = ({
       inventoryValuationIrr,
       receivablesIrr,
       payablesIrr,
+      supplierPayablesIrr,
     };
   }, [
     salesInvoices,
@@ -1099,7 +1106,7 @@ export const ReportsHubView: React.FC<ReportsHubViewProps> = ({
                   <div>
                     <span className="text-slate-500 dark:text-slate-400 block">بدهی به تأمین‌کنندگان</span>
                     <span className="font-mono tabular-nums font-black text-amber-600 dark:text-amber-400 mt-1 block">
-                      {formatIrrDisplay(financialTotals.payablesIrr, displayCurrency)}
+                      {formatIrrDisplay(financialTotals.supplierPayablesIrr, displayCurrency)}
                     </span>
                   </div>
                 </div>

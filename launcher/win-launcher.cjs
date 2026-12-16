@@ -13,12 +13,44 @@ const { spawn, execFileSync } = require('child_process');
 const APP_ROOT = path.resolve(__dirname, '..');
 const DATA_DIR = path.join(APP_ROOT, '.mehregan-data');
 const RUNTIME_PORT_FILE = path.join(DATA_DIR, 'runtime-port.json');
+const LAUNCHER_PROFILE_FILE = path.join(DATA_DIR, 'launcher-profile.json');
 const SERVER_LOG_FILE = path.join(DATA_DIR, 'server.log');
 const LAUNCHER_LOG_FILE = path.join(DATA_DIR, 'launcher.log');
 const ELECTRON_LOG_FILE = path.join(DATA_DIR, 'electron.log');
 const BROWSER_PROFILE_DIR = path.join(DATA_DIR, 'browser-profile');
-const PREFERRED_PORT = Number(process.env.MEHREGAN_PORT_PREF || 47831);
 const IS_CONSOLE = process.argv.includes('--console');
+
+function readLauncherProfile() {
+  try {
+    if (fs.existsSync(LAUNCHER_PROFILE_FILE)) {
+      const raw = JSON.parse(fs.readFileSync(LAUNCHER_PROFILE_FILE, 'utf8'));
+      if (raw && typeof raw === 'object') {
+        const mode = ['WINDOWS_DESKTOP', 'WEB_BROWSER', 'PORTABLE_EXE'].includes(raw.installMode)
+          ? raw.installMode
+          : 'WINDOWS_DESKTOP';
+        const portNum = Number(raw.port);
+        return {
+          installMode: mode,
+          port: Number.isFinite(portNum) && portNum >= 1024 && portNum <= 65535 ? portNum : mode === 'WEB_BROWSER' ? 3000 : 47831,
+          allowLan: Boolean(raw.allowLan),
+          portableExePath: typeof raw.portableExePath === 'string' ? raw.portableExePath : null,
+        };
+      }
+    }
+  } catch {
+    // fallback to default desktop mode
+  }
+  return {
+    installMode: 'WINDOWS_DESKTOP',
+    port: Number(process.env.MEHREGAN_PORT_PREF || 47831),
+    allowLan: false,
+    portableExePath: null,
+  };
+}
+
+const LAUNCHER_PROFILE = readLauncherProfile();
+const PREFERRED_PORT = Number(process.env.MEHREGAN_PORT_PREF || LAUNCHER_PROFILE.port || 47831);
+const BIND_HOST = LAUNCHER_PROFILE.allowLan ? '0.0.0.0' : '127.0.0.1';
 
 if (!fs.existsSync(DATA_DIR)) {
   fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -86,6 +118,34 @@ function checkIdentity(baseUrl) {
             resolve(Boolean(data && data.ok && data.app === 'mehregan-erp-suite'));
           } catch {
             resolve(false);
+          }
+        });
+      });
+      req.on('error', () => resolve(false));
+      req.on('timeout', () => {
+        req.destroy();
+        resolve(false);
+      });
+    } catch {
+      resolve(false);
+    }
+  });
+}
+
+function checkDatabaseHealth(baseUrl) {
+  return new Promise((resolve) => {
+    try {
+      const req = http.get(`${baseUrl}/api/system/health`, { timeout: 900 }, (res) => {
+        let body = '';
+        res.on('data', (c) => {
+          body += c;
+        });
+        res.on('end', () => {
+          try {
+            const data = JSON.parse(body);
+            resolve(Boolean(data && data.connection && data.connection.connectionStatus === 'CONNECTED'));
+          } catch {
+            resolve(true);
           }
         });
       });
@@ -204,6 +264,7 @@ async function ensureServerRunning() {
     MEHREGAN_STANDALONE: '1',
     MEHREGAN_AUTO_PORT: '1',
     MEHREGAN_PORT_PREF: String(PREFERRED_PORT),
+    MEHREGAN_BIND_HOST: BIND_HOST,
   };
   delete serverEnv.ELECTRON_RUN_AS_NODE;
 
@@ -282,7 +343,30 @@ function findBrowserCommand() {
   return null;
 }
 
+function openDefaultBrowserUrl(url) {
+  logInfo(`Opening Web mode in default browser at ${url}`);
+  if (process.platform === 'win32') {
+    const child = spawn('cmd.exe', ['/c', 'start', '', url], {
+      detached: true,
+      windowsHide: true,
+      stdio: 'ignore',
+    });
+    child.unref();
+  } else {
+    const child = spawn('xdg-open', [url], {
+      detached: true,
+      stdio: 'ignore',
+    });
+    child.unref();
+  }
+}
+
 function openStandaloneWindow(url) {
+  if (LAUNCHER_PROFILE.installMode === 'WEB_BROWSER') {
+    openDefaultBrowserUrl(url);
+    return;
+  }
+
   const browserExe = findBrowserCommand();
   if (browserExe) {
     logInfo(`Opening isolated App Window via ${path.basename(browserExe)} at ${url}`);
@@ -307,20 +391,7 @@ function openStandaloneWindow(url) {
   }
 
   logInfo(`No Edge/Chrome binary detected; opening default shell handler for ${url}`);
-  if (process.platform === 'win32') {
-    const child = spawn('cmd.exe', ['/c', 'start', '', url], {
-      detached: true,
-      windowsHide: true,
-      stdio: 'ignore',
-    });
-    child.unref();
-  } else {
-    const child = spawn('xdg-open', [url], {
-      detached: true,
-      stdio: 'ignore',
-    });
-    child.unref();
-  }
+  openDefaultBrowserUrl(url);
 }
 
 async function tryLaunchElectron() {
@@ -344,6 +415,7 @@ async function tryLaunchElectron() {
     ...process.env,
     MEHREGAN_NODE_EXE: process.execPath,
     MEHREGAN_PORT_PREF: String(PREFERRED_PORT),
+    MEHREGAN_BIND_HOST: BIND_HOST,
   };
   delete electronEnv.ELECTRON_RUN_AS_NODE;
 
@@ -386,17 +458,76 @@ async function tryLaunchElectron() {
   });
 }
 
+function tryLaunchPortableExe() {
+  const candidates = [];
+  if (LAUNCHER_PROFILE.portableExePath) {
+    candidates.push(
+      path.isAbsolute(LAUNCHER_PROFILE.portableExePath)
+        ? LAUNCHER_PROFILE.portableExePath
+        : path.join(APP_ROOT, LAUNCHER_PROFILE.portableExePath)
+    );
+  }
+  const releaseDir = path.join(APP_ROOT, 'release');
+  if (fs.existsSync(releaseDir)) {
+    try {
+      const exeFiles = fs
+        .readdirSync(releaseDir)
+        .filter((f) => f.toLowerCase().endsWith('.exe'))
+        .map((f) => path.join(releaseDir, f));
+      candidates.push(...exeFiles);
+    } catch {
+      // ignore release scan failure
+    }
+  }
+  const targetExe = findExecutable(candidates);
+  if (!targetExe) return false;
+  logInfo(`Launching installed Portable EXE: ${targetExe}`);
+  const child = spawn(targetExe, [], {
+    cwd: path.dirname(targetExe),
+    detached: true,
+    windowsHide: false,
+    stdio: 'ignore',
+  });
+  child.unref();
+  return true;
+}
+
+const IS_VERIFY_ONLY = process.argv.includes('--verify-only');
+
 (async () => {
   try {
-    logInfo('=== Mehregan ERP Launcher Invoked ===');
+    logInfo(`=== Mehregan ERP Launcher Invoked (mode=${LAUNCHER_PROFILE.installMode}, port=${PREFERRED_PORT}, lan=${LAUNCHER_PROFILE.allowLan}) ===`);
     repairLegacyDesktopShortcutIfPresent();
 
+    if (LAUNCHER_PROFILE.installMode === 'PORTABLE_EXE' && !IS_VERIFY_ONLY) {
+      if (tryLaunchPortableExe()) {
+        process.exit(0);
+      }
+      logInfo('Portable EXE binary not found; falling back to desktop mode.');
+    }
+
+    const url = await ensureServerRunning();
+    const dbHealthy = await checkDatabaseHealth(url);
+    logInfo(`Server verified at ${url} (dbHealthy=${dbHealthy})`);
+
+    if (IS_VERIFY_ONLY) {
+      console.log(`SERVER_READY_URL=${url}`);
+      console.log(`DB_HEALTH=${dbHealthy ? 'CONNECTED' : 'WARNING'}`);
+      process.exit(0);
+    }
+
+    if (LAUNCHER_PROFILE.installMode === 'WEB_BROWSER') {
+      const browserUrl = url.replace('127.0.0.1', 'localhost');
+      openDefaultBrowserUrl(browserUrl);
+      process.exit(0);
+    }
+
+    process.env.MEHREGAN_SERVER_URL = url;
     const launchedElectron = await tryLaunchElectron();
     if (launchedElectron) {
       process.exit(0);
     }
 
-    const url = await ensureServerRunning();
     openStandaloneWindow(url);
     process.exit(0);
   } catch (err) {

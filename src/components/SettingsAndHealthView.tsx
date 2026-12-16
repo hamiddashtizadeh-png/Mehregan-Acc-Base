@@ -48,10 +48,24 @@ import {
 import { PriceInput } from './PriceInput';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 import { Badge, FeedbackDialog } from './ui';
-import { apiFetch } from '../utils/apiClient';
+import {
+  apiFetch,
+  formatFetchErrorMessageFa,
+  isFileProtocolRuntime,
+  isNetworkFetchError,
+} from '../utils/apiClient';
+import {
+  buildOfflineDatabaseBackup,
+  previewOrRestoreOfflineBackup,
+} from '../utils/offlineBackupRestore';
+import {
+  loadOfflineFoundationSnapshot,
+  saveOfflineFoundationSnapshotAsync,
+} from '../utils/offlineFoundationFallback';
 import { AutoBackupPanel } from './AutoBackupPanel';
 import { PWAInstallButton } from './PWAInstallButton';
 import { downloadBuildAppExeBat } from '../utils/exeBuilderScript';
+import { downloadSetupWizardBat } from '../utils/setupWizardScript';
 import {
   clearFactoraLocalStorage,
   ensureLocalFactoraSyncedBeforeBackup,
@@ -350,6 +364,9 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
   } | null>(null);
   const [fixTenXOnRestore, setFixTenXOnRestore] = useState(true);
 
+  const isOfflineStandalone =
+    foundationData.connection?.connectionStatus === 'OFFLINE_STANDALONE';
+
   const previewRestoreParsedPayload = async (parsed: unknown, fileName: string) => {
     setRestoreFileName(fileName);
     setRestorePreview(null);
@@ -357,16 +374,56 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
     setIsPreviewingRestore(true);
     setFeedbackMsg(null);
     try {
-      const res = await apiFetch('/api/settings/restore', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ backupPayload: parsed, previewOnly: true }),
-      });
-      const data = await parseJsonResponseSafe<{
+      if (isOfflineStandalone) {
+        const offlineRes = previewOrRestoreOfflineBackup(
+          parsed,
+          { previewOnly: true },
+          foundationData
+        );
+        setRestorePayload(parsed);
+        setRestorePreview(offlineRes.summary);
+        setFixTenXOnRestore((offlineRes.summary?.suspiciousTenXInvoicesCount || 0) > 0);
+        setFeedbackMsg({
+          type: 'SUCCESS',
+          textFa: `${offlineRes.messageFa} (فایل: ${fileName} — برای اعمال نهایی، دکمه «تأیید و بازگردانی کامل اطلاعات» را بزنید.)`,
+        });
+        return;
+      }
+
+      let data: {
         ok: boolean;
         summary: NonNullable<typeof restorePreview>;
         messageFa: string;
-      }>(res, 'فایل انتخاب‌شده معتبر نیست.');
+      };
+      try {
+        const res = await apiFetch('/api/settings/restore', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ backupPayload: parsed, previewOnly: true }),
+        });
+        data = await parseJsonResponseSafe<{
+          ok: boolean;
+          summary: NonNullable<typeof restorePreview>;
+          messageFa: string;
+        }>(res, 'فایل انتخاب‌شده معتبر نیست.');
+      } catch (fetchErr: unknown) {
+        if (isNetworkFetchError(fetchErr) && (isFileProtocolRuntime() || Boolean(loadOfflineFoundationSnapshot()))) {
+          const offlineRes = previewOrRestoreOfflineBackup(
+            parsed,
+            { previewOnly: true },
+            foundationData
+          );
+          setRestorePayload(parsed);
+          setRestorePreview(offlineRes.summary);
+          setFixTenXOnRestore((offlineRes.summary?.suspiciousTenXInvoicesCount || 0) > 0);
+          setFeedbackMsg({
+            type: 'SUCCESS',
+            textFa: `${offlineRes.messageFa} (فایل: ${fileName} — برای اعمال نهایی، دکمه «تأیید و بازگردانی کامل اطلاعات» را بزنید.)`,
+          });
+          return;
+        }
+        throw fetchErr;
+      }
 
       setRestorePayload(parsed);
       setRestorePreview(data.summary);
@@ -379,7 +436,7 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
       setRestoreFileName('');
       setFeedbackMsg({
         type: 'ERROR',
-        textFa: err instanceof Error ? err.message : 'فایل JSON معتبر نیست.',
+        textFa: formatFetchErrorMessageFa(err, 'فایل JSON معتبر نیست.'),
       });
     } finally {
       setIsPreviewingRestore(false);
@@ -583,6 +640,7 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
   const [switchingProfile, setSwitchingProfile] = useState(false);
 
   useEffect(() => {
+    if (isOfflineStandalone) return;
     loadHealthAndDocs();
     fetch('/api/foundation/industry-profiles')
       .then((res) => res.json())
@@ -592,7 +650,7 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
         }
       })
       .catch(() => {});
-  }, []);
+  }, [isOfflineStandalone]);
 
   useEffect(() => {
     if (foundationData.settings.industryProfileCode) {
@@ -2000,16 +2058,39 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
                     setIsDownloadingBackup(true);
                     setFeedbackMsg(null);
                     try {
-                      await ensureLocalFactoraSyncedBeforeBackup(foundationData.mehreganInvoiceData);
-                      const res = await apiFetch('/api/settings/backup');
-                      const data = await parseJsonResponseSafe<{ ok: boolean; backup?: unknown; messageFa?: string }>(
-                        res,
-                        'خطا در تهیه فایل پشتیبان.'
-                      );
-                      if (!data.backup) {
-                        throw new Error(data.messageFa || 'خطا در تهیه فایل پشتیبان.');
+                      let backupObj: unknown;
+                      let usedOfflineFallback = false;
+
+                      if (isOfflineStandalone) {
+                        backupObj = buildOfflineDatabaseBackup(foundationData);
+                        usedOfflineFallback = true;
+                      } else {
+                        await ensureLocalFactoraSyncedBeforeBackup(foundationData.mehreganInvoiceData);
+                        try {
+                          const res = await apiFetch('/api/settings/backup');
+                          const data = await parseJsonResponseSafe<{
+                            ok: boolean;
+                            backup?: unknown;
+                            messageFa?: string;
+                          }>(res, 'خطا در تهیه فایل پشتیبان.');
+                          if (!data.backup) {
+                            throw new Error(data.messageFa || 'خطا در تهیه فایل پشتیبان.');
+                          }
+                          backupObj = data.backup;
+                        } catch (fetchErr: unknown) {
+                          if (
+                            isNetworkFetchError(fetchErr) &&
+                            (isFileProtocolRuntime() || Boolean(loadOfflineFoundationSnapshot()))
+                          ) {
+                            backupObj = buildOfflineDatabaseBackup(foundationData);
+                            usedOfflineFallback = true;
+                          } else {
+                            throw fetchErr;
+                          }
+                        }
                       }
-                      const jsonText = JSON.stringify(data.backup, null, 2);
+
+                      const jsonText = JSON.stringify(backupObj, null, 2);
                       const blob = new Blob([jsonText], { type: 'application/json;charset=utf-8' });
                       const url = URL.createObjectURL(blob);
                       const link = document.createElement('a');
@@ -2022,12 +2103,14 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
                       URL.revokeObjectURL(url);
                       setFeedbackMsg({
                         type: 'SUCCESS',
-                        textFa: `فایل پشتیبان کامل دیتابیس (mehregan-backup-${dateStamp}.json) با موفقیت دانلود شد.`,
+                        textFa: usedOfflineFallback
+                          ? `فایل پشتیبان آفلاین دسکتاپ (mehregan-backup-${dateStamp}.json) با موفقیت ایجاد و دانلود شد.`
+                          : `فایل پشتیبان کامل دیتابیس (mehregan-backup-${dateStamp}.json) با موفقیت دانلود شد.`,
                       });
                     } catch (err: unknown) {
                       setFeedbackMsg({
                         type: 'ERROR',
-                        textFa: err instanceof Error ? err.message : 'خطا در دانلود فایل پشتیبان.',
+                        textFa: formatFetchErrorMessageFa(err, 'خطا در دانلود فایل پشتیبان.'),
                       });
                     } finally {
                       setIsDownloadingBackup(false);
@@ -2075,9 +2158,6 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
                       const file = e.target.files?.[0];
                       e.target.value = '';
                       if (!file) return;
-                      setRestoreFileName(file.name);
-                      setRestorePreview(null);
-                      setRestorePayload(null);
                       setIsPreviewingRestore(true);
                       setFeedbackMsg(null);
                       try {
@@ -2097,30 +2177,14 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
                         } catch {
                           throw new Error('ساختار فایل JSON انتخاب‌شده معتبر نیست.');
                         }
-
-                        const res = await apiFetch('/api/settings/restore', {
-                          method: 'POST',
-                          headers: { 'Content-Type': 'application/json' },
-                          body: JSON.stringify({ backupPayload: parsed, previewOnly: true }),
-                        });
-                        const data = await parseJsonResponseSafe<{
-                          ok: boolean;
-                          summary: NonNullable<typeof restorePreview>;
-                          messageFa: string;
-                        }>(res, 'فایل انتخاب‌شده معتبر نیست.');
-
-                        setRestorePayload(parsed);
-                        setRestorePreview(data.summary);
-                        setFixTenXOnRestore((data.summary?.suspiciousTenXInvoicesCount || 0) > 0);
-                        setFeedbackMsg({ type: 'SUCCESS', textFa: data.messageFa });
+                        await previewRestoreParsedPayload(parsed, file.name);
                       } catch (err: unknown) {
                         setRestoreFileName('');
+                        setIsPreviewingRestore(false);
                         setFeedbackMsg({
                           type: 'ERROR',
-                          textFa: err instanceof Error ? err.message : 'فایل JSON معتبر نیست.',
+                          textFa: formatFetchErrorMessageFa(err, 'فایل JSON معتبر نیست.'),
                         });
-                      } finally {
-                        setIsPreviewingRestore(false);
                       }
                     }}
                   />
@@ -2189,29 +2253,75 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
                     setIsExecutingRestore(true);
                     setFeedbackMsg(null);
                     try {
-                      const res = await apiFetch('/api/settings/restore', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({
-                          backupPayload: restorePayload,
-                          previewOnly: false,
-                          fixTenXScanInflation: fixTenXOnRestore,
-                        }),
-                      });
-                      const data = await parseJsonResponseSafe<{
+                      let usedOfflineFallback = false;
+                      let resultData: {
                         ok: boolean;
                         messageFa: string;
                         foundationData?: FoundationDataResponse;
-                      }>(
-                        res,
-                        'خطا در بازگردانی اطلاعات.'
-                      );
+                      };
+
+                      if (isOfflineStandalone) {
+                        resultData = previewOrRestoreOfflineBackup(
+                          restorePayload,
+                          {
+                            previewOnly: false,
+                            fixTenXScanInflation: fixTenXOnRestore,
+                          },
+                          foundationData
+                        );
+                        usedOfflineFallback = true;
+                      } else {
+                        try {
+                          const res = await apiFetch('/api/settings/restore', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({
+                              backupPayload: restorePayload,
+                              previewOnly: false,
+                              fixTenXScanInflation: fixTenXOnRestore,
+                            }),
+                          });
+                          resultData = await parseJsonResponseSafe<{
+                            ok: boolean;
+                            messageFa: string;
+                            foundationData?: FoundationDataResponse;
+                          }>(res, 'خطا در بازگردانی اطلاعات.');
+                        } catch (fetchErr: unknown) {
+                          if (
+                            isNetworkFetchError(fetchErr) &&
+                            (isFileProtocolRuntime() || Boolean(loadOfflineFoundationSnapshot()))
+                          ) {
+                            resultData = previewOrRestoreOfflineBackup(
+                              restorePayload,
+                              {
+                                previewOnly: false,
+                                fixTenXScanInflation: fixTenXOnRestore,
+                              },
+                              foundationData
+                            );
+                            usedOfflineFallback = true;
+                          } else {
+                            throw fetchErr;
+                          }
+                        }
+                      }
+
                       setRestoreFileName('');
                       setRestorePayload(null);
                       setRestorePreview(null);
-                      if (data.foundationData) {
+                      if (resultData.foundationData) {
+                        const finalRestoredData: FoundationDataResponse = usedOfflineFallback
+                          ? {
+                              ...resultData.foundationData,
+                              connection: {
+                                ...resultData.foundationData.connection,
+                                connectionStatus: 'OFFLINE_STANDALONE',
+                              },
+                            }
+                          : resultData.foundationData;
+                        await saveOfflineFoundationSnapshotAsync(finalRestoredData);
                         writeFactoraToLocalStorage(
-                          data.foundationData.mehreganInvoiceData || {
+                          finalRestoredData.mehreganInvoiceData || {
                             invoices: [],
                             products: [],
                             customers: [],
@@ -2221,16 +2331,18 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
                         );
                         window.dispatchEvent(
                           new CustomEvent('mehregan:foundation-data-replace', {
-                            detail: data.foundationData,
+                            detail: finalRestoredData,
                           })
                         );
                       }
-                      setFeedbackMsg({ type: 'SUCCESS', textFa: data.messageFa });
-                      await onRefresh();
+                      setFeedbackMsg({ type: 'SUCCESS', textFa: resultData.messageFa });
+                      if (!usedOfflineFallback) {
+                        await onRefresh();
+                      }
                     } catch (err: unknown) {
                       setFeedbackMsg({
                         type: 'ERROR',
-                        textFa: err instanceof Error ? err.message : 'خطا در بازگردانی فایل بکاپ.',
+                        textFa: formatFetchErrorMessageFa(err, 'خطا در بازگردانی فایل بکاپ.'),
                       });
                     } finally {
                       setIsExecutingRestore(false);
@@ -2271,15 +2383,32 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-3 text-xs">
-              <div className="lg:col-span-2 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/80 p-3.5 space-y-1.5 text-slate-700 dark:text-slate-300 leading-relaxed">
+              <div className="lg:col-span-2 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/80 p-3.5 space-y-2 text-slate-700 dark:text-slate-300 leading-relaxed">
                 <div className="font-bold text-slate-900 dark:text-slate-100">
-                  راهنمای ساخت تک‌فایل Portable .exe روی ویندوز (بدون نیاز به دسترسی Admin):
+                  ویزارد نصبی گرافیکی تک‌فایل ویندوز (انتخاب نسخه ویندوزی / نسخه وب / Portable .exe):
                 </div>
                 <p>
-                  فایل <span className="font-mono font-bold text-indigo-700 dark:text-indigo-300" dir="ltr">Build-App-EXE.bat</span> را در پوشه اصلی پروژه قرار داده و دابل‌کلیک کنید تا پس از بررسی Node.js، پکیج‌های Electron با <span className="font-mono" dir="ltr">--legacy-peer-deps</span> نصب و تک‌فایل خروجی در پوشه <span className="font-mono font-bold" dir="ltr">release</span> ساخته شود.
+                  فایل <span className="font-mono font-bold text-emerald-700 dark:text-emerald-300" dir="ltr">Mehregan-Setup-Wizard.bat</span> را در پوشه اصلی پروژه قرار داده و دابل‌کلیک کنید تا با ظاهر گرافیکی انتخاب کنید برنامه همیشه به‌صورت <strong>نسخه ویندوزی مستقل</strong>، <strong>نسخه وب و شبکه (PWA)</strong> یا <strong>تک‌فایل Portable .exe</strong> نصب و اجرا شود.
+                </p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  برای ساخت سریع و مستقیم فقط تک‌فایل <span className="font-mono" dir="ltr">Portable .exe</span> داخل پوشه <span className="font-mono" dir="ltr">release</span>، می‌توانید از <span className="font-mono font-bold text-indigo-700 dark:text-indigo-300" dir="ltr">Build-App-EXE.bat</span> استفاده کنید.
                 </p>
               </div>
-              <div className="flex items-center">
+              <div className="flex flex-col justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    downloadSetupWizardBat();
+                    setFeedbackMsg({
+                      type: 'SUCCESS',
+                      textFa: 'ویزارد نصبی گرافیکی Mehregan-Setup-Wizard.bat (تک‌فایل با فرمت CRLF) دانلود شد. آن را در ریشه پروژه اجرا کنید.',
+                    });
+                  }}
+                  className="w-full px-4 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs shadow-md transition-colors cursor-pointer flex items-center justify-center gap-2"
+                >
+                  <Download className="h-4 w-4 shrink-0" />
+                  <span>دانلود ویزارد نصبی (Setup-Wizard.bat)</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => {
@@ -2289,7 +2418,7 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
                       textFa: 'فایل Build-App-EXE.bat با فرمت استاندارد ویندوز (CRLF) دانلود شد. آن را در ریشه پروژه اجرا کنید.',
                     });
                   }}
-                  className="w-full px-4 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-xs shadow-md transition-colors cursor-pointer flex items-center justify-center gap-2"
+                  className="w-full px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs shadow-sm transition-colors cursor-pointer flex items-center justify-center gap-2"
                 >
                   <Download className="h-4 w-4 shrink-0" />
                   <span>دانلود اسکریپت Build-App-EXE.bat</span>

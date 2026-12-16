@@ -544,7 +544,7 @@ export interface PartyTransactionRecord {
   titleFa: string;
   amountIrr: number;
   dateJalali: string;
-  status: 'COMPLETED' | 'PENDING' | 'IN_PROGRESS' | 'SETTLED';
+  status: 'COMPLETED' | 'PENDING' | 'IN_PROGRESS' | 'SETTLED' | 'CANCELLED';
   goldWeightGrams?: number; // وزن طلا به گرم و سوت
   goldAyar?: number; // عیار مثلاً 750 (18 عیار)
   goldPure750Grams?: number; // وزن استاندارد عیار ۷۵۰
@@ -1149,6 +1149,7 @@ export interface ChequeRecord {
   depositBankAccountId?: number | null;
   clearedDateJalali?: string | null;
   notesFa?: string | null;
+  allocatedPurchaseInvoices?: Array<{ invoiceId: number; amountIrr: number }>;
   actorUserId: number;
   createdAt: string;
   updatedAt: string;
@@ -1169,6 +1170,7 @@ export interface TreasuryTransactionRecord {
   targetBankAccountId?: number | null;
   chequeId?: number | null;
   notesFa?: string | null;
+  allocatedPurchaseInvoices?: Array<{ invoiceId: number; amountIrr: number }>;
   actorUserId: number;
   createdAt: string;
 }

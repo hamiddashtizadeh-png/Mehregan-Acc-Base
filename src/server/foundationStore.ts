@@ -6015,7 +6015,9 @@ export class FoundationStore {
   // ==========================================================================
 
   public calculatePartyTransactionsSummary(partyId: number) {
-    const txs = (this.dbState.partyTransactions || []).filter((t) => t.partyId === partyId);
+    const txs = (this.dbState.partyTransactions || []).filter(
+      (t) => t.partyId === partyId && t.status !== 'CANCELLED'
+    );
 
     const sales = txs.filter((t) => t.recordType === 'SALE_INVOICE');
     const purchases = txs.filter((t) => t.recordType === 'PURCHASE_INVOICE');
@@ -9747,6 +9749,71 @@ export class FoundationStore {
     return list.sort((a, b) => b.id - a.id);
   }
 
+  private allocateSupplierPaymentToOpenInvoices(
+    supplierId: number,
+    paymentAmountIrr: number,
+    nowIso: string
+  ): Array<{ invoiceId: number; amountIrr: number }> {
+    let remainingToAllocate = Math.max(0, Number(paymentAmountIrr) || 0);
+    if (remainingToAllocate <= 0) return [];
+
+    const allocations: Array<{ invoiceId: number; amountIrr: number }> = [];
+    const openInvoices = (this.dbState.purchaseInvoices || [])
+      .filter(
+        (inv) =>
+          inv.supplierId === supplierId &&
+          inv.status !== 'CANCELLED' &&
+          Number(inv.remainingDebtIrr || 0) > 0
+      )
+      .sort((a, b) => a.id - b.id);
+
+    for (const inv of openInvoices) {
+      if (remainingToAllocate <= 0) break;
+      const openDebt = Math.max(0, Number(inv.remainingDebtIrr) || 0);
+      if (openDebt <= 0) continue;
+      const applyAmount = Math.min(openDebt, remainingToAllocate);
+      inv.paidAmountIrr = Math.max(0, (Number(inv.paidAmountIrr) || 0) + applyAmount);
+      inv.remainingDebtIrr = Math.max(
+        0,
+        (Number(inv.totalInvoicePayableToSupplierIrr) || 0) - inv.paidAmountIrr
+      );
+      inv.status =
+        inv.remainingDebtIrr <= 0 && (inv.totalInvoicePayableToSupplierIrr || 0) > 0
+          ? 'PAID'
+          : inv.paidAmountIrr > 0
+            ? 'PARTIALLY_PAID'
+            : 'CONFIRMED';
+      inv.updatedAt = nowIso;
+      allocations.push({ invoiceId: inv.id, amountIrr: applyAmount });
+      remainingToAllocate -= applyAmount;
+    }
+
+    return allocations;
+  }
+
+  private reverseAllocatedPurchaseInvoices(
+    allocations: Array<{ invoiceId: number; amountIrr: number }> | undefined,
+    nowIso: string = new Date().toISOString()
+  ): void {
+    if (!Array.isArray(allocations) || allocations.length === 0) return;
+    for (const alloc of allocations) {
+      const inv = (this.dbState.purchaseInvoices || []).find((i) => i.id === alloc.invoiceId);
+      if (!inv) continue;
+      inv.paidAmountIrr = Math.max(0, (Number(inv.paidAmountIrr) || 0) - (Number(alloc.amountIrr) || 0));
+      inv.remainingDebtIrr = Math.max(
+        0,
+        (Number(inv.totalInvoicePayableToSupplierIrr) || 0) - inv.paidAmountIrr
+      );
+      inv.status =
+        inv.remainingDebtIrr <= 0 && (inv.totalInvoicePayableToSupplierIrr || 0) > 0
+          ? 'PAID'
+          : inv.paidAmountIrr > 0
+            ? 'PARTIALLY_PAID'
+            : 'CONFIRMED';
+      inv.updatedAt = nowIso;
+    }
+  }
+
   public createPurchasePayment(
     data: {
       supplierId: number;
@@ -9841,12 +9908,21 @@ export class FoundationStore {
       actorUserId
     );
 
-    // Update invoice debt if linked
+    // Update invoice debt if linked, or allocate FIFO across supplier's open purchase invoices
     if (invoice) {
-      invoice.paidAmountIrr += amount;
-      invoice.remainingDebtIrr -= amount;
-      invoice.status = invoice.remainingDebtIrr === 0 ? 'PAID' : 'PARTIALLY_PAID';
+      invoice.paidAmountIrr = (Number(invoice.paidAmountIrr) || 0) + amount;
+      invoice.remainingDebtIrr = Math.max(
+        0,
+        (Number(invoice.totalInvoicePayableToSupplierIrr) || 0) - invoice.paidAmountIrr
+      );
+      invoice.status = invoice.remainingDebtIrr <= 0 ? 'PAID' : 'PARTIALLY_PAID';
       invoice.updatedAt = nowIso;
+      treasuryTx.allocatedPurchaseInvoices = [{ invoiceId: invoice.id, amountIrr: amount }];
+    } else {
+      const allocations = this.allocateSupplierPaymentToOpenInvoices(supplier.id, amount, nowIso);
+      if (allocations.length > 0) {
+        treasuryTx.allocatedPurchaseInvoices = allocations;
+      }
     }
 
     // Append to partyTransactions ONCE
@@ -10035,6 +10111,19 @@ export class FoundationStore {
       lastTransactionDateJalali: data.dateJalali || '1405/01/20',
     };
     (supplier as any).currentBalanceIrr = supplier.transactionsSummary.netBalanceIrr;
+
+    // Reduce open debt on the referenced purchase invoice
+    const creditAppliedToInvoice = Math.min(Number(invoice.remainingDebtIrr || 0), totalReturnCreditIrr);
+    if (creditAppliedToInvoice > 0) {
+      invoice.remainingDebtIrr = Math.max(0, Number(invoice.remainingDebtIrr || 0) - creditAppliedToInvoice);
+      invoice.status =
+        invoice.remainingDebtIrr <= 0 && (invoice.totalInvoicePayableToSupplierIrr || 0) > 0
+          ? 'PAID'
+          : (invoice.paidAmountIrr || 0) > 0
+            ? 'PARTIALLY_PAID'
+            : 'CONFIRMED';
+      invoice.updatedAt = nowIso;
+    }
 
     const returnRecord: PurchaseReturnRecord = {
       id: nextId,
@@ -12671,10 +12760,11 @@ export class FoundationStore {
       issueDateJalali: string;
       dueDateJalali: string;
       notesFa?: string;
+      skipPartyTx?: boolean;
     },
     actorUserId: number = 1
   ): ChequeRecord {
-    const party = this.getParties().find((p) => p.id === data.partyId);
+    const party = this.dbState.parties.find((p) => p.id === data.partyId);
     if (!party) throw new Error(`طرف حساب با شناسه [${data.partyId}] یافت نشد.`);
 
     const nextId =
@@ -12682,6 +12772,7 @@ export class FoundationStore {
         ? Math.max(...this.dbState.cheques.map((c) => c.id)) + 1
         : 1;
     const nowIso = new Date().toISOString();
+    const amount = Number(data.amountIrr) || 0;
 
     const record: ChequeRecord = {
       id: nextId,
@@ -12691,7 +12782,7 @@ export class FoundationStore {
       partyNameFa: party.fullName,
       bankNameFa: data.bankNameFa,
       branchNameFa: data.branchNameFa || null,
-      amountIrr: Number(data.amountIrr) || 0,
+      amountIrr: amount,
       issueDateJalali: data.issueDateJalali,
       dueDateJalali: data.dueDateJalali,
       status: 'IN_HAND',
@@ -12700,6 +12791,43 @@ export class FoundationStore {
       createdAt: nowIso,
       updatedAt: nowIso,
     };
+
+    if (!data.skipPartyTx && amount > 0) {
+      const partyTxId =
+        this.dbState.partyTransactions.length > 0
+          ? Math.max(...this.dbState.partyTransactions.map((t) => t.id)) + 1
+          : 1;
+      const recordType = data.chequeType === 'INBOUND' ? 'RECEIPT' : 'PAYMENT';
+      this.dbState.partyTransactions.push({
+        id: partyTxId,
+        partyId: party.id,
+        recordType,
+        referenceNumber: data.chequeNumber,
+        titleFa:
+          data.chequeType === 'INBOUND'
+            ? `دریافت چک صیادی ${data.chequeNumber} از ${party.fullName}`
+            : `صدور چک صیادی ${data.chequeNumber} به ${party.fullName}`,
+        amountIrr: amount,
+        dateJalali: data.issueDateJalali || '1405/01/25',
+        status: 'COMPLETED',
+        notesFa: data.notesFa || `بانک ${data.bankNameFa} · سررسید ${data.dueDateJalali}`,
+        createdAt: nowIso,
+      });
+
+      if (data.chequeType === 'OUTBOUND') {
+        const allocations = this.allocateSupplierPaymentToOpenInvoices(party.id, amount, nowIso);
+        if (allocations.length > 0) {
+          record.allocatedPurchaseInvoices = allocations;
+        }
+      }
+
+      party.transactionsSummary = {
+        ...this.calculatePartyTransactionsSummary(party.id),
+        lastTransactionDateJalali: data.issueDateJalali || '1405/01/25',
+      };
+      (party as any).currentBalanceIrr = party.transactionsSummary.netBalanceIrr;
+      party.updatedAt = nowIso;
+    }
 
     this.dbState.cheques.push(record);
     this.saveDbState();
@@ -12735,6 +12863,7 @@ export class FoundationStore {
       throw new Error(`چک [${cheque.chequeNumber}] قبلاً وصول شده و امکان وصول مجدد ندارد.`);
     }
 
+    const nowIso = new Date().toISOString();
     cheque.status = data.status;
     if (data.depositBankAccountId) {
       cheque.depositBankAccountId = data.depositBankAccountId;
@@ -12765,7 +12894,51 @@ export class FoundationStore {
       }
     }
 
-    cheque.updatedAt = new Date().toISOString();
+    // Revert bank balance if moving away from CLEARED
+    if (oldStatus === 'CLEARED' && data.status !== 'CLEARED') {
+      const bankAcc = this.dbState.bankAccounts.find(
+        (b) => b.id === (cheque.depositBankAccountId || 1)
+      );
+      if (bankAcc) {
+        if (cheque.chequeType === 'INBOUND') {
+          bankAcc.balanceIrr -= cheque.amountIrr;
+        } else {
+          bankAcc.balanceIrr += cheque.amountIrr;
+        }
+      }
+    }
+
+    // Sync linked party transaction status & purchase invoice allocation on BOUNCED / CANCELLED vs active
+    const wasInactive = oldStatus === 'BOUNCED' || oldStatus === 'CANCELLED';
+    const isNowInactive = data.status === 'BOUNCED' || data.status === 'CANCELLED';
+    if (cheque.partyId && wasInactive !== isNowInactive) {
+      for (const t of this.dbState.partyTransactions || []) {
+        if (t.partyId === cheque.partyId && t.referenceNumber === cheque.chequeNumber) {
+          t.status = isNowInactive ? 'CANCELLED' : 'COMPLETED';
+        }
+      }
+      if (isNowInactive) {
+        this.reverseAllocatedPurchaseInvoices(cheque.allocatedPurchaseInvoices, nowIso);
+        cheque.allocatedPurchaseInvoices = [];
+      } else if (cheque.chequeType === 'OUTBOUND') {
+        const allocations = this.allocateSupplierPaymentToOpenInvoices(
+          cheque.partyId,
+          cheque.amountIrr,
+          nowIso
+        );
+        if (allocations.length > 0) {
+          cheque.allocatedPurchaseInvoices = allocations;
+        }
+      }
+      const party = this.dbState.parties.find((p) => p.id === cheque.partyId);
+      if (party) {
+        party.transactionsSummary = this.calculatePartyTransactionsSummary(party.id);
+        (party as any).currentBalanceIrr = party.transactionsSummary.netBalanceIrr;
+        party.updatedAt = nowIso;
+      }
+    }
+
+    cheque.updatedAt = nowIso;
     this.saveDbState();
 
     this.recordAuditLog({
@@ -12927,6 +13100,13 @@ export class FoundationStore {
         notesFa: data.notesFa || null,
         createdAt: nowIso,
       });
+
+      if (data.txType === 'PAYMENT') {
+        const allocations = this.allocateSupplierPaymentToOpenInvoices(data.partyId, amount, nowIso);
+        if (allocations.length > 0) {
+          record.allocatedPurchaseInvoices = allocations;
+        }
+      }
 
       const party = this.dbState.parties.find((p) => p.id === data.partyId);
       if (party) {
@@ -16932,17 +17112,7 @@ export class FoundationStore {
       );
     }
 
-    // Update party balance for CHEQUE settlement method upon registration (INSTALLMENT is updated when paid)
-    if (party.transactionsSummary && payload.paymentMethod === 'CHEQUE') {
-      if (payload.txType === 'RECEIPT') {
-        party.transactionsSummary.totalReceiptsIrr = (party.transactionsSummary.totalReceiptsIrr || 0) + amount;
-        party.transactionsSummary.netBalanceIrr -= amount;
-      } else {
-        party.transactionsSummary.totalPaymentsIrr = (party.transactionsSummary.totalPaymentsIrr || 0) + amount;
-        party.transactionsSummary.netBalanceIrr += amount;
-      }
-    }
-
+    // CHEQUE party ledger & balance updates are already recorded cleanly by createCheque().
     this.recordAuditLog({
       action: 'PARTY_QUICK_SETTLEMENT',
       category: 'BUSINESS',
@@ -18232,7 +18402,8 @@ export class FoundationStore {
       if (bank) bank.balanceIrr -= oldTx.amountIrr;
     }
 
-    // 2. Remove old partyTransaction entries linked directly to this treasury tx
+    // 2. Remove old partyTransaction entries linked directly to this treasury tx & reverse purchase invoice allocations
+    const nowIso = new Date().toISOString();
     const affectedPartyIds = new Set<number>();
     if (oldTx.partyId) affectedPartyIds.add(oldTx.partyId);
     this.dbState.partyTransactions = (this.dbState.partyTransactions || []).filter((t) => {
@@ -18242,6 +18413,9 @@ export class FoundationStore {
       }
       return true;
     });
+    if (oldTx.allocatedPurchaseInvoices && oldTx.allocatedPurchaseInvoices.length > 0) {
+      this.reverseAllocatedPurchaseInvoices(oldTx.allocatedPurchaseInvoices, nowIso);
+    }
 
     // 3. Determine new fields
     const newTxType = data.txType || oldTx.txType;
@@ -18297,9 +18471,8 @@ export class FoundationStore {
       targetCashBoxId: newTargetCashBoxId || null,
       targetBankAccountId: newTargetBankAccountId || null,
       notesFa: newNotesFa || null,
+      allocatedPurchaseInvoices: undefined,
     };
-
-    this.dbState.treasuryTransactions[idx] = updatedRecord;
 
     // 5. Recreate partyTransaction for direct treasury RECEIPT/PAYMENT if it didn't originate from an invoice wrapper
     const isInvoiceAutoTx = Boolean(
@@ -18328,7 +18501,15 @@ export class FoundationStore {
         notesFa: newNotesFa || null,
         createdAt: updatedRecord.createdAt,
       });
+      if (newTxType === 'PAYMENT') {
+        const allocations = this.allocateSupplierPaymentToOpenInvoices(newPartyId, newAmount, nowIso);
+        if (allocations.length > 0) {
+          updatedRecord.allocatedPurchaseInvoices = allocations;
+        }
+      }
     }
+
+    this.dbState.treasuryTransactions[idx] = updatedRecord;
 
     for (const pid of affectedPartyIds) {
       const p = (this.dbState.parties || []).find((party) => party.id === pid);
@@ -18416,9 +18597,11 @@ export class FoundationStore {
       return true;
     });
 
-    // If linked to an invoice payment via notesFa, adjust sales/purchase invoice paid amounts cleanly
-    if (tx.notesFa && tx.partyId) {
-      const invMatch = tx.notesFa.match(/((?:POS|INV|PINV|SINV)-\d+-\d+)/i);
+    // Reverse FIFO-allocated purchase invoice payments or fallback to invoice number matched in notesFa
+    if (tx.allocatedPurchaseInvoices && tx.allocatedPurchaseInvoices.length > 0) {
+      this.reverseAllocatedPurchaseInvoices(tx.allocatedPurchaseInvoices);
+    } else if (tx.notesFa && tx.partyId) {
+      const invMatch = tx.notesFa.match(/((?:POS|INV|PINV|SINV|PI)-\d+-\d+)/i);
       if (invMatch) {
         const refNum = invMatch[1];
         if (tx.txType === 'RECEIPT') {
@@ -18498,6 +18681,10 @@ export class FoundationStore {
           bankAcc.balanceIrr += chq.amountIrr;
         }
       }
+    }
+
+    if (chq.allocatedPurchaseInvoices && chq.allocatedPurchaseInvoices.length > 0) {
+      this.reverseAllocatedPurchaseInvoices(chq.allocatedPurchaseInvoices);
     }
 
     this.dbState.accountingDocuments = (this.dbState.accountingDocuments || []).filter(

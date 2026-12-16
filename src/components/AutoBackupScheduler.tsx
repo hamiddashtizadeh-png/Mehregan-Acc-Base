@@ -34,6 +34,7 @@ export const AutoBackupScheduler: React.FC<AutoBackupSchedulerProps> = ({
   useEffect(() => {
     const cfg = foundationData?.settings?.autoBackup;
     if (!cfg?.enabled) return;
+    if (foundationData?.connection?.connectionStatus === 'OFFLINE_STANDALONE') return;
 
     const canManage =
       foundationData?.activeUser?.isInitialAdmin ||

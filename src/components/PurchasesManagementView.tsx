@@ -41,6 +41,7 @@ import {
   Check,
   Percent,
   Upload,
+  Barcode,
 } from 'lucide-react';
 import { printHtmlContent, downloadInvoiceHtml } from '../utils/printUtils';
 import { exportToExcel } from '../utils/exportUtils';
@@ -62,6 +63,7 @@ import {
 import { QuickMasterModal, QuickAddButton, QuickMasterType } from './QuickMasterModal';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 import { PriceInput } from './PriceInput';
+import { PurchaseItemCombobox, getPurchaseItemStockMeta } from './purchases/PurchaseItemCombobox';
 import { useColumnResizable } from '../hooks/useColumnResizable';
 import { ResizableTh } from './ui/ResizableTh';
 import {
@@ -188,6 +190,13 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
   const [landedNonRefundableTax, setLandedNonRefundableTax] = useState<number>(0);
   const [landedOther, setLandedOther] = useState<number>(0);
 
+  // Quick Item Search Bar State for Purchase Invoice Creation
+  const [purchaseItemSearch, setPurchaseItemSearch] = useState('');
+  const [purchaseItemHighlightIdx, setPurchaseItemHighlightIdx] = useState(0);
+  const [purchaseCategoryFilter, setPurchaseCategoryFilter] = useState<number | 'ALL'>('ALL');
+  const [quickAddFeedbackFa, setQuickAddFeedbackFa] = useState<string | null>(null);
+  const purchaseSearchInputRef = useRef<HTMLInputElement>(null);
+
   // Lines for New Invoice
   const [invoiceLines, setInvoiceLines] = useState<
     Array<{
@@ -200,21 +209,18 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
       macAddressesText: string;
       notesFa: string;
     }>
-  >(() => {
-    const firstItem = foundationData.items?.[0];
-    return [
-      {
-        itemId: firstItem?.id || 0,
-        quantity: 1,
-        unitPriceForeign: firstItem?.purchasePriceIrr || 0,
-        discountIrr: 0,
-        vatAmountIrr: 0,
-        serialNumbersText: '',
-        macAddressesText: '',
-        notesFa: '',
-      },
-    ];
-  });
+  >(() => [
+    {
+      itemId: 0,
+      quantity: 1,
+      unitPriceForeign: 0,
+      discountIrr: 0,
+      vatAmountIrr: 0,
+      serialNumbersText: '',
+      macAddressesText: '',
+      notesFa: '',
+    },
+  ]);
 
   // Landed Cost Engine Interactive Calculator State
   const [calcMethod, setCalcMethod] = useState<CostAllocationMethod>('BY_VALUE');
@@ -279,15 +285,114 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
   const formFinalPayableToSupplierIrr = formNetItemsPayableIrr;
   const formTotalInventoryValuationIrr = formNetItemsPayableIrr + totalLandedCostsFormIrr;
 
+  const normalizePurchaseSearchToken = (text: string) => {
+    const faDigits = '۰۱۲۳۴۵۶۷۸۹';
+    const arDigits = '٠١٢٣٤٥٦٧٨٩';
+    let out = (text || '').trim().toLowerCase();
+    for (let i = 0; i < 10; i++) {
+      out = out.replace(new RegExp(faDigits[i], 'g'), String(i)).replace(new RegExp(arDigits[i], 'g'), String(i));
+    }
+    return out.replace(/ي/g, 'ی').replace(/ك/g, 'ک').replace(/\s+/g, ' ');
+  };
+
+  const filteredPurchaseSearchItems = React.useMemo(() => {
+    const allItems = foundationData.items || [];
+    const byCat =
+      purchaseCategoryFilter === 'ALL'
+        ? allItems
+        : allItems.filter((it) => it.categoryId === purchaseCategoryFilter);
+
+    const q = normalizePurchaseSearchToken(purchaseItemSearch);
+    if (!q) {
+      return purchaseCategoryFilter === 'ALL' ? [] : byCat.slice(0, 18);
+    }
+
+    const tokens = q.split(' ').filter(Boolean);
+    const matches = byCat.filter((item) => {
+      const hay = normalizePurchaseSearchToken(
+        [
+          item.titleFa,
+          item.itemCode,
+          item.model,
+          item.barcode || '',
+          item.categoryNameFa || '',
+          item.brandName || '',
+        ].join(' ')
+      );
+      return tokens.every((t) => hay.includes(t));
+    });
+
+    matches.sort((a, b) => {
+      const aExact =
+        normalizePurchaseSearchToken(a.barcode || '') === q ||
+        normalizePurchaseSearchToken(a.itemCode) === q
+          ? 1
+          : 0;
+      const bExact =
+        normalizePurchaseSearchToken(b.barcode || '') === q ||
+        normalizePurchaseSearchToken(b.itemCode) === q
+          ? 1
+          : 0;
+      return bExact - aExact;
+    });
+
+    return matches.slice(0, 15);
+  }, [foundationData.items, purchaseItemSearch, purchaseCategoryFilter]);
+
+  const handleQuickAddPurchaseItem = (item: NonNullable<FoundationDataResponse['items']>[number]) => {
+    const defaultPrice =
+      formCurrency === 'IRR'
+        ? Number(item.purchasePriceIrr || 0)
+        : formExchangeRate > 0
+        ? Number(((item.purchasePriceIrr || 0) / formExchangeRate).toFixed(2))
+        : 0;
+
+    let actionNote = `کالای «${item.titleFa}» به فاکتور خرید اضافه شد.`;
+    setInvoiceLines((prev) => {
+      const existingIdx = prev.findIndex((l) => l.itemId === item.id);
+      if (existingIdx >= 0) {
+        const updated = [...prev];
+        const nextQty = Number(updated[existingIdx].quantity || 0) + 1;
+        updated[existingIdx] = { ...updated[existingIdx], quantity: nextQty };
+        actionNote = `تعداد «${item.titleFa}» به ${nextQty.toLocaleString('fa-IR')} ${item.unitNameFa || 'عدد'} افزایش یافت.`;
+        return updated;
+      }
+
+      const emptyIdx = prev.findIndex((l) => !l.itemId || l.itemId <= 0);
+      const newLine = {
+        itemId: item.id,
+        quantity: 1,
+        unitPriceForeign: defaultPrice,
+        discountIrr: 0,
+        vatAmountIrr: 0,
+        serialNumbersText: '',
+        macAddressesText: '',
+        notesFa: '',
+      };
+
+      if (emptyIdx >= 0) {
+        const updated = [...prev];
+        updated[emptyIdx] = newLine;
+        return updated;
+      }
+
+      return [...prev, newLine];
+    });
+
+    setQuickAddFeedbackFa(actionNote);
+    setPurchaseItemSearch('');
+    setPurchaseItemHighlightIdx(0);
+    setTimeout(() => purchaseSearchInputRef.current?.focus(), 10);
+  };
+
   // Handle Add Item Line in Form
   const handleAddLine = () => {
-    const firstItem = foundationData.items?.[0];
     setInvoiceLines((prev) => [
       ...prev,
       {
-        itemId: firstItem?.id || 0,
+        itemId: 0,
         quantity: 1,
-        unitPriceForeign: firstItem?.purchasePriceIrr || 0,
+        unitPriceForeign: 0,
         discountIrr: 0,
         vatAmountIrr: 0,
         serialNumbersText: '',
@@ -426,6 +531,20 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
     setLandedCustoms(0);
     setLandedNonRefundableTax(0);
     setLandedOther(0);
+    setPurchaseItemSearch('');
+    setQuickAddFeedbackFa(null);
+    setInvoiceLines([
+      {
+        itemId: 0,
+        quantity: 1,
+        unitPriceForeign: 0,
+        discountIrr: 0,
+        vatAmountIrr: 0,
+        serialNumbersText: '',
+        macAddressesText: '',
+        notesFa: '',
+      },
+    ]);
   };
 
   // Submit New Purchase Invoice
@@ -434,8 +553,15 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
     setActionSuccess(null);
     setSubmitting(true);
 
+    const validLines = invoiceLines.filter((l) => Number(l.itemId) > 0);
+    if (validLines.length === 0) {
+      setActionError('لطفاً حداقل یک کالا را در ردیف‌های فاکتور خرید انتخاب کنید.');
+      setSubmitting(false);
+      return;
+    }
+
     try {
-      const formattedLines = invoiceLines.map((l) => ({
+      const formattedLines = validLines.map((l) => ({
         itemId: l.itemId,
         quantity: Number(l.quantity),
         unitPriceForeign: Number(l.unitPriceForeign),
@@ -2075,7 +2201,7 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
               </div>
             </Card>
 
-            {/* Item Lines Builder — Clean Compact Table with Bottom & Sticky Controls */}
+            {/* Item Lines Builder — Fast Search Bar + Clean Compact Table */}
             <div className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800 pb-2.5">
                 <div className="flex items-center gap-2">
@@ -2083,7 +2209,7 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
                     اقلام فاکتور خرید
                   </h4>
                   <Badge variant="primary" size="sm" className="font-mono">
-                    {invoiceLines.length.toLocaleString('fa-IR')} ردیف
+                    {invoiceLines.filter((l) => l.itemId > 0).length.toLocaleString('fa-IR')} کالا ({invoiceLines.length.toLocaleString('fa-IR')} ردیف)
                   </Badge>
                 </div>
                 <Button
@@ -2093,15 +2219,191 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
                   onClick={handleAddLine}
                   leftIcon={<Plus className="h-4 w-4" />}
                 >
-                  افزودن ردیف کالا
+                  افزودن ردیف خالی
                 </Button>
               </div>
 
-              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden shadow-2xs">
+              {/* Fast Search / Barcode Bar for Rapid Purchase Entry */}
+              <div className="rounded-2xl border border-blue-200/90 dark:border-blue-800/70 bg-blue-50/40 dark:bg-blue-950/20 p-3 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="text-xs font-extrabold text-blue-950 dark:text-blue-200 flex items-center gap-1.5">
+                    <Barcode className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
+                    <span>افزودن سریع کالا با جستجو یا اسکن بارکد (نام، کد کالا، مدل یا دسته‌بندی)</span>
+                  </label>
+                  {quickAddFeedbackFa && (
+                    <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 px-2.5 py-0.5 rounded-lg">
+                      ✓ {quickAddFeedbackFa}
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <div className="relative flex-1 min-w-0">
+                    <Search className="w-4 h-4 text-slate-400 absolute right-3 top-2.5 pointer-events-none" />
+                    <input
+                      ref={purchaseSearchInputRef}
+                      type="text"
+                      value={purchaseItemSearch}
+                      onChange={(e) => {
+                        setPurchaseItemSearch(e.target.value);
+                        setPurchaseItemHighlightIdx(0);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'ArrowDown') {
+                          if (filteredPurchaseSearchItems.length === 0) return;
+                          e.preventDefault();
+                          setPurchaseItemHighlightIdx((prev) =>
+                            prev < filteredPurchaseSearchItems.length - 1 ? prev + 1 : 0
+                          );
+                        } else if (e.key === 'ArrowUp') {
+                          if (filteredPurchaseSearchItems.length === 0) return;
+                          e.preventDefault();
+                          setPurchaseItemHighlightIdx((prev) =>
+                            prev > 0 ? prev - 1 : filteredPurchaseSearchItems.length - 1
+                          );
+                        } else if (e.key === 'Enter') {
+                          e.preventDefault();
+                          const raw = normalizePurchaseSearchToken(purchaseItemSearch);
+                          if (!raw) return;
+                          const allItems = foundationData.items || [];
+                          const exactMatch = allItems.find(
+                            (it) =>
+                              (it.barcode && normalizePurchaseSearchToken(it.barcode) === raw) ||
+                              normalizePurchaseSearchToken(it.itemCode) === raw
+                          );
+                          if (exactMatch) {
+                            handleQuickAddPurchaseItem(exactMatch);
+                            return;
+                          }
+                          const picked =
+                            filteredPurchaseSearchItems[purchaseItemHighlightIdx] ||
+                            filteredPurchaseSearchItems[0];
+                          if (picked) {
+                            handleQuickAddPurchaseItem(picked);
+                          }
+                        } else if (e.key === 'Escape') {
+                          setPurchaseItemSearch('');
+                          setPurchaseItemHighlightIdx(0);
+                        }
+                      }}
+                      placeholder="نام کالا، کد کالا، مدل یا بارکد را تایپ/اسکن کنید (↑↓ انتخاب · Enter افزودن)..."
+                      className="w-full pr-9 pl-8 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium text-slate-900 dark:text-slate-100 placeholder:text-slate-400 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20"
+                    />
+                    {purchaseItemSearch && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPurchaseItemSearch('');
+                          setPurchaseItemHighlightIdx(0);
+                          purchaseSearchInputRef.current?.focus();
+                        }}
+                        className="absolute left-2.5 top-2 p-0.5 text-slate-400 hover:text-slate-600 rounded-full cursor-pointer"
+                        title="پاک کردن جستجو"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="sm:w-52 shrink-0">
+                    <Select
+                      value={purchaseCategoryFilter === 'ALL' ? 'ALL' : String(purchaseCategoryFilter)}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setPurchaseCategoryFilter(val === 'ALL' ? 'ALL' : Number(val));
+                        setPurchaseItemHighlightIdx(0);
+                      }}
+                    >
+                      <option value="ALL">فیلتر دسته: همه کالاها</option>
+                      {(foundationData.itemCategories || []).map((cat) => (
+                        <option key={cat.id} value={cat.id}>
+                          {cat.nameFa || cat.titleFa}
+                        </option>
+                      ))}
+                    </Select>
+                  </div>
+                </div>
+
+                {/* Live Search Results List with Stock & Price */}
+                {filteredPurchaseSearchItems.length > 0 && (
+                  <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 divide-y divide-slate-100 dark:divide-slate-800 max-h-64 overflow-y-auto shadow-lg">
+                    <div className="px-3 py-1.5 bg-slate-50 dark:bg-slate-800/80 text-[10px] font-bold text-slate-500 dark:text-slate-400 flex items-center justify-between">
+                      <span>{filteredPurchaseSearchItems.length.toLocaleString('fa-IR')} کالا یافت شد (برای افزودن کلیک کنید یا Enter بزنید)</span>
+                      <span className="text-blue-600 dark:text-blue-400 font-mono">موجودی فعلی انبار نمایش داده می‌شود</span>
+                    </div>
+                    {filteredPurchaseSearchItems.map((item, idx) => {
+                      const isHighlighted = idx === purchaseItemHighlightIdx;
+                      const stockMeta = getPurchaseItemStockMeta(item, formWarehouseId);
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => handleQuickAddPurchaseItem(item)}
+                          onMouseEnter={() => setPurchaseItemHighlightIdx(idx)}
+                          className={`w-full text-right px-3.5 py-2 flex items-center justify-between gap-3 transition-colors cursor-pointer ${
+                            isHighlighted
+                              ? 'bg-blue-50 dark:bg-blue-950/50 border-r-4 border-blue-600'
+                              : 'hover:bg-slate-50 dark:hover:bg-slate-800/50'
+                          }`}
+                        >
+                          <div className="min-w-0 flex-1">
+                            <p className="text-xs font-extrabold text-slate-900 dark:text-slate-100 truncate">
+                              {item.titleFa} {item.isSerialized ? '★' : ''}
+                            </p>
+                            <p className="text-[10px] text-slate-500 dark:text-slate-400 font-mono mt-0.5 truncate">
+                              کد: {item.itemCode}
+                              {item.model ? ` | مدل: ${item.model}` : ''}
+                              {item.barcode ? ` | بارکد: ${item.barcode}` : ''}
+                              {item.categoryNameFa ? ` | ${item.categoryNameFa}` : ''}
+                            </p>
+                          </div>
+
+                          <div className="flex items-center gap-2 shrink-0">
+                            <span
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-bold border ${
+                                stockMeta.isZero
+                                  ? 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800'
+                                  : stockMeta.isLow
+                                  ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800'
+                                  : 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
+                              }`}
+                            >
+                              موجودی: {stockMeta.activeStock.toLocaleString('fa-IR')} {stockMeta.unit}
+                              {stockMeta.warehouseStock !== null &&
+                                stockMeta.warehouseStock !== stockMeta.totalStock && (
+                                  <span className="opacity-75">
+                                    {' '}
+                                    (کل: {stockMeta.totalStock.toLocaleString('fa-IR')})
+                                  </span>
+                                )}
+                            </span>
+
+                            <span className="text-[11px] font-mono font-bold text-slate-700 dark:text-slate-300 hidden sm:inline">
+                              {formatIrrDisplay(item.purchasePriceIrr || 0, displayCurrency)}
+                            </span>
+
+                            <span className="px-2 py-0.5 rounded-md text-[10px] font-extrabold bg-blue-600 text-white">
+                              + افزودن
+                            </span>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {purchaseItemSearch.trim() && filteredPurchaseSearchItems.length === 0 && (
+                  <div className="rounded-xl border border-amber-200 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-950/30 px-3 py-2 text-[11px] text-amber-800 dark:text-amber-200">
+                    کالایی با عبارت «{purchaseItemSearch}» یافت نشد.
+                  </div>
+                )}
+              </div>
+
+              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-visible shadow-2xs">
                 {/* Shared Desktop Header Row */}
-                <div className="hidden lg:grid lg:grid-cols-12 gap-2 px-3 py-2.5 bg-slate-50 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-700 text-[11px] font-extrabold text-slate-700 dark:text-slate-200">
+                <div className="hidden lg:grid lg:grid-cols-12 gap-2 px-3 py-2.5 bg-slate-50 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-700 text-[11px] font-extrabold text-slate-700 dark:text-slate-200 rounded-t-2xl">
                   <div className="col-span-1 text-center">#</div>
-                  <div className="col-span-3">شرح کالا</div>
+                  <div className="col-span-3">شرح کالا (جستجو + موجودی)</div>
                   <div className="col-span-1 text-center">تعداد</div>
                   <div className="col-span-2">قیمت واحد ({formCurrency === 'IRR' ? currLabel : formCurrency})</div>
                   <div className="col-span-2">تخفیف ({currLabel})</div>
@@ -2135,31 +2437,29 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
                             )}
                           </div>
 
-                          {/* Item Selector */}
+                          {/* Searchable Item Selector with Stock */}
                           <div className="lg:col-span-3 min-w-0">
                             <label className="lg:hidden block text-[11px] font-bold text-slate-500 mb-1">شرح کالا:</label>
-                            <Select
-                              value={line.itemId}
-                              onChange={(e) => {
-                                const nextId = Number(e.target.value);
-                                const nextItem = foundationData.items?.find((i) => i.id === nextId);
+                            <PurchaseItemCombobox
+                              items={foundationData.items || []}
+                              selectedItemId={line.itemId}
+                              warehouseId={formWarehouseId}
+                              displayCurrency={displayCurrency}
+                              onSelectItem={(nextItem) => {
                                 const newLines = [...invoiceLines];
-                                newLines[idx].itemId = nextId;
-                                if (nextItem && (!newLines[idx].unitPriceForeign || newLines[idx].unitPriceForeign === 0)) {
-                                  newLines[idx].unitPriceForeign = nextItem.purchasePriceIrr || 0;
+                                const prevItemId = newLines[idx].itemId;
+                                newLines[idx].itemId = nextItem.id;
+                                if (prevItemId !== nextItem.id || !newLines[idx].unitPriceForeign) {
+                                  newLines[idx].unitPriceForeign =
+                                    formCurrency === 'IRR'
+                                      ? Number(nextItem.purchasePriceIrr || 0)
+                                      : formExchangeRate > 0
+                                      ? Number(((nextItem.purchasePriceIrr || 0) / formExchangeRate).toFixed(2))
+                                      : 0;
                                 }
                                 setInvoiceLines(newLines);
                               }}
-                            >
-                              {(foundationData.items || []).length === 0 && (
-                                <option value={0}>هیچ کالایی تعریف نشده</option>
-                              )}
-                              {foundationData.items?.map((item) => (
-                                <option key={item.id} value={item.id}>
-                                  {item.titleFa} ({item.itemCode}) {item.isSerialized ? '★' : ''}
-                                </option>
-                              ))}
-                            </Select>
+                            />
                           </div>
 
                           {/* Quantity */}

@@ -106,6 +106,32 @@ async function startServer() {
   let activeBoundPort = PORT;
   app.use(express.json({ limit: '100mb' }));
 
+  // CORS & Preflight support for Electron Portable (file:// -> Origin: null) and local/LAN clients
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    const reqOrigin = req.headers.origin;
+    if (reqOrigin !== undefined) {
+      res.setHeader('Access-Control-Allow-Origin', reqOrigin === 'null' ? '*' : reqOrigin);
+      res.setHeader('Vary', 'Origin');
+      if (reqOrigin !== 'null') {
+        res.setHeader('Access-Control-Allow-Credentials', 'true');
+      }
+    } else {
+      res.setHeader('Access-Control-Allow-Origin', '*');
+    }
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
+    res.setHeader(
+      'Access-Control-Allow-Headers',
+      'Content-Type, Authorization, X-Session-Token, X-CSRF-Token, X-Requested-With'
+    );
+    res.setHeader('Access-Control-Max-Age', '86400');
+
+    if (req.method === 'OPTIONS') {
+      res.status(204).end();
+      return;
+    }
+    next();
+  });
+
   // Multi-User Session Extraction & CSRF Defense Middleware
   app.use((req: Request, res: Response, next: NextFunction) => {
     // 1. Extract session token from cookie, header, or custom session token
@@ -177,6 +203,9 @@ async function startServer() {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
     res.setHeader('Pragma', 'no-cache');
     res.setHeader('Expires', '0');
+    if (req.method === 'OPTIONS') {
+      return next();
+    }
     const normalizedPath = `${req.baseUrl}${req.path}`.replace(/\/+$/, '') || '/api';
     if (PUBLIC_API_PATHS.has(normalizedPath)) {
       return next();
@@ -6631,7 +6660,12 @@ function translateStatusToEn(faStatus) {
 
   const runtimePortFile = path.join(DATA_VAULT_DIR, 'runtime-port.json');
   const allowAutoPort = process.env.MEHREGAN_AUTO_PORT === '1';
-  const bindHost = process.env.MEHREGAN_STANDALONE === '1' ? '127.0.0.1' : '0.0.0.0';
+  const bindHost =
+    process.env.MEHREGAN_BIND_HOST === '0.0.0.0' || process.env.MEHREGAN_BIND_HOST === '127.0.0.1'
+      ? process.env.MEHREGAN_BIND_HOST
+      : process.env.MEHREGAN_STANDALONE === '1'
+        ? '127.0.0.1'
+        : '0.0.0.0';
 
   const cleanupRuntimePortFile = () => {
     try {

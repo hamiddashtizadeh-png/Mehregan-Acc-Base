@@ -423,28 +423,66 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
     }
   }, [cartTotalPayable, paymentMethod]);
 
+  const normalizeSalesSearchToken = (text: string) => {
+    const faDigits = '۰۱۲۳۴۵۶۷۸۹';
+    const arDigits = '٠١٢٣٤٥٦٧٨٩';
+    let out = (text || '').trim().toLowerCase();
+    for (let i = 0; i < 10; i++) {
+      out = out.replace(new RegExp(faDigits[i], 'g'), String(i)).replace(new RegExp(arDigits[i], 'g'), String(i));
+    }
+    return out.replace(/ي/g, 'ی').replace(/ك/g, 'ک').replace(/\s+/g, ' ');
+  };
+
+  const getSalesItemStockMeta = (item: ItemRecord) => {
+    const totalStock = Number(item.totalStock ?? item.inventoryOnHand ?? 0);
+    const hasWhStock =
+      Boolean(item.warehouseStocks) &&
+      Object.prototype.hasOwnProperty.call(item.warehouseStocks, posWarehouseId);
+    const warehouseStock = hasWhStock ? Number(item.warehouseStocks![posWarehouseId] ?? 0) : null;
+    const activeStock = warehouseStock !== null ? warehouseStock : totalStock;
+    const minAlert = Number(item.minStockAlert || 0);
+    const unit = item.unitNameFa || 'عدد';
+    const isZero = activeStock <= 0;
+    const isLow = !isZero && activeStock <= minAlert;
+    return { totalStock, warehouseStock, activeStock, unit, isZero, isLow };
+  };
+
   // Search Items Filter: Prioritizes exact barcode matches to the very top
   const filteredSearchItems = useMemo(() => {
     const raw = itemSearchQuery.trim();
     if (!raw) return [];
-    const q = raw.toLowerCase();
+    const q = normalizeSalesSearchToken(raw);
+    const tokens = q.split(' ').filter(Boolean);
 
-    const matches = items.filter(
-      (i) =>
-        (i.barcode && i.barcode.trim().toLowerCase() === q) ||
-        i.titleFa.toLowerCase().includes(q) ||
-        i.itemCode.toLowerCase().includes(q) ||
-        (i.barcode && i.barcode.trim().toLowerCase().includes(q)) ||
-        (i.model && i.model.toLowerCase().includes(q))
-    );
+    const matches = items.filter((i) => {
+      const hay = normalizeSalesSearchToken(
+        [
+          i.titleFa,
+          i.itemCode,
+          i.barcode || '',
+          i.model || '',
+          i.categoryNameFa || '',
+          i.brandName || '',
+        ].join(' ')
+      );
+      return tokens.every((t) => hay.includes(t));
+    });
 
     matches.sort((a, b) => {
-      const aExact = a.barcode && a.barcode.trim().toLowerCase() === q ? 1 : 0;
-      const bExact = b.barcode && b.barcode.trim().toLowerCase() === q ? 1 : 0;
+      const aExact =
+        normalizeSalesSearchToken(a.barcode || '') === q ||
+        normalizeSalesSearchToken(a.itemCode) === q
+          ? 1
+          : 0;
+      const bExact =
+        normalizeSalesSearchToken(b.barcode || '') === q ||
+        normalizeSalesSearchToken(b.itemCode) === q
+          ? 1
+          : 0;
       return bExact - aExact;
     });
 
-    return matches.slice(0, 8);
+    return matches.slice(0, 12);
   }, [itemSearchQuery, items]);
 
   // Handle Add Item to Cart
@@ -1658,6 +1696,7 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                   </div>
                   {filteredSearchItems.map((item, idx) => {
                     const isSelected = selectedSearchIndex === idx;
+                    const stockMeta = getSalesItemStockMeta(item);
                     return (
                       <button
                         key={item.id}
@@ -1667,7 +1706,7 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                           setSelectedSearchIndex(0);
                         }}
                         onMouseEnter={() => setSelectedSearchIndex(idx)}
-                        className={`w-full text-right px-4 py-2.5 transition-all flex items-center justify-between cursor-pointer ${
+                        className={`w-full text-right px-4 py-2.5 transition-all flex items-center justify-between gap-2 cursor-pointer ${
                           isSelected
                             ? 'border-r-4'
                             : 'hover:bg-slate-50 dark:hover:bg-slate-800/50'
@@ -1681,16 +1720,36 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                             : undefined
                         }
                       >
-                        <div>
-                          <p className={`text-xs font-bold ${isSelected ? 'font-black' : 'text-slate-800 dark:text-slate-200'}`} style={isSelected ? { color: 'var(--theme-primary)' } : undefined}>
+                        <div className="min-w-0 flex-1">
+                          <p className={`text-xs font-bold truncate ${isSelected ? 'font-black' : 'text-slate-800 dark:text-slate-200'}`} style={isSelected ? { color: 'var(--theme-primary)' } : undefined}>
                             {item.titleFa}
                           </p>
-                          <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
+                          <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
                             کد: <span className="font-mono">{item.itemCode}</span> {item.model ? `| مدل: ${item.model}` : ''}{' '}
                             {item.barcode ? `| بارکد: ${item.barcode}` : ''}
                           </p>
                         </div>
-                        <div className="text-left shrink-0 flex items-center gap-2.5">
+                        <div className="text-left shrink-0 flex items-center gap-2">
+                          <span
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-bold border ${
+                              stockMeta.isZero
+                                ? 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800'
+                                : stockMeta.isLow
+                                ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800'
+                                : 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
+                            }`}
+                          >
+                            {stockMeta.isZero
+                              ? `ناموجود (۰ ${stockMeta.unit})`
+                              : `موجودی: ${stockMeta.activeStock.toLocaleString('fa-IR')} ${stockMeta.unit}`}
+                            {stockMeta.warehouseStock !== null &&
+                              stockMeta.warehouseStock !== stockMeta.totalStock && (
+                                <span className="opacity-75">
+                                  {' '}
+                                  (کل: {stockMeta.totalStock.toLocaleString('fa-IR')})
+                                </span>
+                              )}
+                          </span>
                           <p className="text-xs font-black font-mono" style={{ color: 'var(--theme-primary)' }}>
                             {formatIrrDisplay(item.salePriceIrr || 0, displayCurrency)}
                           </p>
@@ -1795,35 +1854,51 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
 
                 {showCatalogShortcuts && (
                   <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2 pt-1 max-h-56 overflow-y-auto">
-                    {catalogItems.map((item) => (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => handleAddItemToCart(item)}
-                        className="p-2 bg-slate-50 hover:bg-blue-50/70 border border-slate-200 hover:border-blue-400 rounded-xl text-right transition-all group flex flex-col justify-between cursor-pointer active:scale-98"
-                      >
-                        <div>
-                          <p
-                            className="text-xs font-bold text-slate-900 group-hover:text-blue-700 truncate"
-                            title={item.titleFa}
-                          >
-                            {item.titleFa}
-                          </p>
-                          <p className="text-[10px] text-slate-500 font-mono mt-0.5 truncate">
-                            {item.itemCode} {item.barcode ? `· ${item.barcode}` : ''}
-                          </p>
-                        </div>
-                        <div className="mt-2 pt-1.5 border-t border-slate-200/60 flex items-center justify-between">
-                          <span className="text-[11px] font-black text-blue-700 font-mono">
-                            {irrToDisplayAmount(item.salePriceIrr || 0, displayCurrency).toLocaleString('fa-IR')}{' '}
-                            <span className="text-[9px] font-normal text-slate-500">{currLabel}</span>
-                          </span>
-                          <span className="text-[9px] px-1.5 py-0.5 rounded bg-white text-emerald-700 font-bold border border-slate-200">
-                            + افزودن
-                          </span>
-                        </div>
-                      </button>
-                    ))}
+                    {catalogItems.map((item) => {
+                      const stockMeta = getSalesItemStockMeta(item);
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => handleAddItemToCart(item)}
+                          className="p-2 bg-slate-50 hover:bg-blue-50/70 border border-slate-200 hover:border-blue-400 rounded-xl text-right transition-all group flex flex-col justify-between cursor-pointer active:scale-98"
+                        >
+                          <div>
+                            <div className="flex items-start justify-between gap-1">
+                              <p
+                                className="text-xs font-bold text-slate-900 group-hover:text-blue-700 truncate flex-1"
+                                title={item.titleFa}
+                              >
+                                {item.titleFa}
+                              </p>
+                              <span
+                                className={`text-[9px] font-bold px-1 py-0.2 rounded shrink-0 ${
+                                  stockMeta.isZero
+                                    ? 'bg-rose-100 text-rose-700'
+                                    : stockMeta.isLow
+                                    ? 'bg-amber-100 text-amber-700'
+                                    : 'bg-emerald-100 text-emerald-700'
+                                }`}
+                              >
+                                {stockMeta.isZero ? '۰' : stockMeta.activeStock.toLocaleString('fa-IR')}
+                              </span>
+                            </div>
+                            <p className="text-[10px] text-slate-500 font-mono mt-0.5 truncate">
+                              {item.itemCode} {item.barcode ? `· ${item.barcode}` : ''}
+                            </p>
+                          </div>
+                          <div className="mt-2 pt-1.5 border-t border-slate-200/60 flex items-center justify-between">
+                            <span className="text-[11px] font-black text-blue-700 font-mono">
+                              {irrToDisplayAmount(item.salePriceIrr || 0, displayCurrency).toLocaleString('fa-IR')}{' '}
+                              <span className="text-[9px] font-normal text-slate-500">{currLabel}</span>
+                            </span>
+                            <span className="text-[9px] px-1.5 py-0.5 rounded bg-white text-emerald-700 font-bold border border-slate-200">
+                              + افزودن
+                            </span>
+                          </div>
+                        </button>
+                      );
+                    })}
                   </div>
                 )}
               </div>
@@ -1999,23 +2074,30 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                 <>
                   {/* MOBILE VIEW (< lg): Touch-Ergonomic InvoiceItemCards */}
                   <div className="block lg:hidden p-3 space-y-3 bg-slate-50/50 dark:bg-slate-950/20 pb-28 sm:pb-32">
-                    {cartLines.map((line, idx) => (
-                      <InvoiceItemCard
-                        key={idx}
-                        line={line}
-                        index={idx}
-                        displayCurrency={displayCurrency}
-                        onUpdateQuantity={(i, qty) => handleUpdateCartLine(i, 'quantity', qty)}
-                        onUpdatePrice={(i, prcDisplay) =>
-                          handleUpdateCartLine(i, 'unitPriceIrr', displayAmountToIrr(prcDisplay, displayCurrency))
-                        }
-                        onUpdateDiscount={(i, dscDisplay) =>
-                          handleUpdateCartLine(i, 'discountIrr', displayAmountToIrr(dscDisplay, displayCurrency))
-                        }
-                        onRemove={handleRemoveFromCart}
-                        onOpenSerialPicker={(i) => setSerialPickerLineIndex(i)}
-                      />
-                    ))}
+                    {cartLines.map((line, idx) => {
+                      const matchedItem = items.find((it) => it.id === line.itemId);
+                      const availableStock = matchedItem
+                        ? getSalesItemStockMeta(matchedItem).activeStock
+                        : null;
+                      return (
+                        <InvoiceItemCard
+                          key={idx}
+                          line={line}
+                          index={idx}
+                          displayCurrency={displayCurrency}
+                          availableStock={availableStock}
+                          onUpdateQuantity={(i, qty) => handleUpdateCartLine(i, 'quantity', qty)}
+                          onUpdatePrice={(i, prcDisplay) =>
+                            handleUpdateCartLine(i, 'unitPriceIrr', displayAmountToIrr(prcDisplay, displayCurrency))
+                          }
+                          onUpdateDiscount={(i, dscDisplay) =>
+                            handleUpdateCartLine(i, 'discountIrr', displayAmountToIrr(dscDisplay, displayCurrency))
+                          }
+                          onRemove={handleRemoveFromCart}
+                          onOpenSerialPicker={(i) => setSerialPickerLineIndex(i)}
+                        />
+                      );
+                    })}
                   </div>
 
                   {/* DESKTOP VIEW (>= lg): Organized Fixed-Layout Resizable Data Table */}
@@ -2099,6 +2181,13 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                         {cartLines.map((line, idx) => {
                           const lineNet =
                             (line.unitPriceIrr - line.discountIrr) * line.quantity + line.vatAmountIrr;
+                          const matchedItem = items.find((it) => it.id === line.itemId);
+                          const stockMeta = matchedItem ? getSalesItemStockMeta(matchedItem) : null;
+                          const isOverStock =
+                            Boolean(stockMeta) &&
+                            !line.skipInventoryMovement &&
+                            !line.isService &&
+                            line.quantity > stockMeta!.activeStock;
 
                           return (
                             <tr
@@ -2120,6 +2209,20 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                                 {cartVisibleCols.itemCodeMeta && (
                                   <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-slate-400 font-mono mt-1">
                                     <span>کد: {line.itemCode}</span>
+                                    {stockMeta && !line.skipInventoryMovement && !line.isService && (
+                                      <span
+                                        className={`font-sans px-1.5 py-0.2 rounded font-bold border ${
+                                          stockMeta.isZero
+                                            ? 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800'
+                                            : isOverStock
+                                            ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border-amber-300 dark:border-amber-700'
+                                            : 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
+                                        }`}
+                                      >
+                                        موجودی: {stockMeta.activeStock.toLocaleString('fa-IR')} {stockMeta.unit}
+                                        {isOverStock ? ' (بیش از موجودی!)' : ''}
+                                      </span>
+                                    )}
                                     {line.isService && (
                                       <span className="font-sans px-1.5 py-0.2 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 font-bold">
                                         خدمات / بدون خروج انبار

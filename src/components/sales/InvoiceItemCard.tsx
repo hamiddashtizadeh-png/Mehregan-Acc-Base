@@ -25,9 +25,10 @@ export interface CartLine {
 }
 
 export interface InvoiceItemCardProps {
-  line: CartLine;
+  line: CartLine & { skipInventoryMovement?: boolean; isService?: boolean };
   index: number;
   displayCurrency?: DisplayCurrencyMode;
+  availableStock?: number | null;
   onUpdateQuantity: (index: number, quantity: number) => void;
   onUpdatePrice: (index: number, priceDisplay: number) => void;
   onUpdateDiscount: (index: number, discountDisplay: number) => void;
@@ -39,6 +40,7 @@ export const InvoiceItemCard: React.FC<InvoiceItemCardProps> = ({
   line,
   index,
   displayCurrency = 'IRT',
+  availableStock = null,
   onUpdateQuantity,
   onUpdatePrice,
   onUpdateDiscount,
@@ -50,6 +52,11 @@ export const InvoiceItemCard: React.FC<InvoiceItemCardProps> = ({
   const lineNetDisplay = irrToDisplayAmount(lineNetIrr, displayCurrency);
   const unitPriceDisplay = irrToDisplayAmount(line.unitPriceIrr, displayCurrency);
   const discountDisplay = irrToDisplayAmount(line.discountIrr, displayCurrency);
+  const isOverStock =
+    availableStock !== null &&
+    !line.skipInventoryMovement &&
+    !line.isService &&
+    line.quantity > availableStock;
   void displayAmountToIrr;
 
   return (
@@ -70,8 +77,22 @@ export const InvoiceItemCard: React.FC<InvoiceItemCardProps> = ({
             <h4 className="font-black text-xs sm:text-sm text-slate-900 dark:text-slate-100 truncate">
               {line.itemTitleFa}
             </h4>
-            <div className="flex items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400 font-mono mt-0.5">
+            <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400 font-mono mt-0.5">
               <span>کد: {line.itemCode}</span>
+              {availableStock !== null && !line.skipInventoryMovement && !line.isService && (
+                <span
+                  className={`font-sans px-1.5 py-0.2 rounded font-bold border ${
+                    availableStock <= 0
+                      ? 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800'
+                      : isOverStock
+                      ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border-amber-300 dark:border-amber-700'
+                      : 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
+                  }`}
+                >
+                  موجودی: {availableStock.toLocaleString('fa-IR')} {line.unitNameFa || 'عدد'}
+                  {isOverStock ? ' (بیش از موجودی!)' : ''}
+                </span>
+              )}
               {line.isSerialized && (
                 <Badge variant="purple" size="sm" className="font-sans">
                   سریال‌دار

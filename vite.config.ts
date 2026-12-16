@@ -71,6 +71,10 @@ export default defineConfig(() => {
           globIgnores: ['**/assets/aistudio/*.pdf', '**/assets/aistudio/*.json', '**/assets/aistudio/*.txt'],
           runtimeCaching: [
             {
+              urlPattern: ({ url }) => url.pathname.startsWith('/api/'),
+              handler: 'NetworkOnly',
+            },
+            {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
               handler: 'CacheFirst',
               options: {
@@ -102,7 +106,7 @@ export default defineConfig(() => {
         },
         devOptions: {
           enabled: true,
-          type: 'module',
+          type: 'classic',
         },
       }),
     ],

@@ -273,18 +273,45 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
   const totalLiquidityIrr = totalBankBalanceIrr + totalCashBalanceIrr;
 
-  // Receivables & Payables
-  const { totalReceivablesIrr, totalPayablesIrr } = useMemo(() => {
+  // Receivables & Payables (separate genuine supplier debt from installer wages / customer advance credits)
+  const {
+    totalReceivablesIrr,
+    totalSupplierPayablesIrr,
+    supplierCreditorsCount,
+    totalInstallerPayablesIrr,
+    installerCreditorsCount,
+  } = useMemo(() => {
     let recv = 0;
-    let pay = 0;
+    let supplierPay = 0;
+    let supplierCount = 0;
+    let installerPay = 0;
+    let installerCount = 0;
     parties.forEach((p) => {
       const bal = p.transactionsSummary?.netBalanceIrr ?? Number((p as any).currentBalanceIrr) ?? 0;
-      // Negative netBalanceIrr indicates customer debt (مطالبات ما از مشتری)
-      // Positive netBalanceIrr indicates supplier credit (بدهی ما به تأمین‌کننده)
-      if (bal < 0) recv += Math.abs(bal);
-      else if (bal > 0) pay += bal;
+      const isSupplier = p.primaryType === 'SUPPLIER' || Boolean(p.roles?.includes('SUPPLIER'));
+      const isInstallerOnly =
+        !isSupplier && (p.primaryType === 'INSTALLER' || Boolean(p.roles?.includes('INSTALLER')));
+      // Negative netBalanceIrr indicates debtor (مطالبات ما از طرف حساب)
+      // Positive netBalanceIrr indicates creditor (بستانکاری طرف حساب از ما)
+      if (bal < 0) {
+        recv += Math.abs(bal);
+      } else if (bal > 0) {
+        if (isSupplier) {
+          supplierPay += bal;
+          supplierCount += 1;
+        } else if (isInstallerOnly) {
+          installerPay += bal;
+          installerCount += 1;
+        }
+      }
     });
-    return { totalReceivablesIrr: recv, totalPayablesIrr: pay };
+    return {
+      totalReceivablesIrr: recv,
+      totalSupplierPayablesIrr: supplierPay,
+      supplierCreditorsCount: supplierCount,
+      totalInstallerPayablesIrr: installerPay,
+      installerCreditorsCount: installerCount,
+    };
   }, [parties]);
 
   // Cheques calculations
@@ -401,18 +428,33 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       });
     }
 
-    // Accounts payable to suppliers
-    if (totalPayablesIrr > 0) {
+    // Accounts payable to suppliers (genuine suppliers only)
+    if (totalSupplierPayablesIrr > 0) {
       list.push({
         id: 'ACCOUNTS_PAYABLE',
         titleFa: 'بدهی به تأمین‌کنندگان کالا',
-        count: parties.filter((p) => (p.transactionsSummary?.netBalanceIrr ?? 0) > 0).length || 1,
-        amountToman: irrToDisplayAmount(totalPayablesIrr, displayCurrency),
-        descriptionFa: 'مانده‌حساب بستانکاری طرف‌حساب‌های خرید و سررسید فاکتورهای تدارکات',
+        count: supplierCreditorsCount || 1,
+        amountToman: irrToDisplayAmount(totalSupplierPayablesIrr, displayCurrency),
+        descriptionFa: 'مانده‌حساب بستانکاری تأمین‌کنندگان خرید و سررسید فاکتورهای تدارکات',
         urgency: 'MEDIUM',
         targetTab: 'TREASURY',
         actionLabelFa: 'ثبت پرداخت و تسویه تدارکات',
-        badgeText: 'تعهدات مالی',
+        badgeText: 'تعهدات خرید',
+      });
+    }
+
+    // Accounts payable to installers (wages/commissions, separated from supplier debt)
+    if (totalInstallerPayablesIrr > 0) {
+      list.push({
+        id: 'INSTALLER_PAYABLES',
+        titleFa: 'مطالبات و اجرت نصابان',
+        count: installerCreditorsCount || 1,
+        amountToman: irrToDisplayAmount(totalInstallerPayablesIrr, displayCurrency),
+        descriptionFa: 'مانده دستمزد و بستانکاری پیمانکاران و نصابان پروژه',
+        urgency: 'NORMAL',
+        targetTab: 'INSTALLATION',
+        actionLabelFa: 'تسویه و مدیریت نصابان',
+        badgeText: 'اجرت نصب',
       });
     }
 
@@ -425,8 +467,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     installationJobs,
     projects,
     features.enableInstallationServices,
-    totalPayablesIrr,
-    parties,
+    totalSupplierPayablesIrr,
+    supplierCreditorsCount,
+    totalInstallerPayablesIrr,
+    installerCreditorsCount,
     displayCurrency,
   ]);
 
@@ -665,7 +709,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <div className="bg-slate-800/60 p-2 rounded-xl">
               <span className="text-[10px] text-slate-400 block">بدهی تأمین</span>
               <span className="font-mono font-black text-rose-300 text-xs tabular-nums block mt-0.5">
-                {irrToDisplayAmount(totalPayablesIrr, displayCurrency).toLocaleString('fa-IR')} <span className="text-[9px] font-normal">{currShort}</span>
+                {irrToDisplayAmount(totalSupplierPayablesIrr, displayCurrency).toLocaleString('fa-IR')} <span className="text-[9px] font-normal">{currShort}</span>
               </span>
             </div>
           </div>
@@ -1682,7 +1726,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   unit={currLabel}
                   icon={<Users className="w-5 h-5" />}
                   color="rose"
-                  subtitle={`بدهی تأمین‌کننده: ${formatIrrDisplay(totalPayablesIrr, displayCurrency)}`}
+                  subtitle={`بدهی تأمین‌کننده: ${formatIrrDisplay(totalSupplierPayablesIrr, displayCurrency)}`}
                   actionLabel="صورت‌حساب اشخاص"
                   onClick={() => onNavigateTab('PARTIES')}
                   className={activePerspective === 'SALES' || activePerspective === 'ALL' ? '' : 'opacity-60'}

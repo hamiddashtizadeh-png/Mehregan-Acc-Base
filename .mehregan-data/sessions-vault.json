@@ -1,16 +1,60 @@
 [
   {
-    "sessionId": "81620e79aa876546699c09b305d611b1981d5bd995a33a96cf93de37c018de39",
+    "sessionId": "e773168581a0abf1f2ece70926e46278a9305771f8a601b9e8995b5be1660854",
     "userId": 1,
     "username": "admin",
     "roleCodes": [
       "OWNER"
     ],
-    "ip": "108.181.133.223",
-    "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
-    "csrfToken": "36cdc5eaf83018c3f24915253111f1c212598382c75a073ad11704a681284fe2",
-    "createdAt": 1795883105733,
-    "lastActiveAt": 1795883105733,
-    "expiresAt": 1795969505733
+    "ip": "213.139.73.91",
+    "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36",
+    "csrfToken": "e84301e6fc3fec7567451defd0fec6cc14abe89b8d049e422b6ccbf8d15199c0",
+    "createdAt": 1797405576539,
+    "lastActiveAt": 1797405599742,
+    "expiresAt": 1797491999742
+  },
+  {
+    "sessionId": "b4880af4aba4ed188d3e96d45152ef2b9c0394a97a50fc6680ae837fbc293fb0",
+    "userId": 1,
+    "username": "admin",
+    "roleCodes": [
+      "OWNER"
+    ],
+    "ip": "127.0.0.1",
+    "userAgent": "node",
+    "csrfToken": "449e6289e2cae614523eb4f81ca74f10fc248cb82843ff5fe3cf2444706526ec",
+    "createdAt": 1797405600204,
+    "lastActiveAt": 1797405600266,
+    "expiresAt": 1797492000266
+  },
+  {
+    "sessionId": "d3432ce32bed358c79b98822c6e79dacf3184f306e808f35be1834a770e4c4e6",
+    "userId": 1,
+    "username": "admin",
+    "roleCodes": [
+      "OWNER"
+    ],
+    "installerPartyId": null,
+    "ip": "127.0.0.1",
+    "userAgent": "node",
+    "csrfToken": "748ccc30249c841a08562163b012fa0c7651919562e06661dfa696a9fbcd6244",
+    "createdAt": 1797405652278,
+    "lastActiveAt": 1797405652512,
+    "expiresAt": 1797492052512
+  },
+  {
+    "sessionId": "d2299b6907c0d3e6972dba09ff4efd64a4f8ed703c2a7574e9d2e7c161d533b5",
+    "userId": 1,
+    "username": "admin",
+    "roleCodes": [
+      "OWNER"
+    ],
+    "installerPartyId": null,
+    "ip": "127.0.0.1",
+    "userAgent": "node",
+    "csrfToken": "aece8d1ab307d81877557275f5bff8c3c8a829f529034171ac905cd417a96e79",
+    "createdAt": 1797405811433,
+    "lastActiveAt": 1797405811686,
+    "expiresAt": 1797492211686
   }
 ]

@@ -237,20 +237,22 @@ export const Topbar: React.FC<TopbarProps> = ({
             </span>
           </button>
 
-          {/* 2.6 Offline+Online Voice Assistant Trigger */}
-          <button
-            type="button"
-            onClick={() =>
-              window.dispatchEvent(
-                new CustomEvent('open-mehregan-voice-assistant', { detail: { startListening: true } })
-              )
-            }
-            className="flex items-center gap-1.5 bg-gradient-to-r from-indigo-50 to-cyan-50 dark:from-indigo-950/40 dark:to-cyan-950/40 hover:from-indigo-100 hover:to-cyan-100 text-indigo-800 dark:text-indigo-200 border border-indigo-200/80 dark:border-indigo-800 px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-black transition-all cursor-pointer shadow-2xs"
-            title="دستیار صوتی هوشمند مهرگان (پشتیبانی آفلاین و آنلاین · Alt+M)"
-          >
-            <Mic className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
-            <span className="hidden sm:inline">دستیار صوتی</span>
-          </button>
+          {/* 2.6 Offline+Online Voice Assistant Trigger (Mobile only, hidden on Windows desktop) */}
+          {!(typeof window !== 'undefined' && Boolean((window as any).mehreganDesktop?.isDesktop)) && (
+            <button
+              type="button"
+              onClick={() =>
+                window.dispatchEvent(
+                  new CustomEvent('open-mehregan-voice-assistant', { detail: { startListening: true } })
+                )
+              }
+              className="flex md:hidden items-center gap-1.5 bg-gradient-to-r from-indigo-50 to-cyan-50 dark:from-indigo-950/40 dark:to-cyan-950/40 hover:from-indigo-100 hover:to-cyan-100 text-indigo-800 dark:text-indigo-200 border border-indigo-200/80 dark:border-indigo-800 px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-black transition-all cursor-pointer shadow-2xs"
+              title="دستیار صوتی هوشمند مهرگان (مخصوص موبایل)"
+            >
+              <Mic className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
+              <span className="hidden sm:inline">دستیار صوتی</span>
+            </button>
+          )}
 
           {/* 3. Action Inbox Trigger with Urgent Count Badge */}
           <button

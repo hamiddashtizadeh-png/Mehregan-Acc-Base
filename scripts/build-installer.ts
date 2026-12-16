@@ -103,15 +103,24 @@ for (const iconName of ['mehregan.ico', 'favicon.ico', 'pwa-192x192.png']) {
 
 // Copy Clean 1-Click Root Launchers and Guides
 const rootWinBatchFiles = [
+  'Mehregan-Setup-Wizard.bat',
   'SETUP_MEHREGAN.bat',
   'START_MEHREGAN.bat',
+  'Build-App-EXE.bat',
   'BACKUP_DATA.bat',
   'electron-main.cjs',
+  'electron-builder.json',
 ];
 for (const batFile of rootWinBatchFiles) {
   if (fs.existsSync(path.join(ROOT_DIR, batFile))) {
     fs.copyFileSync(path.join(ROOT_DIR, batFile), path.join(PACKAGE_DIR, batFile));
   }
+}
+const srcElectronDir = path.join(ROOT_DIR, 'electron');
+if (fs.existsSync(srcElectronDir)) {
+  const pkgElectronDir = path.join(PACKAGE_DIR, 'electron');
+  fs.mkdirSync(pkgElectronDir, { recursive: true });
+  copyRecursive(srcElectronDir, pkgElectronDir);
 }
 if (fs.existsSync(path.join(ROOT_DIR, 'START_MEHREGAN.sh'))) {
   fs.copyFileSync(path.join(ROOT_DIR, 'START_MEHREGAN.sh'), path.join(PACKAGE_DIR, 'START_MEHREGAN.sh'));
@@ -124,12 +133,20 @@ if (fs.existsSync(path.join(ROOT_DIR, 'README_FA.md'))) {
 // Copy Key Source & Manifest Files
 fs.copyFileSync(path.join(ROOT_DIR, 'server.ts'), path.join(PACKAGE_DIR, 'server.ts'));
 fs.copyFileSync(path.join(ROOT_DIR, 'package.json'), path.join(PACKAGE_DIR, 'package.json'));
+if (fs.existsSync(path.join(ROOT_DIR, 'vite.config.ts'))) {
+  fs.copyFileSync(path.join(ROOT_DIR, 'vite.config.ts'), path.join(PACKAGE_DIR, 'vite.config.ts'));
+}
 fs.copyFileSync(path.join(ROOT_DIR, '.env.example'), path.join(PACKAGE_DIR, '.env.example'));
 
-// Copy src/server for runtime execution
+// Copy src/server and scripts/init-db.ts for runtime execution & setup DB verification
 const pkgServerDir = path.join(PACKAGE_DIR, 'src', 'server');
 fs.mkdirSync(pkgServerDir, { recursive: true });
 copyRecursive(path.join(ROOT_DIR, 'src', 'server'), pkgServerDir);
+const pkgScriptsDir = path.join(PACKAGE_DIR, 'scripts');
+fs.mkdirSync(pkgScriptsDir, { recursive: true });
+if (fs.existsSync(path.join(ROOT_DIR, 'scripts', 'init-db.ts'))) {
+  fs.copyFileSync(path.join(ROOT_DIR, 'scripts', 'init-db.ts'), path.join(pkgScriptsDir, 'init-db.ts'));
+}
 
 // 3. Bundled Runtime Setup
 console.log('\n۳. پیکربندی Runtime تعبیه‌شده در بسته نصبی (Zero External Node Dependency)...');

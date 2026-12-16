@@ -22,7 +22,13 @@ import {
   FoundationDataResponse,
   LocalBackupFileInfo,
 } from '../types/foundation';
-import { apiFetch } from '../utils/apiClient';
+import {
+  apiFetch,
+  formatFetchErrorMessageFa,
+  isFileProtocolRuntime,
+  isNetworkFetchError,
+} from '../utils/apiClient';
+import { buildOfflineDatabaseBackup } from '../utils/offlineBackupRestore';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 import { ensureLocalFactoraSyncedBeforeBackup } from '../addons/mehregan-invoice/utils/factoraStorageSync';
 import {
@@ -117,7 +123,14 @@ export const AutoBackupPanel: React.FC<AutoBackupPanelProps> = ({
   } | null>(null);
   const [isDeletingFile, setIsDeletingFile] = useState(false);
 
+  const isOfflineStandalone =
+    foundationData.connection?.connectionStatus === 'OFFLINE_STANDALONE';
+
   const loadLocalBackupStatus = useCallback(async () => {
+    if (isOfflineStandalone) {
+      setIsLoadingLocalFiles(false);
+      return;
+    }
     setIsLoadingLocalFiles(true);
     try {
       const res = await apiFetch('/api/settings/auto-backup');
@@ -132,7 +145,7 @@ export const AutoBackupPanel: React.FC<AutoBackupPanelProps> = ({
     } finally {
       setIsLoadingLocalFiles(false);
     }
-  }, []);
+  }, [isOfflineStandalone]);
 
   const loadDriveFiles = useCallback(
     async (folderName?: string, folderId?: string | null) => {
@@ -192,6 +205,13 @@ export const AutoBackupPanel: React.FC<AutoBackupPanelProps> = ({
 
   const handleSaveAutoConfig = async (nextConfig?: AutoBackupConfig) => {
     const payload = nextConfig || config;
+    if (isOfflineStandalone) {
+      onFeedback({
+        type: 'SUCCESS',
+        textFa: 'در حالت آفلاین مستقل می‌توانید از دکمه «پشتیبان‌گیری فوری همین الان» برای دانلود فایل بکاپ JSON استفاده کنید.',
+      });
+      return;
+    }
     setIsSavingConfig(true);
     try {
       const res = await apiFetch('/api/settings/auto-backup', {
@@ -211,7 +231,7 @@ export const AutoBackupPanel: React.FC<AutoBackupPanelProps> = ({
     } catch (err: unknown) {
       onFeedback({
         type: 'ERROR',
-        textFa: err instanceof Error ? err.message : 'خطا در ذخیره تنظیمات پشتیبان‌گیری خودکار.',
+        textFa: formatFetchErrorMessageFa(err, 'خطا در ذخیره تنظیمات پشتیبان‌گیری خودکار.'),
       });
     } finally {
       setIsSavingConfig(false);
@@ -256,8 +276,30 @@ export const AutoBackupPanel: React.FC<AutoBackupPanelProps> = ({
   const handleRunBackupNow = async () => {
     setIsRunningBackupNow(true);
     try {
-      await ensureLocalFactoraSyncedBeforeBackup(foundationData?.mehreganInvoiceData);
+      if (!isOfflineStandalone) {
+        await ensureLocalFactoraSyncedBeforeBackup(foundationData?.mehreganInvoiceData);
+      }
       if (config.destination === 'HARD_DISK') {
+        if (isOfflineStandalone) {
+          const offlineBackup = buildOfflineDatabaseBackup(foundationData);
+          const jsonText = JSON.stringify(offlineBackup, null, 2);
+          const blob = new Blob([jsonText], { type: 'application/json;charset=utf-8' });
+          const url = URL.createObjectURL(blob);
+          const dateStamp = new Date().toISOString().slice(0, 10);
+          const fileName = `mehregan-backup-${dateStamp}.json`;
+          const link = document.createElement('a');
+          link.href = url;
+          link.download = fileName;
+          document.body.appendChild(link);
+          link.click();
+          document.body.removeChild(link);
+          URL.revokeObjectURL(url);
+          onFeedback({
+            type: 'SUCCESS',
+            textFa: `در حالت آفلاین دسکتاپ، فایل پشتیبان (${fileName}) مستقیم دانلود شد.`,
+          });
+          return;
+        }
         // Ensure latest subfolder/retention settings are saved first
         await apiFetch('/api/settings/auto-backup', {
           method: 'PUT',
@@ -283,40 +325,62 @@ export const AutoBackupPanel: React.FC<AutoBackupPanelProps> = ({
         if (!getCachedGoogleDriveToken()) {
           throw new Error('ابتدا با دکمه «ورود با حساب گوگل» به گوگل درایو متصل شوید.');
         }
-        const backupRes = await apiFetch('/api/settings/backup');
-        const backupData = await backupRes.json();
-        if (!backupRes.ok || !backupData?.ok || !backupData.backup) {
-          throw new Error(backupData?.messageFa || 'خطا در تهیه خروجی دیتابیس.');
+        let backupObj: unknown;
+        if (isOfflineStandalone) {
+          backupObj = buildOfflineDatabaseBackup(foundationData);
+        } else {
+          try {
+            const backupRes = await apiFetch('/api/settings/backup');
+            const backupData = await backupRes.json();
+            if (!backupRes.ok || !backupData?.ok || !backupData.backup) {
+              throw new Error(backupData?.messageFa || 'خطا در تهیه خروجی دیتابیس.');
+            }
+            backupObj = backupData.backup;
+          } catch (fetchErr: unknown) {
+            if (isFileProtocolRuntime() && isNetworkFetchError(fetchErr)) {
+              backupObj = buildOfflineDatabaseBackup(foundationData);
+            } else {
+              throw fetchErr;
+            }
+          }
         }
         const uploaded = await uploadBackupToGoogleDrive(
-          backupData.backup,
+          backupObj,
           config.googleDriveFolderName || 'Mehregan_ERP_Backups',
           config.googleDriveFolderId
         );
         const messageFa = `فایل پشتیبان (${uploaded.fileName}) با موفقیت در گوگل درایو ذخیره شد.`;
-        const recRes = await apiFetch('/api/settings/auto-backup/record-external', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            status: 'SUCCESS',
-            destination: 'GOOGLE_DRIVE',
-            fileName: uploaded.fileName,
-            googleDriveFolderId: uploaded.folderId,
-            messageFa,
-            isAuto: false,
-          }),
-        });
-        const recData = await recRes.json();
-        if (recData?.config) setConfig(recData.config);
+        if (!isOfflineStandalone) {
+          try {
+            const recRes = await apiFetch('/api/settings/auto-backup/record-external', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                status: 'SUCCESS',
+                destination: 'GOOGLE_DRIVE',
+                fileName: uploaded.fileName,
+                googleDriveFolderId: uploaded.folderId,
+                messageFa,
+                isAuto: false,
+              }),
+            });
+            const recData = await recRes.json();
+            if (recData?.config) setConfig(recData.config);
+          } catch {
+            // non-fatal
+          }
+        }
         setArchiveTab('GOOGLE_DRIVE');
         await loadDriveFiles(config.googleDriveFolderName, uploaded.folderId);
         onFeedback({ type: 'SUCCESS', textFa: messageFa });
-        await onRefresh();
+        if (!isOfflineStandalone) {
+          await onRefresh();
+        }
       }
     } catch (err: unknown) {
       onFeedback({
         type: 'ERROR',
-        textFa: err instanceof Error ? err.message : 'خطا در اجرای پشتیبان‌گیری.',
+        textFa: formatFetchErrorMessageFa(err, 'خطا در اجرای پشتیبان‌گیری.'),
       });
     } finally {
       setIsRunningBackupNow(false);

@@ -26,6 +26,13 @@ import {
 } from '../utils/voiceCommandEngine';
 import { AgentMessage, format3Digit } from '../utils/agentEngine';
 import { normalizePersianText } from '../utils/persianOcrParser';
+import {
+  apiFetch,
+  formatFetchErrorMessageFa,
+  isFileProtocolRuntime,
+  isNetworkFetchError,
+} from '../utils/apiClient';
+import { buildOfflineDatabaseBackup } from '../utils/offlineBackupRestore';
 
 interface VoiceLogEntry {
   id: string;
@@ -62,6 +69,14 @@ export const VoiceAssistantWidget: React.FC<VoiceAssistantWidgetProps> = ({
   const [isOnline, setIsOnline] = useState<boolean>(() =>
     typeof navigator !== 'undefined' ? navigator.onLine : true
   );
+  const [isMobileVoiceAllowed, setIsMobileVoiceAllowed] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    const isWindowsDesktop = Boolean((window as any).mehreganDesktop?.isDesktop);
+    if (isWindowsDesktop) return false;
+    return typeof window.matchMedia === 'function'
+      ? window.matchMedia('(max-width: 767px)').matches
+      : window.innerWidth < 768;
+  });
 
   // Pending financial confirmation (expenses, receipts, invoices from agentEngine)
   const [pendingConfirmAgent, setPendingConfirmAgent] = useState<AgentMessage | null>(null);
@@ -111,8 +126,45 @@ export const VoiceAssistantWidget: React.FC<VoiceAssistantWidgetProps> = ({
     }
   }, [logs, isOpen, isMinimized, interimText, pendingConfirmAgent]);
 
-  // Global triggers (Topbar button & Alt+V / Ctrl+Shift+V shortcut)
+  // Restrict voice assistant exclusively to mobile viewports (never on Windows desktop / wide desktop screens)
   useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if ((window as any).mehreganDesktop?.isDesktop) {
+      setIsMobileVoiceAllowed(false);
+      return;
+    }
+    const mq =
+      typeof window.matchMedia === 'function' ? window.matchMedia('(max-width: 767px)') : null;
+    const syncViewport = () => {
+      setIsMobileVoiceAllowed(mq ? mq.matches : window.innerWidth < 768);
+    };
+    syncViewport();
+    if (mq && typeof mq.addEventListener === 'function') {
+      mq.addEventListener('change', syncViewport);
+      return () => mq.removeEventListener('change', syncViewport);
+    }
+    window.addEventListener('resize', syncViewport);
+    return () => window.removeEventListener('resize', syncViewport);
+  }, []);
+
+  // Global triggers (Mobile Topbar button & shortcut — disabled on Windows/Desktop)
+  useEffect(() => {
+    if (!isMobileVoiceAllowed) {
+      setIsOpen(false);
+      if (recognitionRef.current) {
+        try {
+          recognitionRef.current.onend = null;
+          recognitionRef.current.stop();
+        } catch {
+          // ignore
+        }
+        recognitionRef.current = null;
+      }
+      setIsListening(false);
+      setInterimText('');
+      return;
+    }
+
     const openHandler = (e?: Event) => {
       setIsOpen(true);
       setIsMinimized(false);
@@ -135,7 +187,7 @@ export const VoiceAssistantWidget: React.FC<VoiceAssistantWidgetProps> = ({
       window.removeEventListener('open-mehregan-voice-assistant', openHandler);
       window.removeEventListener('keydown', keyHandler);
     };
-  }, []);
+  }, [isMobileVoiceAllowed]);
 
   const appendLog = useCallback((role: VoiceLogEntry['role'], text: string, badgeFa?: string) => {
     setLogs((prev) => [
@@ -353,12 +405,26 @@ export const VoiceAssistantWidget: React.FC<VoiceAssistantWidgetProps> = ({
   // Trigger DB Backup Download directly via voice
   const triggerBackupDownload = useCallback(async () => {
     try {
-      const res = await fetch('/api/settings/backup');
-      const data = await res.json();
-      if (!res.ok || !data.ok || !data.backup) {
-        throw new Error(data.messageFa || 'خطا در دریافت فایل پشتیبان');
+      let backupObj: unknown;
+      if (foundationData?.connection?.connectionStatus === 'OFFLINE_STANDALONE') {
+        backupObj = buildOfflineDatabaseBackup(foundationData);
+      } else {
+        try {
+          const res = await apiFetch('/api/settings/backup');
+          const data = await res.json();
+          if (!res.ok || !data.ok || !data.backup) {
+            throw new Error(data.messageFa || 'خطا در دریافت فایل پشتیبان');
+          }
+          backupObj = data.backup;
+        } catch (fetchErr) {
+          if (foundationData && isFileProtocolRuntime() && isNetworkFetchError(fetchErr)) {
+            backupObj = buildOfflineDatabaseBackup(foundationData);
+          } else {
+            throw fetchErr;
+          }
+        }
       }
-      const jsonText = JSON.stringify(data.backup, null, 2);
+      const jsonText = JSON.stringify(backupObj, null, 2);
       const blob = new Blob([jsonText], { type: 'application/json;charset=utf-8' });
       const url = URL.createObjectURL(blob);
       const dateStamp = new Date().toISOString().slice(0, 10);
@@ -371,9 +437,9 @@ export const VoiceAssistantWidget: React.FC<VoiceAssistantWidgetProps> = ({
       URL.revokeObjectURL(url);
       appendLog('ASSISTANT', `فایل پشتیبان (${a.download}) با موفقیت دانلود شد.`, 'بکاپ');
     } catch (err) {
-      appendLog('SYSTEM', err instanceof Error ? err.message : 'خطا در دانلود فایل پشتیبان');
+      appendLog('SYSTEM', formatFetchErrorMessageFa(err, 'خطا در دانلود فایل پشتیبان'));
     }
-  }, [appendLog]);
+  }, [appendLog, foundationData]);
 
   // Execute VoiceCommandExecutionPlan across the ERP app
   const executePlan = useCallback(
@@ -705,15 +771,19 @@ export const VoiceAssistantWidget: React.FC<VoiceAssistantWidgetProps> = ({
           { label: 'بکاپ بگیر', cmd: 'فایل پشتیبان دانلود کن' },
         ];
 
+  if (!isMobileVoiceAllowed) {
+    return null;
+  }
+
   return (
     <>
-      {/* Sleek Floating Voice Trigger Orb when minimized or closed */}
+      {/* Sleek Floating Voice Trigger Orb when minimized or closed (Mobile only) */}
       {!isOpen && (
         <button
           type="button"
           onClick={() => setIsOpen(true)}
-          title="دستیار صوتی هوشمند مهرگان (Alt+M)"
-          className="fixed bottom-20 md:bottom-6 left-4 sm:left-6 z-40 group flex items-center gap-2.5 bg-gradient-to-l from-cyan-600 via-sky-600 to-indigo-700 hover:from-cyan-500 hover:to-indigo-600 text-white px-4 py-3 rounded-2xl shadow-xl shadow-cyan-900/25 border border-cyan-400/30 transition-all duration-200 hover:scale-[1.03] active:scale-95 cursor-pointer"
+          title="دستیار صوتی هوشمند مهرگان"
+          className="md:hidden fixed bottom-20 left-4 z-40 group flex items-center gap-2.5 bg-gradient-to-l from-cyan-600 via-sky-600 to-indigo-700 hover:from-cyan-500 hover:to-indigo-600 text-white px-3.5 py-3 rounded-2xl shadow-xl shadow-cyan-900/25 border border-cyan-400/30 transition-all duration-200 hover:scale-[1.03] active:scale-95 cursor-pointer"
         >
           <div className="relative flex items-center justify-center">
             <Mic className="w-5 h-5" />
@@ -734,11 +804,11 @@ export const VoiceAssistantWidget: React.FC<VoiceAssistantWidgetProps> = ({
         </button>
       )}
 
-      {/* Main Voice Commander HUD */}
+      {/* Main Voice Commander HUD (Mobile only) */}
       {isOpen && (
         <div
           dir="rtl"
-          className={`fixed bottom-20 md:bottom-5 left-3 right-3 sm:right-auto sm:left-5 z-50 ${
+          className={`md:hidden fixed bottom-20 left-3 right-3 sm:right-auto sm:left-5 z-50 ${
             isMinimized ? 'sm:w-80' : 'sm:w-[440px] max-w-[96vw]'
           } bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/90 rounded-2xl shadow-2xl overflow-hidden flex flex-col transition-all duration-200`}
         >

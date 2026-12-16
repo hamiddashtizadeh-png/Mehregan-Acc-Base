@@ -46,14 +46,20 @@ import { AutoBackupScheduler } from './components/AutoBackupScheduler';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { Button, Card } from './components/ui';
 import {
+  autoDiscoverDesktopServerUrl,
+  formatFetchErrorMessageFa,
   getDesktopServerBaseUrl,
   isFileProtocolRuntime,
   setDesktopServerBaseUrl,
 } from './utils/apiClient';
 import {
   createStandaloneOfflineFoundationFallback,
+  loadOfflineFoundationSnapshot,
+  loadOfflineFoundationSnapshotAsync,
   saveOfflineFoundationSnapshot,
+  saveOfflineFoundationSnapshotAsync,
 } from './utils/offlineFoundationFallback';
+import { previewOrRestoreOfflineBackup } from './utils/offlineBackupRestore';
 
 export default function App() {
   // Industry Profiles Supported: SUPERMARKET_GROCERY, RETAIL_GENERAL, CCTV_SECURITY
@@ -153,6 +159,26 @@ export default function App() {
   const fetchFoundationData = useCallback(async (retryCount = 0) => {
     try {
       setNetworkError(null);
+      if (isFileProtocolRuntime() && retryCount === 0) {
+        const discovered = await autoDiscoverDesktopServerUrl();
+        if (discovered) {
+          setDesktopServerInput(discovered);
+        } else {
+          const savedOffline = await loadOfflineFoundationSnapshotAsync();
+          if (savedOffline) {
+            setFoundationData({
+              ...savedOffline,
+              connection: {
+                ...savedOffline.connection,
+                connectionStatus: 'OFFLINE_STANDALONE',
+              },
+            });
+            setLoading(false);
+            return;
+          }
+        }
+      }
+
       const token = localStorage.getItem('mehregan_session_token');
       const headers: Record<string, string> = {};
       if (token) {
@@ -208,13 +234,13 @@ export default function App() {
         }
       }
     } catch (err: unknown) {
-      const maxRetries = isFileProtocolRuntime() ? 0 : 3;
+      const maxRetries = isFileProtocolRuntime() ? 0 : 2;
       if (retryCount < maxRetries) {
         await new Promise((r) => setTimeout(r, 800));
         return fetchFoundationData(retryCount + 1);
       }
       setNetworkError(
-        err instanceof Error ? err.message : 'عدم دسترسی به سرور مرکزی Backend روی پورت 3000.'
+        formatFetchErrorMessageFa(err, 'عدم دسترسی به سرور مرکزی Backend.')
       );
     } finally {
       setLoading(false);
@@ -390,18 +416,69 @@ export default function App() {
               >
                 تلاش مجدد
               </Button>
-              {isFileRuntime && (
+              {(isFileRuntime || Boolean(loadOfflineFoundationSnapshot())) && (
                 <Button
                   variant="secondary"
                   size="md"
-                  onClick={() => {
+                  onClick={async () => {
                     setNetworkError(null);
-                    setFoundationData(createStandaloneOfflineFoundationFallback());
+                    const loadedOffline =
+                      (await loadOfflineFoundationSnapshotAsync()) ||
+                      createStandaloneOfflineFoundationFallback();
+                    const nextData: FoundationDataResponse = {
+                      ...loadedOffline,
+                      connection: {
+                        ...loadedOffline.connection,
+                        connectionStatus: 'OFFLINE_STANDALONE',
+                      },
+                    };
+                    await saveOfflineFoundationSnapshotAsync(nextData);
+                    setFoundationData(nextData);
                   }}
                 >
-                  ادامه در حالت آفلاین مستقل
+                  ورود به حالت آفلاین مستقل
                 </Button>
               )}
+              <label className="inline-flex items-center gap-1.5 rounded-xl border border-blue-300 bg-blue-50 px-3.5 py-2 text-xs font-bold text-blue-800 hover:bg-blue-100 cursor-pointer transition-colors">
+                <span>بازیابی مستقیم فایل بکاپ (.json)</span>
+                <input
+                  type="file"
+                  accept=".json,application/json"
+                  className="hidden"
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = '';
+                    if (!file) return;
+                    try {
+                      const rawText = await file.text();
+                      const baseOffline =
+                        (await loadOfflineFoundationSnapshotAsync()) ||
+                        createStandaloneOfflineFoundationFallback();
+                      const res = previewOrRestoreOfflineBackup(
+                        rawText,
+                        { previewOnly: false, fixTenXScanInflation: true },
+                        baseOffline
+                      );
+                      if (res.foundationData) {
+                        const restoredData: FoundationDataResponse = {
+                          ...res.foundationData,
+                          connection: {
+                            ...res.foundationData.connection,
+                            connectionStatus: 'OFFLINE_STANDALONE',
+                          },
+                        };
+                        await saveOfflineFoundationSnapshotAsync(restoredData);
+                        setNetworkError(null);
+                        setFoundationData(restoredData);
+                      }
+                    } catch (err: unknown) {
+                      setNetworkError(
+                        err instanceof Error ? err.message : 'فایل بکاپ انتخاب‌شده معتبر نیست.'
+                      );
+                    }
+                  }}
+                />
+              </label>
             </div>
           </Card>
           <OfflineIndicator />
@@ -754,13 +831,15 @@ export default function App() {
           />
         )}
 
-        {/* Dedicated Offline+Online Persian Voice Assistant (Always Accessible) */}
-        <VoiceAssistantWidget
-          foundationData={foundationData}
-          onRefresh={fetchFoundationData}
-          onNavigateTab={(tab) => setActiveTab(tab)}
-          onOpenGlobalSearch={() => setIsGlobalSearchOpen(true)}
-        />
+        {/* Dedicated Offline+Online Persian Voice Assistant (Mobile Only, disabled on Windows desktop) */}
+        {!(typeof window !== 'undefined' && Boolean((window as any).mehreganDesktop?.isDesktop)) && (
+          <VoiceAssistantWidget
+            foundationData={foundationData}
+            onRefresh={fetchFoundationData}
+            onNavigateTab={(tab) => setActiveTab(tab)}
+            onOpenGlobalSearch={() => setIsGlobalSearchOpen(true)}
+          />
+        )}
 
         {/* Global Search Modal (Ctrl+K) */}
         <GlobalSearchModal

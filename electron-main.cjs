@@ -121,6 +121,19 @@ function findNodeExecutable() {
   return null;
 }
 
+function readLauncherProfile() {
+  try {
+    const profileFile = path.join(DATA_DIR, 'launcher-profile.json');
+    if (fs.existsSync(profileFile)) {
+      const raw = JSON.parse(fs.readFileSync(profileFile, 'utf8'));
+      if (raw && typeof raw === 'object') return raw;
+    }
+  } catch {
+    // ignore malformed profile
+  }
+  return null;
+}
+
 async function ensureBackendServerRunning() {
   if (process.env.MEHREGAN_SERVER_URL) {
     const ok = await checkIdentity(process.env.MEHREGAN_SERVER_URL);
@@ -133,7 +146,8 @@ async function ensureBackendServerRunning() {
     if (ok) return existingUrl;
   }
 
-  const prefPort = process.env.MEHREGAN_PORT_PREF || '47831';
+  const profile = readLauncherProfile();
+  const prefPort = String(process.env.MEHREGAN_PORT_PREF || (profile && profile.port) || '47831');
   const prefUrl = `http://127.0.0.1:${prefPort}`;
   if (await checkIdentity(prefUrl)) {
     return prefUrl;
@@ -150,7 +164,7 @@ async function ensureBackendServerRunning() {
   const tsxLoader = path.join(APP_ROOT, 'node_modules', 'tsx', 'dist', 'loader.mjs');
   const tsxCli = path.join(APP_ROOT, 'node_modules', 'tsx', 'dist', 'cli.mjs');
   if (!fs.existsSync(tsxCli) && !fs.existsSync(tsxLoader)) {
-    throw new Error('بسته‌های اجرایی برنامه یافت نشدند. لطفاً یک بار فایل SETUP_MEHREGAN.bat را اجرا کنید.');
+    throw new Error('بسته‌های اجرایی برنامه یافت نشدند. لطفاً یک بار ویزارد نصب Mehregan-Setup-Wizard.bat را اجرا کنید.');
   }
 
   const systemNode = findNodeExecutable();
@@ -172,6 +186,9 @@ async function ensureBackendServerRunning() {
     MEHREGAN_STANDALONE: '1',
     MEHREGAN_AUTO_PORT: '1',
     MEHREGAN_PORT_PREF: prefPort,
+    MEHREGAN_BIND_HOST:
+      process.env.MEHREGAN_BIND_HOST ||
+      (profile && profile.allowLan ? '0.0.0.0' : '127.0.0.1'),
   };
   if (systemNode) {
     delete serverEnv.ELECTRON_RUN_AS_NODE;

@@ -23,6 +23,7 @@ import { CloudflareDiagnosticPanel } from './CloudflareDiagnosticPanel';
 import { FeedbackDialog } from './ui';
 import { PWAInstallButton } from './PWAInstallButton';
 import { downloadBuildAppExeBat } from '../utils/exeBuilderScript';
+import { downloadSetupWizardBat } from '../utils/setupWizardScript';
 
 interface ConnectionDeploymentViewProps {
   foundationData: FoundationDataResponse;
@@ -725,14 +726,28 @@ export const ConnectionDeploymentView: React.FC<ConnectionDeploymentViewProps> =
               <div className="space-y-1">
                 <div className="font-black text-indigo-950 flex items-center gap-2">
                   <MonitorDown className="h-4 w-4 text-indigo-600 shrink-0" />
-                  <span>ساخت تک‌فایل Portable .exe (Electron) و نصب دسکتاپ PWA</span>
+                  <span>ویزارد نصبی گرافیکی ویندوز (انتخاب وب / ویندوزی) و ساخت Portable .exe</span>
                 </div>
                 <p className="text-[11px] text-indigo-900/80">
-                  اجرای <span className="font-mono font-bold" dir="ltr">Build-App-EXE.bat</span> خروجی تک‌فایل ویندوز را در پوشه <span className="font-mono font-bold" dir="ltr">release</span> تولید می‌کند.
+                  فایل تک‌فایل <span className="font-mono font-bold" dir="ltr">Mehregan-Setup-Wizard.bat</span> با ظاهر گرافیکی، نوع اجرای همیشگی برنامه (نسخه ویندوزی، نسخه وب یا تک‌فایل Portable .exe) را نصب و ذخیره می‌کند.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <PWAInstallButton variant="button" />
+                <button
+                  type="button"
+                  onClick={() => {
+                    downloadSetupWizardBat();
+                    setFeedbackMsg({
+                      type: 'SUCCESS',
+                      textFa: 'ویزارد نصبی گرافیکی Mehregan-Setup-Wizard.bat (فرمت CRLF) دانلود شد.',
+                    });
+                  }}
+                  className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-4 py-2.5 text-xs font-bold text-white shadow-sm transition-colors cursor-pointer"
+                >
+                  <Download className="h-4 w-4 shrink-0" />
+                  <span>دانلود ویزارد نصبی (.bat)</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => {
@@ -755,6 +770,20 @@ export const ConnectionDeploymentView: React.FC<ConnectionDeploymentViewProps> =
             <div className="text-slate-500">در حال دریافت مانیفست پکیج نصبی...</div>
             <div className="flex flex-wrap items-center gap-2">
               <PWAInstallButton variant="button" />
+              <button
+                type="button"
+                onClick={() => {
+                  downloadSetupWizardBat();
+                  setFeedbackMsg({
+                    type: 'SUCCESS',
+                    textFa: 'ویزارد نصبی گرافیکی Mehregan-Setup-Wizard.bat (فرمت CRLF) دانلود شد.',
+                  });
+                }}
+                className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-4 py-2.5 text-xs font-bold text-white shadow-sm transition-colors cursor-pointer"
+              >
+                <Download className="h-4 w-4 shrink-0" />
+                <span>دانلود ویزارد نصبی (.bat)</span>
+              </button>
               <button
                 type="button"
                 onClick={() => {
