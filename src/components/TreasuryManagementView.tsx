@@ -63,7 +63,9 @@ import {
   StatCard,
   CollapsibleReportSummary,
   FeedbackDialog,
+  JalaliDatePicker,
 } from './ui';
+import { getTodayJalali, addJalaliMonths } from '../utils/jalaliDate';
 import { QuickMasterModal, QuickAddButton, QuickMasterType } from './QuickMasterModal';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 import { PriceInput } from './PriceInput';
@@ -221,10 +223,11 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
   const [chequeNo, setChequeNo] = useState('');
   const [chequeType, setChequeType] = useState<'INBOUND' | 'OUTBOUND'>('INBOUND');
   const [chequePartyId, setChequePartyId] = useState<number>(parties[0]?.id || 1);
-  const [chequeBankName, setChequeBankName] = useState('بانک تجارت');
-  const [chequeAmountTomans, setChequeAmountTomans] = useState<number>(5000000);
-  const [chequeIssueDate, setChequeIssueDate] = useState('1405/01/25');
-  const [chequeDueDate, setChequeDueDate] = useState('1405/02/25');
+  const [chequeBankName, setChequeBankName] = useState('');
+  const [chequeAccountNumber, setChequeAccountNumber] = useState('');
+  const [chequeAmountTomans, setChequeAmountTomans] = useState<number>(0);
+  const [chequeIssueDate, setChequeIssueDate] = useState(() => getTodayJalali());
+  const [chequeDueDate, setChequeDueDate] = useState(() => addJalaliMonths(getTodayJalali(), 1));
   const [chequeNotes, setChequeNotes] = useState('');
   const [isSubmittingCheque, setIsSubmittingCheque] = useState(false);
 
@@ -398,10 +401,6 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
 
   const handleCreateCheque = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!chequeNo.trim()) {
-      setFeedback({ type: 'error', message: 'شماره صیادی چک الزامی است.' });
-      return;
-    }
     if (chequeAmountTomans <= 0) {
       setFeedback({ type: 'error', message: 'مبلغ چک باید بزرگتر از صفر باشد.' });
       return;
@@ -412,14 +411,15 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          chequeNumber: chequeNo.trim(),
+          chequeNumber: chequeNo.trim() || undefined,
           chequeType,
           partyId: chequePartyId,
-          bankNameFa: chequeBankName.trim(),
+          bankNameFa: chequeBankName.trim() || undefined,
+          accountNumber: chequeAccountNumber.trim() || undefined,
           amountIrr: displayAmountToIrr(chequeAmountTomans, displayCurrency),
-          issueDateJalali: chequeIssueDate,
-          dueDateJalali: chequeDueDate,
-          notesFa: chequeNotes.trim(),
+          issueDateJalali: chequeIssueDate || getTodayJalali(),
+          dueDateJalali: chequeDueDate || chequeIssueDate || getTodayJalali(),
+          notesFa: chequeNotes.trim() || undefined,
         }),
       });
       const data = await res.json();
@@ -427,6 +427,9 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
         setFeedback({ type: 'success', message: data.messageFa || 'چک صیادی با موفقیت در سیستم ثبت گردید.' });
         setShowNewChequeModal(false);
         setChequeNo('');
+        setChequeBankName('');
+        setChequeAccountNumber('');
+        setChequeAmountTomans(0);
         setChequeNotes('');
         onRefresh();
       } else {
@@ -446,7 +449,7 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           status,
-          clearedDateJalali: status === 'CLEARED' ? '1405/01/25' : undefined,
+          clearedDateJalali: status === 'CLEARED' ? getTodayJalali() : undefined,
           depositBankAccountId: bankAccounts[0]?.id || 1,
         }),
       });
@@ -468,7 +471,7 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          paidDateJalali: '1405/01/25',
+          paidDateJalali: getTodayJalali(),
           paymentMethod: 'POS',
         }),
       });
@@ -2516,15 +2519,23 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
             </Button>
           </div>
 
+          <div className="rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60 px-3 py-2 text-[11px] font-semibold text-amber-900 dark:text-amber-200">
+            ثبت چک صیادی نیازی به بررسی موجودی بانک ندارد و بلافاصله روی مانده حساب طرف حساب و فاکتورهای باز اعمال می‌شود.
+          </div>
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <Input
-              label="شماره ۱۶ رقمی صیادی:"
-              placeholder="مثال: 1234567890123456"
-              value={chequeNo}
-              onChange={(e) => setChequeNo(e.target.value)}
-              className="font-mono text-center tracking-widest"
-              required
-            />
+            <div>
+              <label className="block text-xs font-extrabold text-slate-800 dark:text-slate-200 mb-1.5">
+                مبلغ چک ({currLabel}): <span className="text-rose-500">*</span>
+              </label>
+              <PriceInput
+                value={chequeAmountTomans}
+                onChange={(val) => setChequeAmountTomans(val)}
+                className="w-full font-black text-indigo-900 dark:text-indigo-300"
+                unit={currLabel}
+                required
+              />
+            </div>
 
             <div>
               <div className="flex items-center justify-between mb-1.5">
@@ -2560,47 +2571,45 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <Input
-              label="نام بانک صادرکننده:"
-              value={chequeBankName}
-              onChange={(e) => setChequeBankName(e.target.value)}
-              required
+            <JalaliDatePicker
+              label="تاریخ پرداخت / صدور چک:"
+              value={chequeIssueDate}
+              onChange={(val) => setChequeIssueDate(val)}
             />
-
-            <div>
-              <label className="block text-xs font-extrabold text-slate-800 dark:text-slate-200 mb-1.5">
-                مبلغ چک ({currLabel}):
-              </label>
-              <PriceInput
-                value={chequeAmountTomans}
-                onChange={(val) => setChequeAmountTomans(val)}
-                className="w-full font-black text-indigo-900 dark:text-indigo-300"
-                unit={currLabel}
-                required
-              />
-            </div>
+            <JalaliDatePicker
+              label="تاریخ سررسید چک:"
+              value={chequeDueDate}
+              onChange={(val) => setChequeDueDate(val)}
+            />
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <Input
-              label="تاریخ صدور (شمسی):"
-              value={chequeIssueDate}
-              onChange={(e) => setChequeIssueDate(e.target.value)}
-              className="font-mono text-center"
-              required
+              label="نام بانک (اختیاری):"
+              placeholder="مثلاً: بانک ملت"
+              value={chequeBankName}
+              onChange={(e) => setChequeBankName(e.target.value)}
             />
 
             <Input
-              label="تاریخ سررسید (شمسی):"
-              value={chequeDueDate}
-              onChange={(e) => setChequeDueDate(e.target.value)}
-              className="font-mono text-center font-bold"
-              required
+              label="شماره حساب (اختیاری):"
+              placeholder="مثلاً: 1234567890"
+              value={chequeAccountNumber}
+              onChange={(e) => setChequeAccountNumber(e.target.value)}
+              className="font-mono text-center"
+            />
+
+            <Input
+              label="شماره صیادی (اختیاری):"
+              placeholder="خودکار در صورت خالی بودن"
+              value={chequeNo}
+              onChange={(e) => setChequeNo(e.target.value)}
+              className="font-mono text-center tracking-wide"
             />
           </div>
 
           <Input
-            label="توضیحات و بابت چک:"
+            label="توضیحات و بابت چک (اختیاری):"
             placeholder="مثلاً: بابت تسویه فاکتور خرید یا تضمین قرارداد"
             value={chequeNotes}
             onChange={(e) => setChequeNotes(e.target.value)}

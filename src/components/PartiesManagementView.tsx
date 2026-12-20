@@ -51,7 +51,8 @@ import { GoldColleagueTradeModal } from './GoldColleagueTradeModal';
 import { SmartPartyExcelImportModal } from './parties/SmartPartyExcelImportModal';
 import { useColumnResizable } from '../hooks/useColumnResizable';
 import { ResizableTh } from './ui/ResizableTh';
-import { Button, Input, Badge, Card, StatCard, CollapsibleReportSummary, FeedbackDialog } from './ui';
+import { Button, Input, Badge, Card, StatCard, CollapsibleReportSummary, FeedbackDialog, JalaliDatePicker } from './ui';
+import { getTodayJalali, addJalaliMonths } from '../utils/jalaliDate';
 import {
   getDisplayCurrencyMode,
   getCurrencyLabel,
@@ -141,22 +142,27 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
     chequeNumber: string;
     chequeDueDateJalali: string;
     bankNameFa: string;
+    accountNumber: string;
     referenceNumber: string;
     installmentCount: number;
     descriptionFa: string;
-  }>({
-    txType: 'RECEIPT',
-    amountIrr: '',
-    dateJalali: '1405/01/25',
-    paymentMethod: 'POS',
-    bankAccountId: 1,
-    cashBoxId: 1,
-    chequeNumber: '',
-    chequeDueDateJalali: '1405/02/25',
-    bankNameFa: 'بانک ملت',
-    referenceNumber: '',
-    installmentCount: 4,
-    descriptionFa: '',
+  }>(() => {
+    const today = getTodayJalali();
+    return {
+      txType: 'RECEIPT',
+      amountIrr: '',
+      dateJalali: today,
+      paymentMethod: 'POS',
+      bankAccountId: 1,
+      cashBoxId: 1,
+      chequeNumber: '',
+      chequeDueDateJalali: addJalaliMonths(today, 1),
+      bankNameFa: '',
+      accountNumber: '',
+      referenceNumber: '',
+      installmentCount: 4,
+      descriptionFa: '',
+    };
   });
 
   // Detailed Party Ledger Statement State
@@ -354,7 +360,7 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
     referenceNumber: '',
     titleFa: '',
     amountIrr: '',
-    dateJalali: '1405/01/25',
+    dateJalali: getTodayJalali(),
     status: 'COMPLETED',
     notesFa: '',
   });
@@ -731,7 +737,7 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
           referenceNumber: '',
           titleFa: '',
           amountIrr: '',
-          dateJalali: '1405/01/25',
+          dateJalali: getTodayJalali(),
           status: 'COMPLETED',
           notesFa: '',
         });
@@ -751,6 +757,7 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
 
   const handleOpenSettlementModal = (party: PartyRecord) => {
     setModalError(null);
+    const today = getTodayJalali();
     const netBal = party.transactionsSummary?.netBalanceIrr || 0;
     // If creditor (netBal > 0), default to PAYMENT; if debtor (netBal < 0), default to RECEIPT
     const defaultTx: 'RECEIPT' | 'PAYMENT' = netBal > 0 ? 'PAYMENT' : 'RECEIPT';
@@ -759,13 +766,14 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
     setSettleForm({
       txType: defaultTx,
       amountIrr: absBal > 0 ? String(absBal) : '',
-      dateJalali: '1405/01/25',
+      dateJalali: today,
       paymentMethod: 'POS',
       bankAccountId: foundationData.bankAccounts?.[0]?.id || 1,
       cashBoxId: foundationData.cashBoxes?.[0]?.id || 1,
       chequeNumber: '',
-      chequeDueDateJalali: '1405/02/25',
-      bankNameFa: 'بانک ملت',
+      chequeDueDateJalali: addJalaliMonths(today, 1),
+      bankNameFa: '',
+      accountNumber: '',
       referenceNumber: '',
       installmentCount: 4,
       descriptionFa: `تسویه حساب ${defaultTx === 'RECEIPT' ? 'دریافت از' : 'پرداخت به'} ${party.fullName || party.companyTitle}`,
@@ -2300,15 +2308,11 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
                 </div>
 
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">تاریخ جلالی</label>
-                  <input
-                    type="text"
-                    required
-                    dir="ltr"
+                  <JalaliDatePicker
+                    label={settleForm.paymentMethod === 'CHEQUE' ? 'تاریخ پرداخت / صدور چک' : 'تاریخ جلالی تسویه'}
                     value={settleForm.dateJalali}
-                    onChange={(e) => setSettleForm({ ...settleForm, dateJalali: e.target.value })}
-                    placeholder="1405/01/25"
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-mono text-slate-900 focus:ring-2 focus:ring-blue-500"
+                    onChange={(val) => setSettleForm({ ...settleForm, dateJalali: val })}
+                    required
                   />
                 </div>
               </div>
@@ -2350,39 +2354,47 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
               {/* 2. CHEQUE */}
               {settleForm.paymentMethod === 'CHEQUE' && (
                 <div className="p-3 bg-amber-50/60 rounded-xl border border-amber-200 space-y-3">
-                  <div className="grid grid-cols-3 gap-2">
+                  <div className="text-[11px] text-amber-900 font-semibold flex items-center justify-between gap-2">
+                    <span>چک صیادی بدون بررسی موجودی بانک ثبت شده و مستقیماً روی مانده حساب و فاکتورها اعمال می‌شود.</span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     <div>
-                      <label className="block font-semibold text-amber-950 mb-1">شماره صیادی ۱۶ رقمی</label>
-                      <input
-                        type="text"
-                        dir="ltr"
-                        required
-                        value={settleForm.chequeNumber}
-                        onChange={(e) => setSettleForm({ ...settleForm, chequeNumber: e.target.value })}
-                        placeholder="1234567890123456"
-                        className="w-full rounded-lg border border-amber-300 bg-white px-2.5 py-1.5 text-xs font-mono text-slate-900"
-                      />
-                    </div>
-                    <div>
-                      <label className="block font-semibold text-amber-950 mb-1">تاریخ سررسید چک</label>
-                      <input
-                        type="text"
-                        dir="ltr"
-                        required
+                      <JalaliDatePicker
+                        label="تاریخ سررسید چک"
                         value={settleForm.chequeDueDateJalali}
-                        onChange={(e) => setSettleForm({ ...settleForm, chequeDueDateJalali: e.target.value })}
-                        placeholder="1405/03/15"
-                        className="w-full rounded-lg border border-amber-300 bg-white px-2.5 py-1.5 text-xs font-mono text-slate-900"
+                        onChange={(val) => setSettleForm({ ...settleForm, chequeDueDateJalali: val })}
                       />
                     </div>
                     <div>
-                      <label className="block font-semibold text-amber-950 mb-1">بانک صادرکننده</label>
+                      <label className="block font-semibold text-amber-950 mb-1">نام بانک صادرکننده (اختیاری)</label>
                       <input
                         type="text"
                         value={settleForm.bankNameFa}
                         onChange={(e) => setSettleForm({ ...settleForm, bankNameFa: e.target.value })}
-                        placeholder="بانک ملت"
-                        className="w-full rounded-lg border border-amber-300 bg-white px-2.5 py-1.5 text-xs text-slate-900"
+                        placeholder="مثلاً: بانک ملت"
+                        className="w-full rounded-lg border border-amber-300 bg-white px-2.5 py-2 text-xs text-slate-900"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-amber-950 mb-1">شماره حساب (اختیاری)</label>
+                      <input
+                        type="text"
+                        dir="ltr"
+                        value={settleForm.accountNumber}
+                        onChange={(e) => setSettleForm({ ...settleForm, accountNumber: e.target.value })}
+                        placeholder="مثلاً: 1234567890"
+                        className="w-full rounded-lg border border-amber-300 bg-white px-2.5 py-2 text-xs font-mono text-slate-900"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-amber-950 mb-1">شماره صیادی ۱۶ رقمی (اختیاری)</label>
+                      <input
+                        type="text"
+                        dir="ltr"
+                        value={settleForm.chequeNumber}
+                        onChange={(e) => setSettleForm({ ...settleForm, chequeNumber: e.target.value })}
+                        placeholder="در صورت خالی بودن خودکار ثبت می‌شود"
+                        className="w-full rounded-lg border border-amber-300 bg-white px-2.5 py-2 text-xs font-mono text-slate-900"
                       />
                     </div>
                   </div>

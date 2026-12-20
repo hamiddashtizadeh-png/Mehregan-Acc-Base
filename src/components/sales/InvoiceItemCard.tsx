@@ -159,8 +159,7 @@ export const InvoiceItemCard: React.FC<InvoiceItemCardProps> = ({
           <PriceInput
             value={unitPriceDisplay}
             onChange={(val) => onUpdatePrice(index, val)}
-            className="w-32 sm:w-full text-xs font-mono font-bold py-1.5 px-2 bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
-            unit={currLabel}
+            className="w-40 sm:w-full text-[11px] font-mono font-bold tabular-nums py-1.5 px-2 bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
           />
         </div>
 

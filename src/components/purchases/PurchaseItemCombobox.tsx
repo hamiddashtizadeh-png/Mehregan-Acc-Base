@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react';
-import { Search, ChevronDown, Check, Package, AlertTriangle, X } from 'lucide-react';
+import { Search, ChevronDown, Check, Package, AlertTriangle, X, Plus } from 'lucide-react';
 import { ItemRecord } from '../../types/foundation';
 import { DisplayCurrencyMode, formatIrrDisplay } from '../../utils/currencyUtils';
 
@@ -40,6 +40,7 @@ interface PurchaseItemComboboxProps {
   warehouseId: number;
   displayCurrency: DisplayCurrencyMode;
   onSelectItem: (item: ItemRecord) => void;
+  onCreateNewItem?: (seedQuery: string) => void;
 }
 
 export const PurchaseItemCombobox: React.FC<PurchaseItemComboboxProps> = ({
@@ -48,6 +49,7 @@ export const PurchaseItemCombobox: React.FC<PurchaseItemComboboxProps> = ({
   warehouseId,
   displayCurrency,
   onSelectItem,
+  onCreateNewItem,
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -217,8 +219,23 @@ export const PurchaseItemCombobox: React.FC<PurchaseItemComboboxProps> = ({
 
           <div className="max-h-64 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
             {filteredItems.length === 0 ? (
-              <div className="p-4 text-center text-xs text-slate-400">
-                کالایی با عبارت «{query}» یافت نشد.
+              <div className="p-4 text-center text-xs text-slate-400 space-y-2">
+                <div>کالایی با عبارت «{query}» یافت نشد.</div>
+                {onCreateNewItem && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const seed = query.trim();
+                      setIsOpen(false);
+                      setQuery('');
+                      onCreateNewItem(seed);
+                    }}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>تعریف کالای جدید{query.trim() ? ` «${query.trim()}»` : ''}</span>
+                  </button>
+                )}
               </div>
             ) : (
               filteredItems.map((item, i) => {
@@ -281,6 +298,23 @@ export const PurchaseItemCombobox: React.FC<PurchaseItemComboboxProps> = ({
               })
             )}
           </div>
+          {onCreateNewItem && (
+            <div className="p-1.5 border-t border-slate-100 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-800/70">
+              <button
+                type="button"
+                onClick={() => {
+                  const seed = query.trim();
+                  setIsOpen(false);
+                  setQuery('');
+                  onCreateNewItem(seed);
+                }}
+                className="w-full py-1.5 rounded-xl text-[11px] font-bold text-blue-700 dark:text-blue-300 hover:bg-blue-50 dark:hover:bg-blue-950/40 inline-flex items-center justify-center gap-1 cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>تعریف کالای جدید و انتخاب در این ردیف</span>
+              </button>
+            </div>
+          )}
         </div>
       )}
     </div>

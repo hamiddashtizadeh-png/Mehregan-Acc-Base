@@ -64,8 +64,10 @@ import { QuickMasterModal, QuickAddButton, QuickMasterType } from './QuickMaster
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 import { PriceInput } from './PriceInput';
 import { PurchaseItemCombobox, getPurchaseItemStockMeta } from './purchases/PurchaseItemCombobox';
+import { QuickCreateItemModal } from './purchases/QuickCreateItemModal';
 import { useColumnResizable } from '../hooks/useColumnResizable';
 import { ResizableTh } from './ui/ResizableTh';
+import { getTodayJalali, addJalaliMonths } from '../utils/jalaliDate';
 import {
   Button,
   Card,
@@ -75,6 +77,7 @@ import {
   Badge,
   QuantityStepper,
   CollapsibleReportSummary,
+  JalaliDatePicker,
 } from './ui';
 
 interface PurchasesManagementViewProps {
@@ -166,6 +169,31 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
   );
   const [payRef, setPayRef] = useState('');
   const [payNotes, setPayNotes] = useState('');
+  const [payDateJalali, setPayDateJalali] = useState(() => getTodayJalali());
+  const [payChequeDueDateJalali, setPayChequeDueDateJalali] = useState(() => addJalaliMonths(getTodayJalali(), 1));
+  const [payChequeAccountNumber, setPayChequeAccountNumber] = useState('');
+  const [payChequeBankName, setPayChequeBankName] = useState('');
+
+  // Quick Create Item Modal State (directly inside Purchase Invoice)
+  const [isQuickCreateItemOpen, setIsQuickCreateItemOpen] = useState(false);
+  const [quickCreateItemSeed, setQuickCreateItemSeed] = useState('');
+  const [quickCreateTargetLineIdx, setQuickCreateTargetLineIdx] = useState<number | null>(null);
+
+  // Purchase Invoice Cheque Terms (single or multi-cheque / 4-installment terms)
+  const [invoicePaymentTermsMode, setInvoicePaymentTermsMode] = useState<'CREDIT' | 'CHEQUES'>('CREDIT');
+  const [chequeTermsCount, setChequeTermsCount] = useState<number>(4);
+  const [chequeTermsFirstDueDate, setChequeTermsFirstDueDate] = useState<string>(() => addJalaliMonths(getTodayJalali(), 1));
+  const [chequeTermsRows, setChequeTermsRows] = useState<
+    Array<{
+      chequeNumber: string;
+      bankNameFa: string;
+      accountNumber: string;
+      amountIrr: number;
+      issueDateJalali: string;
+      dueDateJalali: string;
+      notesFa: string;
+    }>
+  >([]);
 
   // Form State for Create Invoice
   const [formSupplierId, setFormSupplierId] = useState<number>(
@@ -178,8 +206,8 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
   const [formExchangeRate, setFormExchangeRate] = useState<number>(1);
   const [formAllocationMethod, setFormAllocationMethod] = useState<CostAllocationMethod>('BY_VALUE');
   const [formSupplierInvNum, setFormSupplierInvNum] = useState('');
-  const [formDateJalali, setFormDateJalali] = useState('1405/01/25');
-  const [formDueDateJalali, setFormDueDateJalali] = useState('1405/02/25');
+  const [formDateJalali, setFormDateJalali] = useState(() => getTodayJalali());
+  const [formDueDateJalali, setFormDueDateJalali] = useState(() => addJalaliMonths(getTodayJalali(), 1));
   const [formNotes, setFormNotes] = useState('');
 
   // Landed costs inputs
@@ -284,6 +312,30 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
   const formNetItemsPayableIrr = Math.max(0, formGrossSubtotalIrr - formTotalDiscountsIrr + formTotalVatIrr);
   const formFinalPayableToSupplierIrr = formNetItemsPayableIrr;
   const formTotalInventoryValuationIrr = formNetItemsPayableIrr + totalLandedCostsFormIrr;
+
+  const generateChequeTermsSchedule = (count: number, totalIrr: number, firstDueDate?: string) => {
+    const safeCount = Math.max(1, Math.min(24, Math.trunc(Number(count) || 1)));
+    const safeTotal = Math.max(0, Math.round(Number(totalIrr) || 0));
+    const baseAmt = Math.floor(safeTotal / safeCount);
+    const remainder = safeTotal - baseAmt * safeCount;
+    const issueDate = formDateJalali || getTodayJalali();
+    const startDue = firstDueDate || chequeTermsFirstDueDate || addJalaliMonths(issueDate, 1);
+
+    setChequeTermsCount(safeCount);
+    setChequeTermsRows(
+      Array.from({ length: safeCount }, (_, idx) => ({
+        chequeNumber: '',
+        bankNameFa: '',
+        accountNumber: '',
+        amountIrr: idx === safeCount - 1 ? baseAmt + remainder : baseAmt,
+        issueDateJalali: issueDate,
+        dueDateJalali: addJalaliMonths(startDue, idx),
+        notesFa: '',
+      }))
+    );
+  };
+
+  const totalChequeTermsIrr = chequeTermsRows.reduce((sum, c) => sum + Math.max(0, Number(c.amountIrr) || 0), 0);
 
   const normalizePurchaseSearchToken = (text: string) => {
     const faDigits = '۰۱۲۳۴۵۶۷۸۹';
@@ -582,6 +634,22 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
         notesFa: l.notesFa,
       }));
 
+      const isEditMode = Boolean(editingInvoiceId);
+      const validChequeTerms =
+        !isEditMode && invoicePaymentTermsMode === 'CHEQUES'
+          ? chequeTermsRows
+              .filter((c) => Number(c.amountIrr) > 0)
+              .map((c) => ({
+                chequeNumber: c.chequeNumber.trim() || undefined,
+                bankNameFa: c.bankNameFa.trim() || undefined,
+                accountNumber: c.accountNumber.trim() || undefined,
+                amountIrr: Math.round(Number(c.amountIrr) || 0),
+                issueDateJalali: c.issueDateJalali || formDateJalali || getTodayJalali(),
+                dueDateJalali: c.dueDateJalali || formDateJalali || getTodayJalali(),
+                notesFa: c.notesFa.trim() || undefined,
+              }))
+          : undefined;
+
       const payload = {
         supplierInvoiceNumber: formSupplierInvNum || undefined,
         supplierId: formSupplierId,
@@ -601,9 +669,9 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
         },
         lines: formattedLines,
         notesFa: formNotes,
+        chequeTerms: validChequeTerms && validChequeTerms.length > 0 ? validChequeTerms : undefined,
       };
 
-      const isEditMode = Boolean(editingInvoiceId);
       const url = isEditMode
         ? `/api/purchases/invoices/${editingInvoiceId}`
         : '/api/purchases/invoices';
@@ -621,10 +689,12 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
       setActionSuccess(
         isEditMode
           ? `فاکتور خرید [${data.invoice.invoiceNumber}] و رسید انبار [${data.invoice.inventoryDocNumber}] با موفقیت ویرایش شدند.`
-          : `فاکتور خرید [${data.invoice.invoiceNumber}] و رسید انبار [${data.invoice.inventoryDocNumber}] با بهای تمام‌شده مستند ثبت گردید.`
+          : `فاکتور خرید [${data.invoice.invoiceNumber}] و رسید انبار [${data.invoice.inventoryDocNumber}]${validChequeTerms?.length ? ` همراه با ${validChequeTerms.length} فقره چک` : ''} با موفقیت ثبت گردید.`
       );
       setEditingInvoiceId(null);
       setEditingInvoiceNumber(null);
+      setInvoicePaymentTermsMode('CREDIT');
+      setChequeTermsRows([]);
       onRefresh();
       setActiveTab('INVOICES');
     } catch (err: unknown) {
@@ -1025,28 +1095,31 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
     setSubmitting(true);
 
     try {
+      const isCheque = payMethod === 'CHEQUE';
       let sourceBankAccountId: number | undefined;
       let sourceCashBoxId: number | undefined;
-      let sourceLabel = payCustomSource.trim();
+      let sourceLabel = isCheque ? payChequeBankName.trim() : payCustomSource.trim();
 
-      if (paySourceSelection.startsWith('BANK:')) {
-        const bId = Number(paySourceSelection.slice(5));
-        const bank = (foundationData.bankAccounts || []).find((b) => b.id === bId);
-        if (bank) {
-          sourceBankAccountId = bank.id;
-          sourceLabel = `${bank.bankNameFa} (${bank.accountNumber})`;
+      if (!isCheque) {
+        if (paySourceSelection.startsWith('BANK:')) {
+          const bId = Number(paySourceSelection.slice(5));
+          const bank = (foundationData.bankAccounts || []).find((b) => b.id === bId);
+          if (bank) {
+            sourceBankAccountId = bank.id;
+            sourceLabel = `${bank.bankNameFa} (${bank.accountNumber})`;
+          }
+        } else if (paySourceSelection.startsWith('CASH:')) {
+          const cId = Number(paySourceSelection.slice(5));
+          const cash = (foundationData.cashBoxes || []).find((c) => c.id === cId);
+          if (cash) {
+            sourceCashBoxId = cash.id;
+            sourceLabel = `صندوق ${cash.titleFa} (${cash.boxCode})`;
+          }
         }
-      } else if (paySourceSelection.startsWith('CASH:')) {
-        const cId = Number(paySourceSelection.slice(5));
-        const cash = (foundationData.cashBoxes || []).find((c) => c.id === cId);
-        if (cash) {
-          sourceCashBoxId = cash.id;
-          sourceLabel = `صندوق ${cash.titleFa} (${cash.boxCode})`;
-        }
-      }
 
-      if (!sourceLabel) {
-        throw new Error('لطفاً بانک یا صندوق مبدا پرداخت را انتخاب یا وارد نمایید.');
+        if (!sourceLabel) {
+          throw new Error('لطفاً بانک یا صندوق مبدا پرداخت را انتخاب یا وارد نمایید.');
+        }
       }
 
       const res = await fetch('/api/purchases/payments', {
@@ -1055,13 +1128,15 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
         body: JSON.stringify({
           supplierId: targetSupplierId,
           purchaseInvoiceId: paymentInvoice?.id || undefined,
-          paymentDateJalali: '1405/01/28',
+          paymentDateJalali: payDateJalali || getTodayJalali(),
           amountIrr: payAmountIrr,
           paymentMethod: payMethod,
           sourceBankAccountId,
           sourceCashBoxId,
-          sourceAccountOrBank: sourceLabel,
-          trackingReference: payRef,
+          sourceAccountOrBank: sourceLabel || undefined,
+          trackingReference: payRef.trim() || undefined,
+          chequeDueDateJalali: isCheque ? (payChequeDueDateJalali || payDateJalali || getTodayJalali()) : undefined,
+          accountNumber: isCheque ? (payChequeAccountNumber.trim() || undefined) : undefined,
           notesFa: payNotes,
         }),
       });
@@ -1073,6 +1148,10 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
 
       setActionSuccess(data.messageFa);
       setIsPaymentModalOpen(false);
+      setPayChequeAccountNumber('');
+      setPayChequeBankName('');
+      setPayRef('');
+      setPayNotes('');
       onRefresh();
     } catch (err: unknown) {
       setActionError(err instanceof Error ? err.message : 'خطا در ثبت پرداخت.');
@@ -2212,15 +2291,30 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
                     {invoiceLines.filter((l) => l.itemId > 0).length.toLocaleString('fa-IR')} کالا ({invoiceLines.length.toLocaleString('fa-IR')} ردیف)
                   </Badge>
                 </div>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={handleAddLine}
-                  leftIcon={<Plus className="h-4 w-4" />}
-                >
-                  افزودن ردیف خالی
-                </Button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="primary"
+                    size="sm"
+                    onClick={() => {
+                      setQuickCreateItemSeed(purchaseItemSearch.trim());
+                      setQuickCreateTargetLineIdx(null);
+                      setIsQuickCreateItemOpen(true);
+                    }}
+                    leftIcon={<Plus className="h-4 w-4" />}
+                  >
+                    تعریف کالای جدید
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={handleAddLine}
+                    leftIcon={<Plus className="h-4 w-4" />}
+                  >
+                    افزودن ردیف خالی
+                  </Button>
+                </div>
               </div>
 
               {/* Fast Search / Barcode Bar for Rapid Purchase Entry */}
@@ -2393,8 +2487,20 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
                 )}
 
                 {purchaseItemSearch.trim() && filteredPurchaseSearchItems.length === 0 && (
-                  <div className="rounded-xl border border-amber-200 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-950/30 px-3 py-2 text-[11px] text-amber-800 dark:text-amber-200">
-                    کالایی با عبارت «{purchaseItemSearch}» یافت نشد.
+                  <div className="rounded-xl border border-amber-200 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-950/30 px-3 py-2 text-[11px] text-amber-800 dark:text-amber-200 flex flex-wrap items-center justify-between gap-2">
+                    <span>کالایی با عبارت «{purchaseItemSearch}» یافت نشد.</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setQuickCreateItemSeed(purchaseItemSearch.trim());
+                        setQuickCreateTargetLineIdx(null);
+                        setIsQuickCreateItemOpen(true);
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>تعریف کالای جدید «{purchaseItemSearch.trim()}»</span>
+                    </button>
                   </div>
                 )}
               </div>
@@ -2458,6 +2564,11 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
                                       : 0;
                                 }
                                 setInvoiceLines(newLines);
+                              }}
+                              onCreateNewItem={(seed) => {
+                                setQuickCreateItemSeed(seed);
+                                setQuickCreateTargetLineIdx(idx);
+                                setIsQuickCreateItemOpen(true);
                               }}
                             />
                           </div>
@@ -2609,6 +2720,231 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
                 </div>
               </div>
             </div>
+
+            {/* Cheque Terms Section (Single / Multi-cheque Installment Terms e.g. 4 Cheques) */}
+            {!editingInvoiceId && (
+              <Card variant="default" padding="md" className="border border-amber-200/90 dark:border-amber-800/70 bg-amber-50/30 dark:bg-amber-950/15 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <CreditCard className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+                    <span className="text-xs font-black text-slate-900 dark:text-slate-100">
+                      شرایط پرداخت فاکتور خرید (نسیه یا چک اقساطی)
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setInvoicePaymentTermsMode('CREDIT')}
+                      className={`px-3 py-1.5 rounded-xl text-[11px] font-bold border transition-colors cursor-pointer ${
+                        invoicePaymentTermsMode === 'CREDIT'
+                          ? 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-900'
+                          : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700'
+                      }`}
+                    >
+                      نسیه / ثبت در حساب تأمین‌کننده
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setInvoicePaymentTermsMode('CHEQUES');
+                        if (chequeTermsRows.length === 0) {
+                          generateChequeTermsSchedule(chequeTermsCount || 4, formFinalPayableToSupplierIrr, chequeTermsFirstDueDate);
+                        }
+                      }}
+                      className={`px-3 py-1.5 rounded-xl text-[11px] font-bold border transition-colors cursor-pointer ${
+                        invoicePaymentTermsMode === 'CHEQUES'
+                          ? 'bg-amber-600 text-white border-amber-600'
+                          : 'bg-white dark:bg-slate-900 text-amber-900 dark:text-amber-200 border-amber-300 dark:border-amber-700'
+                      }`}
+                    >
+                      شرایط چک (تک یا چند فقره / اقساطی)
+                    </button>
+                  </div>
+                </div>
+
+                {invoicePaymentTermsMode === 'CHEQUES' && (
+                  <div className="space-y-3 pt-2 border-t border-amber-200/70 dark:border-amber-800/60 text-xs">
+                    <div className="flex flex-wrap items-end justify-between gap-3">
+                      <div className="flex flex-wrap items-end gap-2">
+                        <div>
+                          <label className="block text-[10px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                            تعداد چک‌ها:
+                          </label>
+                          <div className="flex items-center gap-1">
+                            {[1, 2, 3, 4, 6].map((cnt) => (
+                              <button
+                                key={cnt}
+                                type="button"
+                                onClick={() => generateChequeTermsSchedule(cnt, formFinalPayableToSupplierIrr, chequeTermsFirstDueDate)}
+                                className={`w-8 h-8 rounded-lg text-xs font-mono font-bold border cursor-pointer ${
+                                  chequeTermsCount === cnt
+                                    ? 'bg-amber-600 text-white border-amber-600'
+                                    : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700'
+                                }`}
+                              >
+                                {cnt.toLocaleString('fa-IR')}
+                              </button>
+                            ))}
+                            <input
+                              type="number"
+                              min={1}
+                              max={24}
+                              value={chequeTermsCount}
+                              onChange={(e) => {
+                                const c = Math.max(1, Math.min(24, Number(e.target.value) || 1));
+                                generateChequeTermsSchedule(c, formFinalPayableToSupplierIrr, chequeTermsFirstDueDate);
+                              }}
+                              className="w-14 h-8 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-center font-mono text-xs"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="w-40">
+                          <JalaliDatePicker
+                            label="سررسید چک اول:"
+                            value={chequeTermsFirstDueDate}
+                            onChange={(val) => {
+                              setChequeTermsFirstDueDate(val);
+                              generateChequeTermsSchedule(chequeTermsCount, formFinalPayableToSupplierIrr, val);
+                            }}
+                          />
+                        </div>
+                      </div>
+
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => generateChequeTermsSchedule(chequeTermsCount, formFinalPayableToSupplierIrr, chequeTermsFirstDueDate)}
+                      >
+                        تقسیم مساوی مبلغ فاکتور بین چک‌ها
+                      </Button>
+                    </div>
+
+                    <div className="text-[11px] text-amber-900 dark:text-amber-200 font-semibold">
+                      ثبت این چک‌ها بدون بررسی موجودی بانک انجام می‌شود و جمع کل چک‌ها بلافاصله از مانده بدهی فاکتور و حساب تأمین‌کننده کسر می‌گردد.
+                    </div>
+
+                    <div className="space-y-2">
+                      {chequeTermsRows.map((chq, cIdx) => (
+                        <div
+                          key={cIdx}
+                          className="grid grid-cols-1 sm:grid-cols-12 gap-2 p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-amber-200/80 dark:border-slate-700 items-end"
+                        >
+                          <div className="sm:col-span-2">
+                            <label className="block text-[10px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                              مبلغ چک {(cIdx + 1).toLocaleString('fa-IR')} ({currLabel})
+                            </label>
+                            <PriceInput
+                              value={irrToDisplayAmount(chq.amountIrr, displayCurrency)}
+                              onChange={(val) => {
+                                const irr = displayAmountToIrr(val, displayCurrency);
+                                setChequeTermsRows((prev) =>
+                                  prev.map((row, rIdx) => (rIdx === cIdx ? { ...row, amountIrr: irr } : row))
+                                );
+                              }}
+                              className="w-full text-[11px] font-mono font-bold px-2 py-1.5"
+                            />
+                          </div>
+
+                          <div className="sm:col-span-2">
+                            <JalaliDatePicker
+                              label="تاریخ صدور/پرداخت"
+                              value={chq.issueDateJalali}
+                              onChange={(val) =>
+                                setChequeTermsRows((prev) =>
+                                  prev.map((row, rIdx) => (rIdx === cIdx ? { ...row, issueDateJalali: val } : row))
+                                )
+                              }
+                            />
+                          </div>
+
+                          <div className="sm:col-span-2">
+                            <JalaliDatePicker
+                              label="تاریخ سررسید"
+                              value={chq.dueDateJalali}
+                              onChange={(val) =>
+                                setChequeTermsRows((prev) =>
+                                  prev.map((row, rIdx) => (rIdx === cIdx ? { ...row, dueDateJalali: val } : row))
+                                )
+                              }
+                            />
+                          </div>
+
+                          <div className="sm:col-span-2">
+                            <label className="block text-[10px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                              بانک (اختیاری)
+                            </label>
+                            <input
+                              type="text"
+                              value={chq.bankNameFa}
+                              onChange={(e) =>
+                                setChequeTermsRows((prev) =>
+                                  prev.map((row, rIdx) => (rIdx === cIdx ? { ...row, bankNameFa: e.target.value } : row))
+                                )
+                              }
+                              placeholder="بانک ملت"
+                              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-[11px]"
+                            />
+                          </div>
+
+                          <div className="sm:col-span-2">
+                            <label className="block text-[10px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                              شماره حساب (اختیاری)
+                            </label>
+                            <input
+                              type="text"
+                              dir="ltr"
+                              value={chq.accountNumber}
+                              onChange={(e) =>
+                                setChequeTermsRows((prev) =>
+                                  prev.map((row, rIdx) => (rIdx === cIdx ? { ...row, accountNumber: e.target.value } : row))
+                                )
+                              }
+                              placeholder="شماره حساب"
+                              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-[11px] font-mono"
+                            />
+                          </div>
+
+                          <div className="sm:col-span-2">
+                            <label className="block text-[10px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                              صیادی (اختیاری)
+                            </label>
+                            <input
+                              type="text"
+                              dir="ltr"
+                              value={chq.chequeNumber}
+                              onChange={(e) =>
+                                setChequeTermsRows((prev) =>
+                                  prev.map((row, rIdx) => (rIdx === cIdx ? { ...row, chequeNumber: e.target.value } : row))
+                                )
+                              }
+                              placeholder="خودکار"
+                              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-[11px] font-mono"
+                            />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-amber-200/70 dark:border-amber-800/60 font-mono">
+                      <span className="text-slate-700 dark:text-slate-300 font-sans font-bold">
+                        مجموع چک‌های ثبت‌شده ({chequeTermsRows.length.toLocaleString('fa-IR')} فقره):{' '}
+                        <strong className="font-mono text-emerald-700 dark:text-emerald-400">
+                          {formatIrrDisplay(totalChequeTermsIrr, displayCurrency)}
+                        </strong>
+                      </span>
+                      <span className="text-slate-600 dark:text-slate-300 font-sans">
+                        مانده حساب پس از کسر چک‌ها:{' '}
+                        <strong className="font-mono text-amber-700 dark:text-amber-400">
+                          {formatIrrDisplay(Math.max(0, formFinalPayableToSupplierIrr - totalChequeTermsIrr), displayCurrency)}
+                        </strong>
+                      </span>
+                    </div>
+                  </div>
+                )}
+              </Card>
+            )}
 
             {/* Comprehensive Invoice Financial Summary Panel */}
             <Card variant="default" padding="md" className="bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-4">
@@ -3149,89 +3485,126 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
                   <option value="CASH">نقد و صندوق</option>
                 </Select>
 
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between mb-1">
-                    <label className="text-xs font-extrabold text-slate-800 dark:text-slate-200">
-                      بانک / حساب مبدا پرداخت ({(foundationData.bankAccounts || []).length} بانک، {(foundationData.cashBoxes || []).length} صندوق):
-                    </label>
+                <JalaliDatePicker
+                  label={payMethod === 'CHEQUE' ? 'تاریخ پرداخت / صدور چک:' : 'تاریخ پرداخت:'}
+                  value={payDateJalali}
+                  onChange={(val) => setPayDateJalali(val)}
+                />
+
+                {payMethod === 'CHEQUE' ? (
+                  <div className="rounded-xl border border-amber-200 dark:border-amber-800/60 bg-amber-50/50 dark:bg-amber-950/20 p-3 space-y-2.5">
+                    <div className="text-[11px] font-semibold text-amber-900 dark:text-amber-200">
+                      ثبت چک صیادی نیازی به بررسی موجودی بانک ندارد و مبلغ آن بلافاصله از بدهی فاکتور و حساب تأمین‌کننده کسر می‌شود.
+                    </div>
+                    <JalaliDatePicker
+                      label="تاریخ سررسید چک:"
+                      value={payChequeDueDateJalali}
+                      onChange={(val) => setPayChequeDueDateJalali(val)}
+                    />
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <Input
+                        label="نام بانک صادرکننده (اختیاری):"
+                        type="text"
+                        value={payChequeBankName}
+                        onChange={(e) => setPayChequeBankName(e.target.value)}
+                        placeholder="مثلاً: بانک ملت"
+                      />
+                      <Input
+                        label="شماره حساب (اختیاری):"
+                        type="text"
+                        dir="ltr"
+                        value={payChequeAccountNumber}
+                        onChange={(e) => setPayChequeAccountNumber(e.target.value)}
+                        placeholder="مثلاً: 1234567890"
+                        className="font-mono"
+                      />
+                    </div>
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="text-xs font-extrabold text-slate-800 dark:text-slate-200">
+                        بانک / حساب مبدا پرداخت ({(foundationData.bankAccounts || []).length} بانک، {(foundationData.cashBoxes || []).length} صندوق):
+                      </label>
+                      <div className="flex items-center gap-1.5">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => setQuickMasterType('BANK_ACCOUNT')}
+                          className="text-[10px] text-indigo-600 dark:text-indigo-400 p-0.5 h-5"
+                        >
+                          + بانک
+                        </Button>
+                        <span className="text-slate-300">|</span>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => setQuickMasterType('CASH_BOX')}
+                          className="text-[10px] text-amber-600 dark:text-amber-400 p-0.5 h-5"
+                        >
+                          + صندوق
+                        </Button>
+                      </div>
+                    </div>
                     <div className="flex items-center gap-1.5">
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => setQuickMasterType('BANK_ACCOUNT')}
-                        className="text-[10px] text-indigo-600 dark:text-indigo-400 p-0.5 h-5"
-                      >
-                        + بانک
-                      </Button>
-                      <span className="text-slate-300">|</span>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => setQuickMasterType('CASH_BOX')}
-                        className="text-[10px] text-amber-600 dark:text-amber-400 p-0.5 h-5"
-                      >
-                        + صندوق
-                      </Button>
+                      <div className="flex-1 min-w-0">
+                        <Select
+                          value={paySourceSelection}
+                          onChange={(e) => setPaySourceSelection(e.target.value)}
+                          required
+                        >
+                          {(foundationData.bankAccounts || []).length > 0 && (
+                            <optgroup label="حساب‌های بانکی">
+                              {(foundationData.bankAccounts || []).map((b) => (
+                                <option key={`bank-${b.id}`} value={`BANK:${b.id}`}>
+                                  🏦 {b.bankNameFa} — {b.accountNumber} (موجودی: {formatIrrDisplay(b.balanceIrr || 0, displayCurrency, { shortUnit: true })})
+                                </option>
+                              ))}
+                            </optgroup>
+                          )}
+                          {(foundationData.cashBoxes || []).length > 0 && (
+                            <optgroup label="صندوق‌های نقد">
+                              {(foundationData.cashBoxes || []).map((c) => (
+                                <option key={`cash-${c.id}`} value={`CASH:${c.id}`}>
+                                  💵 صندوق {c.titleFa} ({c.boxCode}) (موجودی: {formatIrrDisplay(c.balanceIrr || 0, displayCurrency, { shortUnit: true })})
+                                </option>
+                              ))}
+                            </optgroup>
+                          )}
+                          <option value="CUSTOM">ورود دستی نام بانک / حساب دیگر...</option>
+                        </Select>
+                      </div>
+                      <QuickAddButton
+                        onClick={() => setQuickMasterType(payMethod === 'CASH' ? 'CASH_BOX' : 'BANK_ACCOUNT')}
+                        title="افزودن حساب بانکی یا صندوق جدید"
+                      />
                     </div>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <div className="flex-1 min-w-0">
-                      <Select
-                        value={paySourceSelection}
-                        onChange={(e) => setPaySourceSelection(e.target.value)}
+                    {paySourceSelection === 'CUSTOM' && (
+                      <Input
+                        type="text"
+                        value={payCustomSource}
+                        onChange={(e) => setPayCustomSource(e.target.value)}
+                        placeholder="نام بانک یا شماره حساب پرداختی را بنویسید..."
                         required
-                      >
-                        {(foundationData.bankAccounts || []).length > 0 && (
-                          <optgroup label="حساب‌های بانکی">
-                            {(foundationData.bankAccounts || []).map((b) => (
-                              <option key={`bank-${b.id}`} value={`BANK:${b.id}`}>
-                                🏦 {b.bankNameFa} — {b.accountNumber} (موجودی: {formatIrrDisplay(b.balanceIrr || 0, displayCurrency, { shortUnit: true })})
-                              </option>
-                            ))}
-                          </optgroup>
-                        )}
-                        {(foundationData.cashBoxes || []).length > 0 && (
-                          <optgroup label="صندوق‌های نقد">
-                            {(foundationData.cashBoxes || []).map((c) => (
-                              <option key={`cash-${c.id}`} value={`CASH:${c.id}`}>
-                                💵 صندوق {c.titleFa} ({c.boxCode}) (موجودی: {formatIrrDisplay(c.balanceIrr || 0, displayCurrency, { shortUnit: true })})
-                              </option>
-                            ))}
-                          </optgroup>
-                        )}
-                        <option value="CUSTOM">ورود دستی نام بانک / حساب دیگر...</option>
-                      </Select>
-                    </div>
-                    <QuickAddButton
-                      onClick={() => setQuickMasterType(payMethod === 'CASH' ? 'CASH_BOX' : 'BANK_ACCOUNT')}
-                      title="افزودن حساب بانکی یا صندوق جدید"
-                    />
+                      />
+                    )}
                   </div>
-                  {paySourceSelection === 'CUSTOM' && (
-                    <Input
-                      type="text"
-                      value={payCustomSource}
-                      onChange={(e) => setPayCustomSource(e.target.value)}
-                      placeholder="نام بانک یا شماره حساب پرداختی را بنویسید..."
-                      required
-                    />
-                  )}
-                </div>
+                )}
 
                 <Input
-                  label="شماره پیگیری / فیش / شناسه صیاد:"
+                  label={payMethod === 'CHEQUE' ? 'شماره صیادی ۱۶ رقمی (اختیاری):' : 'شماره پیگیری / فیش:'}
                   type="text"
                   value={payRef}
                   onChange={(e) => setPayRef(e.target.value)}
-                  placeholder="مثلاً PAYA-991823"
+                  placeholder={payMethod === 'CHEQUE' ? 'در صورت خالی بودن خودکار ثبت می‌شود' : 'مثلاً PAYA-991823'}
                   className="font-mono"
-                  required
+                  required={payMethod !== 'CHEQUE'}
                 />
 
                 <Input
-                  label="توضیحات و بابت:"
+                  label="توضیحات و بابت (اختیاری):"
                   type="text"
                   value={payNotes}
                   onChange={(e) => setPayNotes(e.target.value)}
@@ -3401,6 +3774,41 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
           setActionSuccess(`«${result.title}» با موفقیت ثبت و بلافاصله انتخاب گردید.`);
         }}
         onRefresh={onRefresh}
+      />
+
+      {/* QUICK CREATE NEW ITEM MODAL */}
+      <QuickCreateItemModal
+        isOpen={isQuickCreateItemOpen}
+        initialTitle={quickCreateItemSeed}
+        defaultWarehouseId={formWarehouseId}
+        foundationData={foundationData}
+        displayCurrency={displayCurrency}
+        onClose={() => {
+          setIsQuickCreateItemOpen(false);
+          setQuickCreateTargetLineIdx(null);
+        }}
+        onCreated={async (newItem) => {
+          const defaultPrice =
+            formCurrency === 'IRR'
+              ? Number(newItem.purchasePriceIrr || 0)
+              : formExchangeRate > 0
+              ? Number(((newItem.purchasePriceIrr || 0) / formExchangeRate).toFixed(2))
+              : 0;
+          if (quickCreateTargetLineIdx !== null) {
+            setInvoiceLines((prev) =>
+              prev.map((row, idx) =>
+                idx === quickCreateTargetLineIdx
+                  ? { ...row, itemId: newItem.id, unitPriceForeign: defaultPrice }
+                  : row
+              )
+            );
+          } else {
+            handleQuickAddPurchaseItem(newItem);
+          }
+          setPurchaseItemSearch('');
+          setActionSuccess(`کالای جدید «${newItem.titleFa}» تعریف و به فاکتور خرید اضافه شد.`);
+          await onRefresh();
+        }}
       />
 
       {/* CONFIRM DELETE MODAL */}

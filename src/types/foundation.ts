@@ -877,6 +877,7 @@ export interface PurchasePaymentRecord {
   sourceAccountOrBank: string;
   trackingReference: string;
   treasuryTxId?: number | null;
+  chequeId?: number | null;
   notesFa?: string | null;
   actorUserId: number;
   createdAt: string;
@@ -1142,6 +1143,9 @@ export interface ChequeRecord {
   partyNameFa: string;
   bankNameFa: string;
   branchNameFa?: string | null;
+  accountNumber?: string | null;
+  purchaseInvoiceId?: number | null;
+  salesInvoiceId?: number | null;
   amountIrr: number;
   issueDateJalali: string;
   dueDateJalali: string;
@@ -1150,6 +1154,7 @@ export interface ChequeRecord {
   clearedDateJalali?: string | null;
   notesFa?: string | null;
   allocatedPurchaseInvoices?: Array<{ invoiceId: number; amountIrr: number }>;
+  allocatedSalesInvoices?: Array<{ invoiceId: number; amountIrr: number }>;
   actorUserId: number;
   createdAt: string;
   updatedAt: string;
@@ -1171,6 +1176,7 @@ export interface TreasuryTransactionRecord {
   chequeId?: number | null;
   notesFa?: string | null;
   allocatedPurchaseInvoices?: Array<{ invoiceId: number; amountIrr: number }>;
+  allocatedSalesInvoices?: Array<{ invoiceId: number; amountIrr: number }>;
   actorUserId: number;
   createdAt: string;
 }
@@ -1620,6 +1626,7 @@ export interface QuickSettlementPayload {
   chequeNumber?: string;
   chequeDueDateJalali?: string;
   bankNameFa?: string;
+  accountNumber?: string;
   referenceNumber?: string;
   installmentCount?: number;
   descriptionFa?: string;

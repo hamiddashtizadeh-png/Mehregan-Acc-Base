@@ -178,14 +178,14 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
 
   const DEFAULT_CART_COL_WIDTHS = useMemo(
     () => ({
-      rowNum: 46,
-      item: 215,
-      unit: 72,
-      qty: 118,
-      unitPrice: 128,
-      discount: 108,
-      lineTotal: 124,
-      actions: 52,
+      rowNum: 38,
+      item: 196,
+      unit: 58,
+      qty: 106,
+      unitPrice: 164,
+      discount: 104,
+      lineTotal: 134,
+      actions: 44,
     }),
     []
   );
@@ -195,8 +195,8 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
     setColumnWidths: setCartColWidths,
     resetWidths: resetCartWidths,
   } = useColumnResizable(DEFAULT_CART_COL_WIDTHS, {
-    storageKey: 'mehregan_sales_cart_col_widths_v1',
-    minWidth: 44,
+    storageKey: 'mehregan_sales_cart_col_widths_v2',
+    minWidth: 38,
     maxWidth: 520,
   });
   const DEFAULT_CART_VISIBLE_COLS = useMemo(
@@ -314,6 +314,11 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
   const [mergeCustomerOnly, setMergeCustomerOnly] = useState<boolean>(false);
   const [selectedMergeTicketIds, setSelectedMergeTicketIds] = useState<number[]>([]);
   const [selectedMergeJobIds, setSelectedMergeJobIds] = useState<number[]>([]);
+  const [mergeFallbackInstallerId, setMergeFallbackInstallerId] = useState<string>('');
+  const [showQuickInstallerBar, setShowQuickInstallerBar] = useState<boolean>(false);
+  const [quickInstId, setQuickInstId] = useState<string>('');
+  const [quickInstTitle, setQuickInstTitle] = useState<string>('اجرت نصب و خدمات فنی');
+  const [quickInstAmountIrr, setQuickInstAmountIrr] = useState<number>(0);
 
   const installers = useMemo(
     () => parties.filter((p) => p.roles?.includes('INSTALLER') || p.primaryType === 'INSTALLER'),
@@ -1926,7 +1931,39 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                   <ShoppingCart className="w-4 h-4" style={{ color: 'var(--theme-primary)' }} />
                   <span>اقلام فاکتور فروش ({cartLines.length.toLocaleString('fa-IR')} ردیف کالا)</span>
                 </h3>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setShowQuickInstallerBar((prev) => !prev)}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-[11px] font-bold border transition-colors cursor-pointer ${
+                      showQuickInstallerBar
+                        ? 'bg-amber-600 text-white border-amber-600'
+                        : 'bg-amber-50 text-amber-900 border-amber-300 hover:bg-amber-100'
+                    }`}
+                  >
+                    <Wrench className="w-3.5 h-3.5" />
+                    <span>ثبت سریع خدمات به حساب نصاب</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedMergeTicketIds([]);
+                      setSelectedMergeJobIds([]);
+                      setMergeFallbackInstallerId('');
+                      setShowMergeServiceModal(true);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-[11px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100 transition-colors cursor-pointer"
+                  >
+                    <Layers className="w-3.5 h-3.5 text-emerald-600" />
+                    <span>انتساب / ادغام سفارش کار</span>
+                    {openServiceOrdersCount > 0 && (
+                      <span className="px-1.5 py-0.2 rounded-md bg-emerald-600 text-white text-[10px] font-mono">
+                        {openServiceOrdersCount.toLocaleString('fa-IR')}
+                      </span>
+                    )}
+                  </button>
+
                   <button
                     type="button"
                     onClick={() => setShowCartColumnSettings((prev) => !prev)}
@@ -1959,6 +1996,102 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                   )}
                 </div>
               </div>
+
+              {showQuickInstallerBar && (
+                <div className="px-4 py-3 bg-amber-50/90 dark:bg-amber-950/30 border-b border-amber-200 dark:border-amber-800/60">
+                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end text-xs">
+                    <div className="sm:col-span-3">
+                      <label className="block text-[10px] font-bold text-amber-950 dark:text-amber-200 mb-1">
+                        نصاب / تکنسین <span className="text-rose-500">*</span>
+                      </label>
+                      <select
+                        value={quickInstId}
+                        onChange={(e) => setQuickInstId(e.target.value)}
+                        className="w-full rounded-xl border border-amber-300 dark:border-amber-700 bg-white dark:bg-slate-900 px-2.5 py-2 text-xs text-slate-900 dark:text-slate-100"
+                      >
+                        <option value="">انتخاب نصاب...</option>
+                        {installers.map((inst) => (
+                          <option key={inst.id} value={inst.id}>
+                            {inst.fullName}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="sm:col-span-4">
+                      <label className="block text-[10px] font-bold text-amber-950 dark:text-amber-200 mb-1">
+                        شرح خدمات / نصب
+                      </label>
+                      <input
+                        type="text"
+                        value={quickInstTitle}
+                        onChange={(e) => setQuickInstTitle(e.target.value)}
+                        placeholder="مثلاً: اجرت نصب و راه‌اندازی"
+                        className="w-full rounded-xl border border-amber-300 dark:border-amber-700 bg-white dark:bg-slate-900 px-2.5 py-2 text-xs text-slate-900 dark:text-slate-100"
+                      />
+                    </div>
+                    <div className="sm:col-span-3">
+                      <label className="block text-[10px] font-bold text-amber-950 dark:text-amber-200 mb-1">
+                        مبلغ خدمات ({currLabel}) <span className="text-rose-500">*</span>
+                      </label>
+                      <PriceInput
+                        value={irrToDisplayAmount(quickInstAmountIrr, displayCurrency)}
+                        onChange={(val) => setQuickInstAmountIrr(displayAmountToIrr(val, displayCurrency))}
+                        placeholder="مبلغ خدمات"
+                        className="w-full rounded-xl border border-amber-300 bg-white px-2.5 py-1.5 text-xs font-mono font-bold"
+                      />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <Button
+                        type="button"
+                        variant="warning"
+                        size="sm"
+                        className="w-full h-[34px] text-[11px] font-bold"
+                        onClick={() => {
+                          const inst = installers.find((i) => i.id === Number(quickInstId));
+                          if (!inst) {
+                            setFeedback({ type: 'error', message: 'لطفاً نصاب / تکنسین را انتخاب کنید.' });
+                            return;
+                          }
+                          if (quickInstAmountIrr <= 0) {
+                            setFeedback({ type: 'error', message: 'لطفاً مبلغ خدمات را بزرگتر از صفر وارد کنید.' });
+                            return;
+                          }
+                          const title = quickInstTitle.trim() || 'اجرت نصب و خدمات فنی';
+                          setCartLines((prev) => [
+                            ...prev,
+                            {
+                              itemId: 0,
+                              itemCode: 'SVC-INST',
+                              itemTitleFa: title,
+                              unitNameFa: 'مورد',
+                              isSerialized: false,
+                              quantity: 1,
+                              unitPriceIrr: quickInstAmountIrr,
+                              discountIrr: 0,
+                              vatAmountIrr: 0,
+                              selectedSerials: [],
+                              isService: true,
+                              skipInventoryMovement: true,
+                              installerId: inst.id,
+                              installerTitleFa: inst.fullName,
+                              installerWageIrr: quickInstAmountIrr,
+                              additionalExpensesIrr: 0,
+                            },
+                          ]);
+                          setQuickInstAmountIrr(0);
+                          setQuickInstTitle('اجرت نصب و خدمات فنی');
+                          setFeedback({
+                            type: 'success',
+                            message: `خدمت «${title}» به فاکتور اضافه شد و پس از ثبت فاکتور به حساب «${inst.fullName}» بستانکار می‌شود.`,
+                          });
+                        }}
+                      >
+                        + افزودن به فاکتور
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              )}
 
               {showCartColumnSettings && (
                 <div className="hidden lg:block px-4 py-3 bg-indigo-50/70 dark:bg-slate-800/80 border-b border-indigo-200/80 dark:border-slate-700 space-y-2.5 text-xs">
@@ -2284,32 +2417,30 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                                 </div>
                               </td>
 
-                              <td className="px-2 py-2.5 align-middle border-l border-slate-200/60 dark:border-slate-800/70">
+                              <td className="px-1.5 py-2.5 align-middle border-l border-slate-200/60 dark:border-slate-800/70">
                                 <PriceInput
                                   value={irrToDisplayAmount(line.unitPriceIrr, displayCurrency)}
                                   onChange={(val) =>
                                     handleUpdateCartLine(idx, 'unitPriceIrr', displayAmountToIrr(val, displayCurrency))
                                   }
-                                  className="w-full min-w-0 px-2 py-1 text-xs font-mono font-bold"
-                                  unit={currShort}
+                                  className="w-full min-w-0 px-1.5 py-1 text-[11px] font-mono font-bold tabular-nums"
                                 />
                               </td>
 
                               {cartVisibleCols.discount && (
-                                <td className="px-2 py-2.5 align-middle border-l border-slate-200/60 dark:border-slate-800/70">
+                                <td className="px-1.5 py-2.5 align-middle border-l border-slate-200/60 dark:border-slate-800/70">
                                   <PriceInput
                                     value={irrToDisplayAmount(line.discountIrr, displayCurrency)}
                                     onChange={(val) =>
                                       handleUpdateCartLine(idx, 'discountIrr', displayAmountToIrr(val, displayCurrency))
                                     }
-                                    className="w-full min-w-0 px-2 py-1 text-xs font-mono"
+                                    className="w-full min-w-0 px-1.5 py-1 text-[11px] font-mono tabular-nums"
                                     placeholder="۰"
-                                    unit={currShort}
                                   />
                                 </td>
                               )}
 
-                              <td className="px-3 py-2.5 align-middle font-black font-mono text-emerald-700 dark:text-emerald-400 text-sm tabular-nums border-l border-slate-200/60 dark:border-slate-800/70 truncate">
+                              <td className="px-2.5 py-2.5 align-middle font-black font-mono text-emerald-700 dark:text-emerald-400 text-[13px] tabular-nums border-l border-slate-200/60 dark:border-slate-800/70 truncate">
                                 {irrToDisplayAmount(lineNet, displayCurrency).toLocaleString('fa-IR')}
                               </td>
 
@@ -4230,6 +4361,24 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
             </label>
           </div>
 
+          <div className="flex flex-wrap items-center justify-between gap-2 bg-amber-50/70 dark:bg-amber-950/20 px-3 py-2 rounded-xl border border-amber-200 dark:border-amber-800/60">
+            <span className="text-[11px] font-bold text-amber-900 dark:text-amber-200">
+              انتساب نصاب پیش‌فرض (برای سفارشات بدون نصاب):
+            </span>
+            <select
+              value={mergeFallbackInstallerId}
+              onChange={(e) => setMergeFallbackInstallerId(e.target.value)}
+              className="rounded-lg border border-amber-300 dark:border-amber-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-[11px] text-slate-900 dark:text-slate-100"
+            >
+              <option value="">— بدون تغییر —</option>
+              {installers.map((inst) => (
+                <option key={inst.id} value={inst.id}>
+                  {inst.fullName}
+                </option>
+              ))}
+            </select>
+          </div>
+
           <div className="max-h-80 overflow-y-auto space-y-2">
             {openServiceTickets
               .filter((t) => !mergeCustomerOnly || t.customerId === posCustomerId)
@@ -4343,6 +4492,7 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                   const chosenJobs = openInstallationJobs.filter((j) => selectedMergeJobIds.includes(j.id));
                   const newLines: CartLine[] = [];
 
+                  const fallbackInst = installers.find((i) => i.id === Number(mergeFallbackInstallerId));
                   for (const t of chosenTickets) {
                     newLines.push({
                       itemId: 0,
@@ -4357,8 +4507,8 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                       selectedSerials: [],
                       isService: true,
                       skipInventoryMovement: true,
-                      installerId: t.technicianId || null,
-                      installerTitleFa: t.technicianNameFa || null,
+                      installerId: t.technicianId || fallbackInst?.id || null,
+                      installerTitleFa: t.technicianNameFa || fallbackInst?.fullName || null,
                       installerWageIrr: t.laborFeeIrr || 0,
                     });
                     for (const part of t.spareParts) {
@@ -4403,8 +4553,8 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                         selectedSerials: [],
                         isService: true,
                         skipInventoryMovement: true,
-                        installerId: j.installerId || null,
-                        installerTitleFa: j.installerTitleFa || null,
+                        installerId: j.installerId || fallbackInst?.id || null,
+                        installerTitleFa: j.installerTitleFa || fallbackInst?.fullName || null,
                         installerWageIrr: pricedItems.length === 0 ? Number(j.serviceFeeIrr) || 0 : lineAmount,
                         additionalExpensesIrr: pricedItems.length === 0 ? Number(j.additionalExpensesIrr) || 0 : 0,
                       });

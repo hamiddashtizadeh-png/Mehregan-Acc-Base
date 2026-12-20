@@ -56,3 +56,21 @@ export function getJalaliMonthDays(jy: number, jm: number): number {
   if (jm <= 11) return 30;
   return isJalaliLeapYear(jy) ? 30 : 29;
 }
+
+export function addJalaliMonths(dateStr: string, monthsToAdd: number): string {
+  const base = (dateStr || getTodayJalali()).trim();
+  const normalized = base.replace(/[۰-۹]/g, (c) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(c)));
+  const parts = normalized.split('/').map((p) => Number(p));
+  if (parts.length !== 3 || parts.some((n) => !Number.isFinite(n))) {
+    return getTodayJalali();
+  }
+  let [y, m, d] = parts;
+  const totalMonths = (m - 1) + Math.trunc(monthsToAdd);
+  y += Math.floor(totalMonths / 12);
+  m = ((totalMonths % 12) + 12) % 12 + 1;
+  const maxDay = getJalaliMonthDays(y, m);
+  if (d > maxDay) d = maxDay;
+  if (d < 1) d = 1;
+  return `${y}/${String(m).padStart(2, '0')}/${String(d).padStart(2, '0')}`;
+}
+
