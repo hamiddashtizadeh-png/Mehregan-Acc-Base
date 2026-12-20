@@ -1171,7 +1171,7 @@ async function startServer() {
     }
   );
 
-  // 10. Quick settlement for party
+  // 10. Quick settlement for party (uses settlePartyQuick for full cheque/installment/treasury/invoice sync)
   app.post(
     '/api/parties/:id/settle',
     requirePermission('parties.edit'),
@@ -1184,42 +1184,12 @@ async function startServer() {
           return res.status(404).json({ ok: false, messageFa: 'شخص مورد نظر یافت نشد.' });
         }
 
-        const {
-          txType,
-          amountIrr,
-          dateJalali,
-          paymentMethod,
-          descriptionFa,
-          referenceNumber,
-        } = req.body || {};
-
-        const numAmount = Number(amountIrr || 0);
-        if (numAmount <= 0) {
-          return res.status(400).json({ ok: false, messageFa: 'مبلغ تسویه باید بزرگتر از صفر باشد.' });
-        }
-
-        const recType = txType === 'RECEIPT' ? 'RECEIPT' : 'PAYMENT';
-        const titleFa = descriptionFa || `تسویه حساب (${txType === 'RECEIPT' ? 'دریافت از' : 'پرداخت به'} ${party.fullName})`;
-
-        const tx = foundationStore.addPartyTransaction(
-          partyId,
-          {
-            recordType: recType,
-            titleFa,
-            amountIrr: numAmount,
-            dateJalali: dateJalali || '1405/01/25',
-            referenceNumber: referenceNumber || `SETTLE-${Date.now().toString().slice(-6)}`,
-            status: 'SETTLED',
-            notesFa: `روش تسویه: ${paymentMethod || 'POS'}`,
-          },
+        const result = foundationStore.settlePartyQuick(
+          { ...(req.body || {}), partyId },
           activeUser.id
         );
 
-        res.status(200).json({
-          ok: true,
-          messageFa: `تسویه حساب به مبلغ ${numAmount.toLocaleString('fa-IR')} ریال برای «${party.fullName}» با موفقیت در اسناد مالی ثبت گردید.`,
-          transaction: tx,
-        });
+        res.status(200).json(result);
       } catch (err: unknown) {
         res.status(400).json({
           ok: false,
@@ -2581,6 +2551,29 @@ async function startServer() {
     }
   );
 
+  // 45a. Edit Cheque
+  app.put(
+    '/api/treasury/cheques/:id',
+    requirePermission('treasury.cheques.manage'),
+    (req: Request, res: Response) => {
+      try {
+        const chequeId = Number(req.params.id);
+        const activeUser = foundationStore.getActiveUser();
+        const cheque = foundationStore.updateCheque(chequeId, req.body || {}, activeUser.id);
+        res.json({
+          ok: true,
+          messageFa: `چک شماره [${cheque.chequeNumber}] با موفقیت ویرایش و در حساب طرف مقابل و فاکتورها همگام‌سازی شد.`,
+          cheque,
+        });
+      } catch (err: unknown) {
+        res.status(400).json({
+          ok: false,
+          messageFa: err instanceof Error ? err.message : 'خطا در ویرایش چک.',
+        });
+      }
+    }
+  );
+
   // 46. Get Treasury Transactions
   app.get(
     '/api/treasury/transactions',
@@ -2637,6 +2630,28 @@ async function startServer() {
     }
   );
 
+  // 48a. Create Installment Plan
+  app.post(
+    '/api/treasury/installments',
+    requirePermission('treasury.transactions.manage'),
+    (req: Request, res: Response) => {
+      try {
+        const activeUser = foundationStore.getActiveUser();
+        const installments = foundationStore.createInstallmentPlan(req.body || {}, activeUser.id);
+        res.status(201).json({
+          ok: true,
+          messageFa: `طرح اقساطی با ${installments.length.toLocaleString('fa-IR')} قسط با موفقیت ثبت گردید.`,
+          installments,
+        });
+      } catch (err: unknown) {
+        res.status(400).json({
+          ok: false,
+          messageFa: err instanceof Error ? err.message : 'خطا در ثبت طرح اقساطی.',
+        });
+      }
+    }
+  );
+
   // 49. Pay Installment
   app.post(
     '/api/treasury/installments/:id/pay',
@@ -2644,12 +2659,14 @@ async function startServer() {
     (req: Request, res: Response) => {
       try {
         const installmentId = Number(req.params.id);
-        const { paidDateJalali, paymentMethod } = req.body || {};
+        const { paidDateJalali, paymentMethod, targetBankAccountId, targetCashBoxId } = req.body || {};
         const activeUser = foundationStore.getActiveUser();
         const installment = foundationStore.payInstallment(
           installmentId,
-          paidDateJalali || '1405/01/25',
+          paidDateJalali || '',
           paymentMethod || 'POS',
+          targetBankAccountId ? Number(targetBankAccountId) : undefined,
+          targetCashBoxId ? Number(targetCashBoxId) : undefined,
           activeUser.id
         );
         res.json({
@@ -2661,6 +2678,25 @@ async function startServer() {
         res.status(400).json({
           ok: false,
           messageFa: err instanceof Error ? err.message : 'خطا در تسویه قسط.',
+        });
+      }
+    }
+  );
+
+  // 49a. Delete Installment
+  app.delete(
+    '/api/treasury/installments/:id',
+    requirePermission('treasury.transactions.manage'),
+    (req: Request, res: Response) => {
+      try {
+        const installmentId = Number(req.params.id);
+        const activeUser = foundationStore.getActiveUser();
+        const result = foundationStore.deleteInstallment(installmentId, activeUser.id);
+        res.json(result);
+      } catch (err: unknown) {
+        res.status(400).json({
+          ok: false,
+          messageFa: err instanceof Error ? err.message : 'خطا در حذف قسط.',
         });
       }
     }
@@ -2700,6 +2736,24 @@ async function startServer() {
         res.status(400).json({
           ok: false,
           messageFa: err instanceof Error ? err.message : 'خطا در ثبت هزینه عملیاتی.',
+        });
+      }
+    }
+  );
+
+  // 51a. Delete Operational Expense (Treasury alias)
+  app.delete(
+    '/api/treasury/expenses/:id',
+    requirePermission('treasury.expenses.manage'),
+    (req: Request, res: Response) => {
+      try {
+        const activeUser = foundationStore.getActiveUser();
+        const result = foundationStore.deleteOperationalExpense(Number(req.params.id), activeUser.id);
+        res.json(result);
+      } catch (err: unknown) {
+        res.status(400).json({
+          ok: false,
+          messageFa: err instanceof Error ? err.message : 'خطا در حذف هزینه عملیاتی.',
         });
       }
     }
@@ -4143,23 +4197,7 @@ async function startServer() {
     }
   });
 
-  // 88. Quick Party Settlement (تسویه حساب سریع شخص: کارتخوان، چک، سند بانکی، اقساط، نقد)
-  app.post('/api/parties/:id/settle', (req: Request, res: Response) => {
-    try {
-      const partyId = Number(req.params.id);
-      const activeUser = foundationStore.getActiveUser();
-      const result = foundationStore.settlePartyQuick(
-        { ...req.body, partyId },
-        activeUser.id
-      );
-      res.json(result);
-    } catch (err: unknown) {
-      res.status(400).json({
-        ok: false,
-        messageFa: err instanceof Error ? err.message : 'خطا در ثبت تسویه حساب طرف تجاری.',
-      });
-    }
-  });
+  // (Note: /api/parties/:id/settle is handled above by route #10 using foundationStore.settlePartyQuick)
 
   // 89. Master Definitions: Bank Accounts
   app.post('/api/master/bank-accounts', (req: Request, res: Response) => {

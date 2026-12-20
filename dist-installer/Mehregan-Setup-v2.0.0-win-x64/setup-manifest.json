@@ -2,15 +2,15 @@
   "product": "Mehregan Business Accounting Suite",
   "version": "2.0.0",
   "stage": "Stage 2: Setup & Deployment System",
-  "builtAt": "2026-12-20T14:34:06.485Z",
+  "builtAt": "2026-12-20T15:01:39.629Z",
   "targetPlatform": "Windows x64 / Linux x64 Standalone",
   "launcherExecutable": "MehreganLauncher.bat / MehreganLauncher.sh",
   "zeroNodeDependency": true,
   "pathResolutionStrategy": "INSTALL_DIR_RELATIVE (path.dirname(import.meta.url))",
   "totalFilesCount": 113,
-  "totalSizeBytes": 19395816,
-  "totalSizeFormatted": "18.50 MB",
-  "manifestSignature": "07970e42d417ccb57634cd23f25106b0029e653566a8006496db27df308cc95d",
+  "totalSizeBytes": 19471542,
+  "totalSizeFormatted": "18.57 MB",
+  "manifestSignature": "2a8ae44fe9f09caaf422e31665b52f0cc8d0dbf0f64806e7efc087140fcacb90",
   "criticalDirectories": {
     "frontendBuild": "dist/",
     "backendServer": "server.ts",
@@ -286,14 +286,14 @@
       "sha256": "e593cc01586f3fb22e30ac9c4be8f1071a879ac195ab3a71813d717eee3b2eaf"
     },
     {
-      "path": "dist/assets/index-BqE6QL05.css",
-      "size": 291482,
-      "sha256": "895968a0deee4022d1e2707b059182337e70780eee9d19757ec7ac54494a0732"
+      "path": "dist/assets/index-BIgwLx-y.js",
+      "size": 4942163,
+      "sha256": "aff61ff2e23a4dc31cc328b18a5f6d812b5e349c945bd80cc45498e880f82561"
     },
     {
-      "path": "dist/assets/index-DC7izOsG.js",
-      "size": 4886850,
-      "sha256": "003ad4a5a3c5761cb09ea4ae5f3627243335b5f3e153633701c014fcf24e96e5"
+      "path": "dist/assets/index-CBqlxS2M.css",
+      "size": 292211,
+      "sha256": "bb4d0739194584c716269deb54b858e5aa7d02e8d30288ea79ff3bbee33263b6"
     },
     {
       "path": "dist/assets/jetbrains-mono-latin-ext-wght-normal-DBQx-q_a.woff2",
@@ -383,7 +383,7 @@
     {
       "path": "dist/index.html",
       "size": 5261,
-      "sha256": "1fdd52c8de20675a455a18d034ec7736644ad5cac3464bc4e3087295a56fd1d3"
+      "sha256": "17c67c706966afeb53665e1739ffac183cb52e5dddf750704584971b43a8c398"
     },
     {
       "path": "dist/manifest.webmanifest",
@@ -413,7 +413,7 @@
     {
       "path": "dist/sw.js",
       "size": 9631,
-      "sha256": "8f803f79d90bdbb61cd63a98cc06ae3b2b256d3eb822243c8f31e87f34248c86"
+      "sha256": "10481812f8e8f5e9fb6e6f2383635e9a2f14870ba5fa1b254bae7bde5425179b"
     },
     {
       "path": "dist/workbox-43e44e5a.js",
@@ -507,8 +507,8 @@
     },
     {
       "path": "server.ts",
-      "size": 263006,
-      "sha256": "f79ff167b49c46ed69aa9840e64560dc0a8904b9bf09ccc5106f88ef96d7beba"
+      "size": 264303,
+      "sha256": "df53d1a458d08115ac1cda1440fc623ecee9f73c458deb6031eefcc9d291a93a"
     },
     {
       "path": "src/db/migrations/0001_foundation_core.sql",
@@ -562,8 +562,8 @@
     },
     {
       "path": "src/server/foundationStore.ts",
-      "size": 917834,
-      "sha256": "b3a01d94e1c118d8015fb12b2783878ea3b772189553dc4534b20565b3856365"
+      "size": 936221,
+      "sha256": "a3d7db2c229ed9a4d2bda44014ad471e73a96e020a39eb5267da8976a2eecbf7"
     },
     {
       "path": "src/server/geminiService.ts",

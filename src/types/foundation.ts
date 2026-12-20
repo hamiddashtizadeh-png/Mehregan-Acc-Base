@@ -1196,6 +1196,7 @@ export interface InstallmentRecord {
   status: 'PENDING' | 'PAID' | 'OVERDUE';
   paidDateJalali?: string | null;
   treasuryTxId?: number | null;
+  direction?: 'RECEIVABLE' | 'PAYABLE';
   notesFa?: string | null;
   createdAt: string;
 }

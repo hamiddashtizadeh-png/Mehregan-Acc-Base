@@ -32,6 +32,7 @@ import {
   RefreshCw,
   Eye,
   SlidersHorizontal,
+  Printer,
 } from 'lucide-react';
 import {
   FoundationDataResponse,
@@ -66,6 +67,8 @@ import {
   JalaliDatePicker,
 } from './ui';
 import { getTodayJalali, addJalaliMonths } from '../utils/jalaliDate';
+import { numberToWordsPersian } from '../utils/numberToWords';
+import { ChequePrintModal } from './treasury/ChequePrintModal';
 import { QuickMasterModal, QuickAddButton, QuickMasterType } from './QuickMasterModal';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 import { PriceInput } from './PriceInput';
@@ -114,7 +117,7 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
 
   // Delete Modal States
   const [deleteTarget, setDeleteTarget] = useState<{
-    type: 'CHEQUE' | 'TRANSACTION';
+    type: 'CHEQUE' | 'TRANSACTION' | 'INSTALLMENT' | 'EXPENSE';
     title: string;
     message: string;
     details: string;
@@ -123,10 +126,26 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
+  // Cheque View / Edit / Print Modal States
+  const [viewingCheque, setViewingCheque] = useState<ChequeRecord | null>(null);
+  const [printingCheque, setPrintingCheque] = useState<ChequeRecord | null>(null);
+  const [editingCheque, setEditingCheque] = useState<ChequeRecord | null>(null);
+  const [editChqNumber, setEditChqNumber] = useState('');
+  const [editChqType, setEditChqType] = useState<'INBOUND' | 'OUTBOUND'>('INBOUND');
+  const [editChqPartyId, setEditChqPartyId] = useState<number>(1);
+  const [editChqBankName, setEditChqBankName] = useState('');
+  const [editChqBranchName, setEditChqBranchName] = useState('');
+  const [editChqAccountNumber, setEditChqAccountNumber] = useState('');
+  const [editChqAmountDisplay, setEditChqAmountDisplay] = useState<number>(0);
+  const [editChqIssueDate, setEditChqIssueDate] = useState(() => getTodayJalali());
+  const [editChqDueDate, setEditChqDueDate] = useState(() => addJalaliMonths(getTodayJalali(), 1));
+  const [editChqNotes, setEditChqNotes] = useState('');
+  const [isUpdatingCheque, setIsUpdatingCheque] = useState(false);
+
   // Edit Transaction Modal States
   const [editingTransaction, setEditingTransaction] = useState<TreasuryTransactionRecord | null>(null);
   const [editAmountToman, setEditAmountToman] = useState<number>(0);
-  const [editDateJalali, setEditDateJalali] = useState<string>('');
+  const [editDateJalali, setEditDateJalali] = useState<string>(() => getTodayJalali());
   const [editPartyId, setEditPartyId] = useState<number | undefined>(undefined);
   const [editPaymentMethod, setEditPaymentMethod] = useState<'CASH' | 'BANK_TRANSFER' | 'POS' | 'CHEQUE'>('POS');
   const [editNotesFa, setEditNotesFa] = useState<string>('');
@@ -140,6 +159,7 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
   const installments = foundationData.installments || [];
   const operationalExpenses = foundationData.operationalExpenses || [];
   const parties = foundationData.parties || [];
+  const todayJalali = useMemo(() => getTodayJalali(), []);
 
   // Summary Metrics
   const totalCashBalance = useMemo(
@@ -163,14 +183,14 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
   const pendingIssuedCheques = useMemo(
     () =>
       cheques
-        .filter((c) => c.chequeType === 'OUTBOUND' && c.status === 'IN_HAND')
+        .filter((c) => c.chequeType === 'OUTBOUND' && (c.status === 'IN_HAND' || c.status === 'DEPOSITED'))
         .reduce((acc, c) => acc + (c.amountIrr || 0), 0),
     [cheques]
   );
 
   const overdueInstallments = useMemo(
-    () => installments.filter((i) => i.status === 'OVERDUE' || (i.status === 'PENDING' && i.dueDateJalali < '1405/01/25')),
-    [installments]
+    () => installments.filter((i) => i.status === 'OVERDUE' || (i.status === 'PENDING' && i.dueDateJalali < todayJalali)),
+    [installments, todayJalali]
   );
 
   const overdueInstallmentsTotal = useMemo(
@@ -186,6 +206,26 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
   // Search & Filter state for Cheques
   const [chequeFilterType, setChequeFilterType] = useState<'ALL' | 'INBOUND' | 'OUTBOUND'>('ALL');
   const [chequeFilterStatus, setChequeFilterStatus] = useState<string>('ALL');
+  const [chequeSearchQuery, setChequeSearchQuery] = useState('');
+
+  // Installments filter & modals
+  const [instFilterStatus, setInstFilterStatus] = useState<'ALL' | 'PENDING' | 'OVERDUE' | 'PAID'>('ALL');
+  const [showNewInstallmentModal, setShowNewInstallmentModal] = useState(false);
+  const [instPartyId, setInstPartyId] = useState<number>(parties[0]?.id || 1);
+  const [instTitle, setInstTitle] = useState('');
+  const [instDirection, setInstDirection] = useState<'RECEIVABLE' | 'PAYABLE'>('RECEIVABLE');
+  const [instTotalDisplay, setInstTotalDisplay] = useState<number>(0);
+  const [instCount, setInstCount] = useState<number>(4);
+  const [instFirstDueDate, setInstFirstDueDate] = useState(() => addJalaliMonths(getTodayJalali(), 1));
+  const [instNotes, setInstNotes] = useState('');
+  const [isSubmittingInst, setIsSubmittingInst] = useState(false);
+
+  const [payingInstallment, setPayingInstallment] = useState<InstallmentRecord | null>(null);
+  const [payInstDate, setPayInstDate] = useState(() => getTodayJalali());
+  const [payInstMethod, setPayInstMethod] = useState<'POS' | 'CASH' | 'BANK_TRANSFER'>('POS');
+  const [payInstBankId, setPayInstBankId] = useState<number>(bankAccounts[0]?.id || 1);
+  const [payInstCashId, setPayInstCashId] = useState<number>(cashBoxes[0]?.id || 1);
+  const [isPayingInst, setIsPayingInst] = useState(false);
 
   // Modals state
   const [showNewBoxModal, setShowNewBoxModal] = useState(false);
@@ -210,12 +250,17 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
   // Transaction Form State
   const [txType, setTxType] = useState<'RECEIPT' | 'PAYMENT' | 'TRANSFER'>('RECEIPT');
   const [txPartyId, setTxPartyId] = useState<number>(parties[0]?.id || 1);
+  const [txDateJalali, setTxDateJalali] = useState<string>(() => getTodayJalali());
   const [txAmountTomans, setTxAmountTomans] = useState<number>(1000000);
   const [txPaymentMethod, setTxPaymentMethod] = useState<'CASH' | 'BANK_TRANSFER' | 'POS' | 'CHEQUE'>('POS');
   const [txSourceAccountType, setTxSourceAccountType] = useState<'CASH' | 'BANK'>('BANK');
   const [txSourceAccountId, setTxSourceAccountId] = useState<number>(bankAccounts[0]?.id || 1);
   const [txTargetAccountType, setTxTargetAccountType] = useState<'CASH' | 'BANK'>('CASH');
   const [txTargetAccountId, setTxTargetAccountId] = useState<number>(cashBoxes[0]?.id || 1);
+  const [txChequeNo, setTxChequeNo] = useState('');
+  const [txChequeBankName, setTxChequeBankName] = useState('');
+  const [txChequeAccountNo, setTxChequeAccountNo] = useState('');
+  const [txChequeDueDate, setTxChequeDueDate] = useState(() => addJalaliMonths(getTodayJalali(), 1));
   const [txNotes, setTxNotes] = useState('');
   const [isSubmittingTx, setIsSubmittingTx] = useState(false);
 
@@ -234,6 +279,7 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
   // Expense Form State
   const [expenseCategory, setExpenseCategory] = useState('اجاره');
   const [expenseTitle, setExpenseTitle] = useState('');
+  const [expenseDateJalali, setExpenseDateJalali] = useState(() => getTodayJalali());
   const [expenseAmountTomans, setExpenseAmountTomans] = useState<number>(500000);
   const [expensePaymentMethod, setExpensePaymentMethod] = useState<'CASH' | 'BANK_TRANSFER' | 'POS'>('CASH');
   const [expenseNotes, setExpenseNotes] = useState('');
@@ -355,16 +401,22 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
 
     setIsSubmittingTx(true);
     try {
+      const effectiveDate = txDateJalali || getTodayJalali();
       const payload: Record<string, unknown> = {
         txType,
         partyId: txType !== 'TRANSFER' ? txPartyId : undefined,
         amountIrr: displayAmountToIrr(txAmountTomans, displayCurrency),
         paymentMethod: txPaymentMethod,
         notesFa: txNotes.trim(),
-        dateJalali: '1405/01/25',
+        dateJalali: effectiveDate,
       };
 
-      if (txType === 'RECEIPT') {
+      if (txPaymentMethod === 'CHEQUE' && txType !== 'TRANSFER') {
+        payload.chequeNumber = txChequeNo.trim() || undefined;
+        payload.bankNameFa = txChequeBankName.trim() || undefined;
+        payload.accountNumber = txChequeAccountNo.trim() || undefined;
+        payload.chequeDueDateJalali = txChequeDueDate || effectiveDate;
+      } else if (txType === 'RECEIPT') {
         if (txSourceAccountType === 'BANK') payload.targetBankAccountId = txSourceAccountId;
         else payload.targetCashBoxId = txSourceAccountId;
       } else if (txType === 'PAYMENT') {
@@ -385,9 +437,18 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
       });
       const data = await res.json();
       if (data.ok) {
-        setFeedback({ type: 'success', message: data.messageFa || 'تراکنش مالی با موفقیت ثبت گردید.' });
+        setFeedback({
+          type: 'success',
+          message:
+            txPaymentMethod === 'CHEQUE'
+              ? `${data.messageFa || 'تراکنش چکی با موفقیت ثبت شد.'} این چک در بخش «چک‌های صیادی» نیز قابل مشاهده و چاپ است.`
+              : data.messageFa || 'تراکنش مالی با موفقیت ثبت گردید.',
+        });
         setShowNewTxModal(false);
         setTxNotes('');
+        setTxChequeNo('');
+        setTxChequeBankName('');
+        setTxChequeAccountNo('');
         onRefresh();
       } else {
         setFeedback({ type: 'error', message: data.messageFa || 'خطا در ثبت تراکنش مالی.' });
@@ -465,25 +526,133 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
     }
   };
 
-  const handlePayInstallment = async (installmentId: number) => {
+  const handleOpenEditChequeModal = (chq: ChequeRecord) => {
+    setEditingCheque(chq);
+    setEditChqNumber(chq.chequeNumber || '');
+    setEditChqType(chq.chequeType);
+    setEditChqPartyId(chq.partyId);
+    setEditChqBankName(chq.bankNameFa === 'ثبت‌نشده' ? '' : chq.bankNameFa || '');
+    setEditChqBranchName(chq.branchNameFa || '');
+    setEditChqAccountNumber(chq.accountNumber || '');
+    setEditChqAmountDisplay(irrToDisplayAmount(chq.amountIrr, displayCurrency));
+    setEditChqIssueDate(chq.issueDateJalali || getTodayJalali());
+    setEditChqDueDate(chq.dueDateJalali || getTodayJalali());
+    setEditChqNotes(chq.notesFa || '');
+  };
+
+  const handleUpdateCheque = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingCheque) return;
+    if (editChqAmountDisplay <= 0) {
+      setFeedback({ type: 'error', message: 'مبلغ چک باید بزرگتر از صفر باشد.' });
+      return;
+    }
+    setIsUpdatingCheque(true);
     try {
-      const res = await fetch(`/api/treasury/installments/${installmentId}/pay`, {
+      const res = await fetch(`/api/treasury/cheques/${editingCheque.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          chequeNumber: editChqNumber.trim() || undefined,
+          chequeType: editChqType,
+          partyId: editChqPartyId,
+          bankNameFa: editChqBankName.trim() || 'ثبت‌نشده',
+          branchNameFa: editChqBranchName.trim() || null,
+          accountNumber: editChqAccountNumber.trim() || null,
+          amountIrr: displayAmountToIrr(editChqAmountDisplay, displayCurrency),
+          issueDateJalali: editChqIssueDate || getTodayJalali(),
+          dueDateJalali: editChqDueDate || editChqIssueDate || getTodayJalali(),
+          notesFa: editChqNotes.trim() || null,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        throw new Error(data.messageFa || 'خطا در ویرایش چک.');
+      }
+      setFeedback({ type: 'success', message: data.messageFa || 'چک با موفقیت ویرایش شد.' });
+      setEditingCheque(null);
+      onRefresh();
+    } catch (err: unknown) {
+      setFeedback({ type: 'error', message: err instanceof Error ? err.message : 'خطا در ویرایش چک.' });
+    } finally {
+      setIsUpdatingCheque(false);
+    }
+  };
+
+  const handleCreateInstallmentPlan = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (instTotalDisplay <= 0) {
+      setFeedback({ type: 'error', message: 'مبلغ کل طرح اقساطی باید بزرگتر از صفر باشد.' });
+      return;
+    }
+    setIsSubmittingInst(true);
+    try {
+      const res = await fetch('/api/treasury/installments', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          paidDateJalali: getTodayJalali(),
-          paymentMethod: 'POS',
+          partyId: instPartyId || parties[0]?.id,
+          titleFa: instTitle.trim() || 'طرح اقساطی',
+          direction: instDirection,
+          totalAmountIrr: displayAmountToIrr(instTotalDisplay, displayCurrency),
+          installmentCount: instCount,
+          firstDueDateJalali: instFirstDueDate || addJalaliMonths(getTodayJalali(), 1),
+          notesFa: instNotes.trim() || undefined,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        throw new Error(data.messageFa || 'خطا در ثبت طرح اقساطی.');
+      }
+      setFeedback({ type: 'success', message: data.messageFa || 'طرح اقساطی با موفقیت ایجاد شد.' });
+      setShowNewInstallmentModal(false);
+      setInstTitle('');
+      setInstTotalDisplay(0);
+      setInstNotes('');
+      onRefresh();
+    } catch (err: unknown) {
+      setFeedback({ type: 'error', message: err instanceof Error ? err.message : 'خطا در ایجاد طرح اقساطی.' });
+    } finally {
+      setIsSubmittingInst(false);
+    }
+  };
+
+  const handleOpenPayInstallmentModal = (inst: InstallmentRecord) => {
+    setPayingInstallment(inst);
+    setPayInstDate(getTodayJalali());
+    setPayInstMethod('POS');
+    setPayInstBankId(bankAccounts[0]?.id || 1);
+    setPayInstCashId(cashBoxes[0]?.id || 1);
+  };
+
+  const handleConfirmPayInstallment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!payingInstallment) return;
+    setIsPayingInst(true);
+    try {
+      const isBank = payInstMethod === 'POS' || payInstMethod === 'BANK_TRANSFER';
+      const res = await fetch(`/api/treasury/installments/${payingInstallment.id}/pay`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          paidDateJalali: payInstDate || getTodayJalali(),
+          paymentMethod: payInstMethod,
+          targetBankAccountId: isBank ? payInstBankId : undefined,
+          targetCashBoxId: !isBank ? payInstCashId : undefined,
         }),
       });
       const data = await res.json();
       if (data.ok) {
         setFeedback({ type: 'success', message: data.messageFa || 'قسط با موفقیت تسویه گردید.' });
+        setPayingInstallment(null);
         onRefresh();
       } else {
         setFeedback({ type: 'error', message: data.messageFa || 'خطا در تسویه قسط.' });
       }
     } catch {
       setFeedback({ type: 'error', message: 'خطا در پرداخت قسط.' });
+    } finally {
+      setIsPayingInst(false);
     }
   };
 
@@ -506,7 +675,7 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
           categoryFa: expenseCategory,
           titleFa: expenseTitle.trim(),
           amountIrr: displayAmountToIrr(expenseAmountTomans, displayCurrency),
-          dateJalali: '1405/01/25',
+          dateJalali: expenseDateJalali || getTodayJalali(),
           paymentMethod: expensePaymentMethod,
           notesFa: expenseNotes.trim(),
         }),
@@ -531,7 +700,7 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
   const handleOpenEditTxModal = (tx: TreasuryTransactionRecord) => {
     setEditingTransaction(tx);
     setEditAmountToman(irrToDisplayAmount(tx.amountIrr, displayCurrency));
-    setEditDateJalali(tx.dateJalali || '1405/01/25');
+    setEditDateJalali(tx.dateJalali || getTodayJalali());
     setEditPartyId(tx.partyId || undefined);
     setEditPaymentMethod(tx.paymentMethod || 'POS');
     setEditNotesFa(tx.notesFa || '');
@@ -604,6 +773,28 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
     });
   };
 
+  const handleDeleteInstallment = (inst: InstallmentRecord) => {
+    setDeleteError(null);
+    setDeleteTarget({
+      type: 'INSTALLMENT',
+      title: 'تایید حذف قسط',
+      message: `آیا از حذف قسط «${inst.installmentCode}» اطمینان دارید؟`,
+      details: `${inst.titleFa}\nطرف حساب: ${inst.partyNameFa}\nمبلغ: ${formatIrrDisplay(inst.amountIrr, displayCurrency)}`,
+      id: inst.id,
+    });
+  };
+
+  const handleDeleteExpense = (exp: OperationalExpenseRecord) => {
+    setDeleteError(null);
+    setDeleteTarget({
+      type: 'EXPENSE',
+      title: 'تایید حذف هزینه عملیاتی',
+      message: `آیا از حذف هزینه «${exp.titleFa}» اطمینان دارید؟`,
+      details: `کد: ${exp.expenseCode}\nمبلغ: ${formatIrrDisplay(exp.amountIrr, displayCurrency)}`,
+      id: exp.id,
+    });
+  };
+
   const handleConfirmDelete = async () => {
     if (!deleteTarget) return;
     setIsDeleting(true);
@@ -612,6 +803,10 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
       const url =
         deleteTarget.type === 'CHEQUE'
           ? `/api/treasury/cheques/${deleteTarget.id}`
+          : deleteTarget.type === 'INSTALLMENT'
+          ? `/api/treasury/installments/${deleteTarget.id}`
+          : deleteTarget.type === 'EXPENSE'
+          ? `/api/treasury/expenses/${deleteTarget.id}`
           : `/api/treasury/transactions/${deleteTarget.id}`;
       const res = await fetch(url, { method: 'DELETE' });
       const data = await res.json();
@@ -639,9 +834,34 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
     return cheques.filter((c) => {
       if (chequeFilterType !== 'ALL' && c.chequeType !== chequeFilterType) return false;
       if (chequeFilterStatus !== 'ALL' && c.status !== chequeFilterStatus) return false;
+      if (chequeSearchQuery.trim()) {
+        const q = chequeSearchQuery.trim().toLowerCase();
+        const hay = [
+          c.chequeNumber,
+          c.partyNameFa,
+          c.bankNameFa,
+          c.accountNumber || '',
+          c.notesFa || '',
+          c.dueDateJalali,
+        ]
+          .join(' ')
+          .toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
       return true;
     });
-  }, [cheques, chequeFilterType, chequeFilterStatus]);
+  }, [cheques, chequeFilterType, chequeFilterStatus, chequeSearchQuery]);
+
+  // Filtered Installments
+  const filteredInstallments = useMemo(() => {
+    return installments.filter((inst) => {
+      const isOverdue = inst.status === 'OVERDUE' || (inst.status === 'PENDING' && inst.dueDateJalali < todayJalali);
+      if (instFilterStatus === 'ALL') return true;
+      if (instFilterStatus === 'PAID') return inst.status === 'PAID';
+      if (instFilterStatus === 'OVERDUE') return isOverdue;
+      return inst.status === 'PENDING' && !isOverdue;
+    });
+  }, [installments, instFilterStatus, todayJalali]);
 
   // Filtered Transactions
   const filteredTransactions = useMemo(() => {
@@ -1530,7 +1750,7 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
                   className="h-7 text-xs"
                   onClick={() => setChequeFilterType('ALL')}
                 >
-                  همه چک‌ها
+                  همه ({cheques.length.toLocaleString('fa-IR')})
                 </Button>
                 <Button
                   type="button"
@@ -1539,7 +1759,7 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
                   className="h-7 text-xs"
                   onClick={() => setChequeFilterType('INBOUND')}
                 >
-                  دریافتی (مشتریان)
+                  دریافتی ({cheques.filter((c) => c.chequeType === 'INBOUND').length.toLocaleString('fa-IR')})
                 </Button>
                 <Button
                   type="button"
@@ -1548,11 +1768,11 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
                   className="h-7 text-xs"
                   onClick={() => setChequeFilterType('OUTBOUND')}
                 >
-                  پرداختی (تأمین‌کنندگان)
+                  پرداختی ({cheques.filter((c) => c.chequeType === 'OUTBOUND').length.toLocaleString('fa-IR')})
                 </Button>
               </div>
 
-              <div className="w-48">
+              <div className="w-44">
                 <Select
                   value={chequeFilterStatus}
                   onChange={(e) => setChequeFilterStatus(e.target.value)}
@@ -1563,6 +1783,16 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
                   <option value="CLEARED">وصول / پاس‌شده</option>
                   <option value="BOUNCED">برگشت‌خورده</option>
                 </Select>
+              </div>
+
+              <div className="flex-1 min-w-[200px]">
+                <Input
+                  type="text"
+                  placeholder="جستجو در شماره صیادی، طرف حساب، بانک، حساب یا شرح..."
+                  value={chequeSearchQuery}
+                  onChange={(e) => setChequeSearchQuery(e.target.value)}
+                  rightIcon={<Search className="w-4 h-4" />}
+                />
               </div>
             </div>
           </CardHeader>
@@ -1582,8 +1812,8 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
                         <TableHead>شماره صیادی</TableHead>
                         <TableHead>نوع چک</TableHead>
                         <TableHead>طرف حساب</TableHead>
-                        <TableHead>بانک عامل</TableHead>
-                        <TableHead>تاریخ سررسید</TableHead>
+                        <TableHead>بانک / حساب</TableHead>
+                        <TableHead>صدور / سررسید</TableHead>
                         <TableHead>مبلغ ({currLabel})</TableHead>
                         <TableHead>وضعیت</TableHead>
                         <TableHead className="text-center">عملیات</TableHead>
@@ -1600,17 +1830,25 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
                               variant={c.chequeType === 'INBOUND' ? 'blue' : 'amber'}
                               size="sm"
                             >
-                              {c.chequeType === 'INBOUND' ? 'دریافتی از مشتری' : 'پرداختی به فروشنده'}
+                              {c.chequeType === 'INBOUND' ? 'دریافتی' : 'پرداختی'}
                             </Badge>
                           </TableCell>
                           <TableCell className="font-bold text-slate-800 dark:text-slate-200">
                             {c.partyNameFa}
                           </TableCell>
                           <TableCell className="text-slate-600 dark:text-slate-300">
-                            {c.bankNameFa} {c.branchNameFa ? `(${c.branchNameFa})` : ''}
+                            <div className="text-xs font-semibold">
+                              {c.bankNameFa} {c.branchNameFa ? `(${c.branchNameFa})` : ''}
+                            </div>
+                            {c.accountNumber && (
+                              <div className="text-[10px] font-mono text-slate-400">
+                                حساب: {c.accountNumber}
+                              </div>
+                            )}
                           </TableCell>
-                          <TableCell className="font-mono font-bold text-xs text-slate-900 dark:text-slate-100">
-                            {c.dueDateJalali}
+                          <TableCell className="font-mono text-xs text-slate-900 dark:text-slate-100">
+                            <div className="font-bold">{c.dueDateJalali}</div>
+                            <div className="text-[10px] text-slate-400">صدور: {c.issueDateJalali}</div>
                           </TableCell>
                           <TableCell className="font-mono font-black text-slate-900 dark:text-slate-100">
                             {irrToDisplayAmount(c.amountIrr, displayCurrency).toLocaleString('fa-IR')}
@@ -1638,24 +1876,54 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
                             </Badge>
                           </TableCell>
                           <TableCell className="text-center">
-                            <div className="flex items-center justify-center gap-1.5">
+                            <div className="flex items-center justify-center gap-1">
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                className="h-7 w-7 p-0 text-slate-500 hover:text-indigo-600 hover:bg-indigo-50"
+                                onClick={() => setViewingCheque(c)}
+                                title="نمایش جزئیات کامل چک"
+                              >
+                                <Eye className="w-4 h-4" />
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                className="h-7 w-7 p-0 text-slate-500 hover:text-blue-600 hover:bg-blue-50"
+                                onClick={() => handleOpenEditChequeModal(c)}
+                                title="ویرایش چک"
+                              >
+                                <Pencil className="w-4 h-4" />
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                className="h-7 w-7 p-0 text-slate-500 hover:text-emerald-700 hover:bg-emerald-50"
+                                onClick={() => setPrintingCheque(c)}
+                                title="چاپ روی برگ چک"
+                              >
+                                <Printer className="w-4 h-4" />
+                              </Button>
                               {c.status !== 'CLEARED' && c.status !== 'BOUNCED' && (
                                 <>
                                   <Button
                                     type="button"
                                     variant="success"
                                     size="sm"
-                                    className="h-7 px-2.5 text-xs"
+                                    className="h-7 px-2 text-[11px]"
                                     onClick={() => handleUpdateChequeStatus(c.id, 'CLEARED')}
                                     title="ثبت وصول قطعی چک و افزایش/کاهش موجودی بانک"
                                   >
-                                    وصول / پاس
+                                    وصول
                                   </Button>
                                   <Button
                                     type="button"
                                     variant="danger"
                                     size="sm"
-                                    className="h-7 px-2.5 text-xs"
+                                    className="h-7 px-2 text-[11px]"
                                     onClick={() => handleUpdateChequeStatus(c.id, 'BOUNCED')}
                                     title="ثبت برگشت چک"
                                   >
@@ -1718,21 +1986,51 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
 
                       <div className="flex items-center justify-between text-[11px] text-slate-500 font-mono">
                         <span>سررسید: {c.dueDateJalali}</span>
-                        <span>{c.bankNameFa}</span>
+                        <span>{c.bankNameFa}{c.accountNumber ? ` · ${c.accountNumber}` : ''}</span>
                       </div>
 
-                      <div className="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-slate-800">
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
                         <Badge variant={c.chequeType === 'INBOUND' ? 'blue' : 'amber'} size="sm">
                           {c.chequeType === 'INBOUND' ? 'دریافتی' : 'پرداختی'}
                         </Badge>
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex items-center gap-1">
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className="h-7 w-7 p-0 text-indigo-600"
+                            onClick={() => setViewingCheque(c)}
+                            title="نمایش"
+                          >
+                            <Eye className="w-4 h-4" />
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className="h-7 w-7 p-0 text-blue-600"
+                            onClick={() => handleOpenEditChequeModal(c)}
+                            title="ویرایش"
+                          >
+                            <Pencil className="w-4 h-4" />
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className="h-7 w-7 p-0 text-emerald-700"
+                            onClick={() => setPrintingCheque(c)}
+                            title="چاپ روی چک"
+                          >
+                            <Printer className="w-4 h-4" />
+                          </Button>
                           {c.status !== 'CLEARED' && c.status !== 'BOUNCED' && (
                             <>
                               <Button
                                 type="button"
                                 variant="success"
                                 size="sm"
-                                className="h-7 px-2.5 text-xs"
+                                className="h-7 px-2 text-xs"
                                 onClick={() => handleUpdateChequeStatus(c.id, 'CLEARED')}
                               >
                                 وصول
@@ -1741,7 +2039,7 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
                                 type="button"
                                 variant="danger"
                                 size="sm"
-                                className="h-7 px-2.5 text-xs"
+                                className="h-7 px-2 text-xs"
                                 onClick={() => handleUpdateChequeStatus(c.id, 'BOUNCED')}
                               >
                                 برگشت
@@ -1754,6 +2052,7 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
                             size="sm"
                             className="h-7 w-7 p-0 text-slate-400 hover:text-rose-600"
                             onClick={() => handleDeleteCheque(c)}
+                            title="حذف"
                           >
                             <Trash2 className="w-4 h-4" />
                           </Button>
@@ -1773,22 +2072,58 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
       {/* --------------------------------------------------------------------- */}
       {activeSubTab === 'INSTALLMENTS' && (
         <Card>
-          <CardHeader className="p-4 sm:p-5 border-b border-slate-100 dark:border-slate-800">
-            <div className="space-y-1">
-              <CardTitle className="flex items-center gap-2 text-sm font-extrabold text-slate-900 dark:text-slate-100">
-                <Calendar className="w-4 h-4 text-rose-600 dark:text-rose-400" />
-                جدول زمان‌بندی اقساط و مطالبات مالی
-              </CardTitle>
-              <CardDescription className="text-xs">
-                {installments.length} قسط ثبت‌شده در دفتر اقساط
-              </CardDescription>
+          <CardHeader className="p-4 sm:p-5 border-b border-slate-100 dark:border-slate-800 space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="space-y-1">
+                <CardTitle className="flex items-center gap-2 text-sm font-extrabold text-slate-900 dark:text-slate-100">
+                  <Calendar className="w-4 h-4 text-rose-600 dark:text-rose-400" />
+                  جدول زمان‌بندی اقساط و مطالبات مالی
+                </CardTitle>
+                <CardDescription className="text-xs">
+                  {filteredInstallments.length} قسط مطابق فیلتر (از مجموع {installments.length})
+                </CardDescription>
+              </div>
+              <Button
+                type="button"
+                variant="primary"
+                size="sm"
+                onClick={() => {
+                  setInstPartyId(parties[0]?.id || 1);
+                  setShowNewInstallmentModal(true);
+                }}
+                leftIcon={<Plus className="w-4 h-4" />}
+              >
+                تعریف طرح اقساطی جدید
+              </Button>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl w-fit">
+              {(
+                [
+                  { id: 'ALL', label: 'همه' },
+                  { id: 'PENDING', label: 'در انتظار سررسید' },
+                  { id: 'OVERDUE', label: 'معوق' },
+                  { id: 'PAID', label: 'تسویه‌شده' },
+                ] as const
+              ).map((opt) => (
+                <Button
+                  key={opt.id}
+                  type="button"
+                  variant={instFilterStatus === opt.id ? 'primary' : 'ghost'}
+                  size="sm"
+                  className="h-7 text-xs"
+                  onClick={() => setInstFilterStatus(opt.id)}
+                >
+                  {opt.label}
+                </Button>
+              ))}
             </div>
           </CardHeader>
 
           <CardContent className="p-0">
-            {installments.length === 0 ? (
+            {filteredInstallments.length === 0 ? (
               <div className="text-center py-12 text-slate-400 text-xs">
-                هیچ قسطی در سامانه ثبت نشده است.
+                هیچ قسطی با فیلتر انتخابی ثبت نشده است.
               </div>
             ) : (
               <>
@@ -1798,22 +2133,28 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
                     <TableHeader>
                       <TableRow>
                         <TableHead>کد قسط</TableHead>
+                        <TableHead>نوع</TableHead>
                         <TableHead>عنوان قسط</TableHead>
                         <TableHead>طرف حساب</TableHead>
-                        <TableHead>شماره قسط</TableHead>
-                        <TableHead>تاریخ سررسید</TableHead>
+                        <TableHead>قسط</TableHead>
+                        <TableHead>سررسید</TableHead>
                         <TableHead>مبلغ ({currLabel})</TableHead>
                         <TableHead>وضعیت</TableHead>
-                        <TableHead className="text-center">تسویه</TableHead>
+                        <TableHead className="text-center">عملیات</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {installments.map((inst) => {
-                        const isOverdue = inst.status === 'PENDING' && inst.dueDateJalali < '1405/01/25';
+                      {filteredInstallments.map((inst) => {
+                        const isOverdue = inst.status === 'OVERDUE' || (inst.status === 'PENDING' && inst.dueDateJalali < todayJalali);
                         return (
                           <TableRow key={inst.id}>
                             <TableCell className="font-mono font-bold text-slate-900 dark:text-slate-100">
                               {inst.installmentCode}
+                            </TableCell>
+                            <TableCell>
+                              <Badge variant={inst.direction === 'PAYABLE' ? 'amber' : 'blue'} size="sm">
+                                {inst.direction === 'PAYABLE' ? 'پرداختی' : 'دریافتی'}
+                              </Badge>
                             </TableCell>
                             <TableCell className="font-bold text-slate-900 dark:text-slate-100">
                               {inst.titleFa}
@@ -1849,17 +2190,29 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
                               </Badge>
                             </TableCell>
                             <TableCell className="text-center">
-                              {inst.status !== 'PAID' && (
+                              <div className="flex items-center justify-center gap-1">
+                                {inst.status !== 'PAID' && (
+                                  <Button
+                                    type="button"
+                                    variant="success"
+                                    size="sm"
+                                    className="h-7 px-2.5 text-xs"
+                                    onClick={() => handleOpenPayInstallmentModal(inst)}
+                                  >
+                                    تسویه قسط
+                                  </Button>
+                                )}
                                 <Button
                                   type="button"
-                                  variant="success"
+                                  variant="ghost"
                                   size="sm"
-                                  className="h-7 px-3 text-xs"
-                                  onClick={() => handlePayInstallment(inst.id)}
+                                  className="h-7 w-7 p-0 text-slate-400 hover:text-rose-600 hover:bg-rose-50"
+                                  onClick={() => handleDeleteInstallment(inst)}
+                                  title="حذف قسط"
                                 >
-                                  تسویه قسط
+                                  <Trash2 className="w-4 h-4" />
                                 </Button>
-                              )}
+                              </div>
                             </TableCell>
                           </TableRow>
                         );
@@ -1870,30 +2223,35 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
 
                 {/* Mobile View */}
                 <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
-                  {installments.map((inst) => {
-                    const isOverdue = inst.status === 'PENDING' && inst.dueDateJalali < '1405/01/25';
+                  {filteredInstallments.map((inst) => {
+                    const isOverdue = inst.status === 'OVERDUE' || (inst.status === 'PENDING' && inst.dueDateJalali < todayJalali);
                     return (
                       <div key={inst.id} className="p-4 space-y-2.5">
                         <div className="flex items-center justify-between">
                           <span className="font-mono font-bold text-xs text-slate-900 dark:text-slate-100">
                             {inst.installmentCode}
                           </span>
-                          <Badge
-                            variant={
-                              inst.status === 'PAID'
-                                ? 'success'
+                          <div className="flex items-center gap-1">
+                            <Badge variant={inst.direction === 'PAYABLE' ? 'amber' : 'blue'} size="sm">
+                              {inst.direction === 'PAYABLE' ? 'پرداختی' : 'دریافتی'}
+                            </Badge>
+                            <Badge
+                              variant={
+                                inst.status === 'PAID'
+                                  ? 'success'
+                                  : isOverdue
+                                  ? 'danger'
+                                  : 'warning'
+                              }
+                              size="sm"
+                            >
+                              {inst.status === 'PAID'
+                                ? 'تسویه‌شده'
                                 : isOverdue
-                                ? 'danger'
-                                : 'warning'
-                            }
-                            size="sm"
-                          >
-                            {inst.status === 'PAID'
-                              ? 'تسویه‌شده'
-                              : isOverdue
-                              ? 'معوق'
-                              : 'در انتظار'}
-                          </Badge>
+                                ? 'معوق'
+                                : 'در انتظار'}
+                            </Badge>
+                          </div>
                         </div>
 
                         <div className="flex items-center justify-between text-xs">
@@ -1910,19 +2268,29 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
                           <span>قسط {inst.installmentNumber} از {inst.totalInstallments}</span>
                         </div>
 
-                        {inst.status !== 'PAID' && (
-                          <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex justify-end">
+                        <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-end gap-2">
+                          {inst.status !== 'PAID' && (
                             <Button
                               type="button"
                               variant="success"
                               size="sm"
-                              className="w-full text-xs"
-                              onClick={() => handlePayInstallment(inst.id)}
+                              className="flex-1 text-xs"
+                              onClick={() => handleOpenPayInstallmentModal(inst)}
                             >
                               تسویه قسط
                             </Button>
-                          </div>
-                        )}
+                          )}
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className="h-8 w-8 p-0 text-slate-400 hover:text-rose-600"
+                            onClick={() => handleDeleteInstallment(inst)}
+                            title="حذف قسط"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </Button>
+                        </div>
                       </div>
                     );
                   })}
@@ -1978,6 +2346,7 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
                         <TableHead>تاریخ پرداخت</TableHead>
                         <TableHead>منبع پرداخت</TableHead>
                         <TableHead>مبلغ ({currLabel})</TableHead>
+                        <TableHead className="text-center">عملیات</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
@@ -2002,6 +2371,18 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
                           </TableCell>
                           <TableCell className="font-mono font-black text-slate-900 dark:text-slate-100">
                             {irrToDisplayAmount(exp.amountIrr, displayCurrency).toLocaleString('fa-IR')}
+                          </TableCell>
+                          <TableCell className="text-center">
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              className="h-7 w-7 p-0 text-slate-400 hover:text-rose-600 hover:bg-rose-50"
+                              onClick={() => handleDeleteExpense(exp)}
+                              title="حذف هزینه و بازگرداندن موجودی"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </Button>
                           </TableCell>
                         </TableRow>
                       ))}
@@ -2033,7 +2414,19 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
 
                       <div className="flex items-center justify-between text-[11px] text-slate-500 font-mono pt-1 border-t border-slate-100 dark:border-slate-800">
                         <span>{exp.dateJalali}</span>
-                        <span>{exp.sourceBankOrCash}</span>
+                        <div className="flex items-center gap-2">
+                          <span>{exp.sourceBankOrCash}</span>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className="h-7 w-7 p-0 text-slate-400 hover:text-rose-600"
+                            onClick={() => handleDeleteExpense(exp)}
+                            title="حذف هزینه"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </Button>
+                        </div>
                       </div>
                     </div>
                   ))}
@@ -2385,6 +2778,40 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
                 </div>
               </div>
             </div>
+          ) : txPaymentMethod === 'CHEQUE' ? (
+            /* CHEQUE: Zero bank balance check, saved directly to Cheques ledger */
+            <div className="p-3.5 bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60 rounded-2xl space-y-3">
+              <div className="text-[11px] font-bold text-amber-900 dark:text-amber-200">
+                چک صیادی بدون بررسی موجودی بانک ثبت می‌شود و به‌طور خودکار در لیست «چک‌های صیادی» ({txType === 'RECEIPT' ? 'دریافتی' : 'پرداختی'}) قرار می‌گیرد.
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <JalaliDatePicker
+                  label="تاریخ سررسید چک:"
+                  value={txChequeDueDate}
+                  onChange={(val) => setTxChequeDueDate(val)}
+                />
+                <Input
+                  label="نام بانک (اختیاری):"
+                  placeholder="مثلاً: بانک ملت"
+                  value={txChequeBankName}
+                  onChange={(e) => setTxChequeBankName(e.target.value)}
+                />
+                <Input
+                  label="شماره حساب (اختیاری):"
+                  placeholder="مثلاً: 1234567890"
+                  value={txChequeAccountNo}
+                  onChange={(e) => setTxChequeAccountNo(e.target.value)}
+                  className="font-mono"
+                />
+                <Input
+                  label="شماره صیادی (اختیاری):"
+                  placeholder="خودکار در صورت خالی بودن"
+                  value={txChequeNo}
+                  onChange={(e) => setTxChequeNo(e.target.value)}
+                  className="font-mono"
+                />
+              </div>
+            </div>
           ) : (
             /* RECEIPT / PAYMENT: SINGLE ACCOUNT SELECTION */
             <div>
@@ -2435,8 +2862,14 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
             </div>
           )}
 
-          {/* Payment Method & Notes */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {/* Date, Payment Method & Notes */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <JalaliDatePicker
+              label="تاریخ ثبت / پرداخت:"
+              value={txDateJalali}
+              onChange={(val) => setTxDateJalali(val)}
+            />
+
             <Select
               label="روش پرداخت / تسویه:"
               value={txPaymentMethod}
@@ -2452,7 +2885,7 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
 
             <Input
               label="توضیحات و بابت رویداد:"
-              placeholder="مثلاً: تسویه فاکتور فروش یا واریز پیش‌پرداخت"
+              placeholder="مثلاً: تسویه فاکتور فروش"
               value={txNotes}
               onChange={(e) => setTxNotes(e.target.value)}
             />
@@ -2699,12 +3132,19 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
             </Select>
           </div>
 
-          <Input
-            label="توضیحات تکمیلی:"
-            placeholder="یادداشت‌های اضافی بابت این سند هزینه"
-            value={expenseNotes}
-            onChange={(e) => setExpenseNotes(e.target.value)}
-          />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <JalaliDatePicker
+              label="تاریخ هزینه:"
+              value={expenseDateJalali}
+              onChange={(val) => setExpenseDateJalali(val)}
+            />
+            <Input
+              label="توضیحات تکمیلی:"
+              placeholder="یادداشت‌های اضافی بابت این سند هزینه"
+              value={expenseNotes}
+              onChange={(e) => setExpenseNotes(e.target.value)}
+            />
+          </div>
 
           <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-100 dark:border-slate-800">
             <Button
@@ -2781,12 +3221,10 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
               />
             </div>
 
-            <Input
+            <JalaliDatePicker
               label="تاریخ ثبت (شمسی):"
               value={editDateJalali}
-              onChange={(e) => setEditDateJalali(e.target.value)}
-              className="font-mono text-center"
-              required
+              onChange={(val) => setEditDateJalali(val)}
             />
           </div>
 
@@ -2847,6 +3285,441 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
               isLoading={isUpdatingTx}
             >
               ذخیره و ثبت اصلاحات
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* --------------------------------------------------------------------- */}
+      {/* MODAL 7: VIEW CHEQUE DETAILS                                          */}
+      {/* --------------------------------------------------------------------- */}
+      <Modal
+        isOpen={viewingCheque !== null}
+        onClose={() => setViewingCheque(null)}
+        size="lg"
+        title={
+          <span className="flex items-center gap-2">
+            <Eye className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
+            جزئیات چک صیادی {viewingCheque?.chequeNumber}
+          </span>
+        }
+        subtitle="مشاهده کامل مشخصات سند تجاری، مبلغ به حروف و اقدامات سریع"
+      >
+        {viewingCheque && (
+          <div className="space-y-4 text-xs dir-rtl">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-slate-50 dark:bg-slate-800/60 p-4 rounded-2xl border border-slate-200/80 dark:border-slate-700">
+              <div>
+                <div className="text-[11px] text-slate-500">شماره صیادی / چک:</div>
+                <div className="font-mono font-black text-sm text-slate-900 dark:text-slate-100 mt-0.5">
+                  {viewingCheque.chequeNumber}
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] text-slate-500">نوع چک و وضعیت:</div>
+                <div className="flex items-center gap-1.5 mt-1">
+                  <Badge variant={viewingCheque.chequeType === 'INBOUND' ? 'blue' : 'amber'} size="sm">
+                    {viewingCheque.chequeType === 'INBOUND' ? 'دریافتی از مشتری' : 'پرداختی به تأمین‌کننده'}
+                  </Badge>
+                  <Badge
+                    variant={
+                      viewingCheque.status === 'CLEARED'
+                        ? 'success'
+                        : viewingCheque.status === 'BOUNCED'
+                        ? 'danger'
+                        : 'warning'
+                    }
+                    size="sm"
+                  >
+                    {viewingCheque.status === 'CLEARED'
+                      ? 'وصول / پاس شده'
+                      : viewingCheque.status === 'BOUNCED'
+                      ? 'برگشت خورده'
+                      : viewingCheque.status === 'DEPOSITED'
+                      ? 'واگذار به بانک'
+                      : 'در نزد صندوق'}
+                  </Badge>
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] text-slate-500">طرف حساب:</div>
+                <div className="font-bold text-slate-900 dark:text-slate-100 mt-0.5">{viewingCheque.partyNameFa}</div>
+              </div>
+              <div>
+                <div className="text-[11px] text-slate-500">بانک و شماره حساب:</div>
+                <div className="font-semibold text-slate-900 dark:text-slate-100 mt-0.5">
+                  {viewingCheque.bankNameFa || 'ثبت‌نشده'}
+                  {viewingCheque.branchNameFa ? ` (${viewingCheque.branchNameFa})` : ''}
+                  {viewingCheque.accountNumber ? ` · حساب ${viewingCheque.accountNumber}` : ''}
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] text-slate-500">تاریخ صدور / پرداخت:</div>
+                <div className="font-mono font-bold text-slate-900 dark:text-slate-100 mt-0.5">
+                  {viewingCheque.issueDateJalali}
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] text-slate-500">تاریخ سررسید:</div>
+                <div className="font-mono font-bold text-indigo-700 dark:text-indigo-400 mt-0.5">
+                  {viewingCheque.dueDateJalali}
+                </div>
+              </div>
+              <div className="sm:col-span-2 pt-2 border-t border-slate-200 dark:border-slate-700">
+                <div className="text-[11px] text-slate-500">مبلغ چک:</div>
+                <div className="font-mono font-black text-lg text-slate-900 dark:text-slate-100 mt-0.5">
+                  {formatIrrDisplay(viewingCheque.amountIrr, displayCurrency)}
+                  <span className="text-xs font-normal text-slate-500 mr-2">
+                    ({Number(viewingCheque.amountIrr || 0).toLocaleString('fa-IR')} ریال)
+                  </span>
+                </div>
+                <div className="text-[11px] text-slate-600 dark:text-slate-300 mt-1">
+                  به حروف: {numberToWordsPersian(Math.round(Number(viewingCheque.amountIrr) || 0))} ریال تمام
+                </div>
+              </div>
+              {viewingCheque.notesFa && (
+                <div className="sm:col-span-2 pt-2 border-t border-slate-200 dark:border-slate-700">
+                  <div className="text-[11px] text-slate-500">بابت / توضیحات:</div>
+                  <div className="text-slate-800 dark:text-slate-200 mt-0.5">{viewingCheque.notesFa}</div>
+                </div>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    const chq = viewingCheque;
+                    setViewingCheque(null);
+                    setPrintingCheque(chq);
+                  }}
+                  leftIcon={<Printer className="w-4 h-4" />}
+                >
+                  چاپ روی چک
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    const chq = viewingCheque;
+                    setViewingCheque(null);
+                    handleOpenEditChequeModal(chq);
+                  }}
+                  leftIcon={<Pencil className="w-4 h-4" />}
+                >
+                  ویرایش چک
+                </Button>
+              </div>
+              <Button type="button" variant="primary" size="sm" onClick={() => setViewingCheque(null)}>
+                بستن
+              </Button>
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      {/* --------------------------------------------------------------------- */}
+      {/* MODAL 8: EDIT CHEQUE MODAL                                            */}
+      {/* --------------------------------------------------------------------- */}
+      <Modal
+        isOpen={editingCheque !== null}
+        onClose={() => setEditingCheque(null)}
+        size="lg"
+        title={
+          <span className="flex items-center gap-2">
+            <Pencil className="w-5 h-5 text-blue-600 dark:text-blue-400" />
+            ویرایش چک صیادی {editingCheque?.chequeNumber}
+          </span>
+        }
+        subtitle="تمام تغییرات بلافاصله در حساب طرف مقابل و مانده فاکتورهای مرتبط همگام‌سازی می‌شوند"
+      >
+        <form onSubmit={handleUpdateCheque} className="space-y-4">
+          <div className="grid grid-cols-2 gap-2 p-1.5 bg-slate-100 dark:bg-slate-800 rounded-2xl">
+            <Button
+              type="button"
+              variant={editChqType === 'INBOUND' ? 'primary' : 'ghost'}
+              size="sm"
+              onClick={() => setEditChqType('INBOUND')}
+            >
+              چک دریافتی (از مشتری)
+            </Button>
+            <Button
+              type="button"
+              variant={editChqType === 'OUTBOUND' ? 'warning' : 'ghost'}
+              size="sm"
+              onClick={() => setEditChqType('OUTBOUND')}
+            >
+              چک پرداختی (به تأمین‌کننده)
+            </Button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-extrabold text-slate-800 dark:text-slate-200 mb-1.5">
+                مبلغ چک ({currLabel}): <span className="text-rose-500">*</span>
+              </label>
+              <PriceInput
+                value={editChqAmountDisplay}
+                onChange={(val) => setEditChqAmountDisplay(val)}
+                className="w-full font-black"
+                unit={currLabel}
+                required
+              />
+            </div>
+            <Select
+              label="طرف حساب:"
+              value={editChqPartyId}
+              onChange={(e) => setEditChqPartyId(Number(e.target.value))}
+            >
+              {parties.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.fullName || (p as { nameFa?: string }).nameFa} ({p.partyCode || p.id})
+                </option>
+              ))}
+            </Select>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <JalaliDatePicker
+              label="تاریخ صدور / پرداخت:"
+              value={editChqIssueDate}
+              onChange={(val) => setEditChqIssueDate(val)}
+            />
+            <JalaliDatePicker
+              label="تاریخ سررسید:"
+              value={editChqDueDate}
+              onChange={(val) => setEditChqDueDate(val)}
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <Input
+              label="نام بانک (اختیاری):"
+              value={editChqBankName}
+              onChange={(e) => setEditChqBankName(e.target.value)}
+            />
+            <Input
+              label="شماره حساب (اختیاری):"
+              value={editChqAccountNumber}
+              onChange={(e) => setEditChqAccountNumber(e.target.value)}
+              className="font-mono text-center"
+            />
+            <Input
+              label="شماره صیادی (اختیاری):"
+              value={editChqNumber}
+              onChange={(e) => setEditChqNumber(e.target.value)}
+              className="font-mono text-center"
+            />
+          </div>
+
+          <Input
+            label="توضیحات و بابت چک (اختیاری):"
+            value={editChqNotes}
+            onChange={(e) => setEditChqNotes(e.target.value)}
+          />
+
+          <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-100 dark:border-slate-800">
+            <Button type="button" variant="outline" size="sm" onClick={() => setEditingCheque(null)}>
+              انصراف
+            </Button>
+            <Button type="submit" variant="primary" size="sm" isLoading={isUpdatingCheque}>
+              ذخیره تغییرات چک
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* --------------------------------------------------------------------- */}
+      {/* MODAL 9: PRINT ON CHEQUE OVERLAY                                      */}
+      {/* --------------------------------------------------------------------- */}
+      <ChequePrintModal
+        cheque={printingCheque}
+        onClose={() => setPrintingCheque(null)}
+        companyName={foundationData.settings?.companyName}
+      />
+
+      {/* --------------------------------------------------------------------- */}
+      {/* MODAL 10: CREATE INSTALLMENT PLAN                                     */}
+      {/* --------------------------------------------------------------------- */}
+      <Modal
+        isOpen={showNewInstallmentModal}
+        onClose={() => setShowNewInstallmentModal(false)}
+        size="lg"
+        title={
+          <span className="flex items-center gap-2">
+            <Calendar className="w-5 h-5 text-rose-600 dark:text-rose-400" />
+            تعریف طرح اقساطی جدید
+          </span>
+        }
+        subtitle="تقسیم خودکار مبلغ کل به اقساط ماهانه دریافتی یا پرداختی"
+      >
+        <form onSubmit={handleCreateInstallmentPlan} className="space-y-4">
+          <div className="grid grid-cols-2 gap-2 p-1.5 bg-slate-100 dark:bg-slate-800 rounded-2xl">
+            <Button
+              type="button"
+              variant={instDirection === 'RECEIVABLE' ? 'primary' : 'ghost'}
+              size="sm"
+              onClick={() => setInstDirection('RECEIVABLE')}
+            >
+              دریافتی (از مشتری)
+            </Button>
+            <Button
+              type="button"
+              variant={instDirection === 'PAYABLE' ? 'warning' : 'ghost'}
+              size="sm"
+              onClick={() => setInstDirection('PAYABLE')}
+            >
+              پرداختی (به تأمین‌کننده)
+            </Button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <Select
+              label="طرف حساب:"
+              value={instPartyId}
+              onChange={(e) => setInstPartyId(Number(e.target.value))}
+            >
+              {parties.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.fullName || (p as { nameFa?: string }).nameFa} ({p.partyCode || p.id})
+                </option>
+              ))}
+            </Select>
+            <Input
+              label="عنوان طرح اقساطی:"
+              placeholder="مثلاً: فروش اقساطی پروژه دوربین"
+              value={instTitle}
+              onChange={(e) => setInstTitle(e.target.value)}
+              required
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <label className="block text-xs font-extrabold text-slate-800 dark:text-slate-200 mb-1.5">
+                مبلغ کل ({currLabel}): <span className="text-rose-500">*</span>
+              </label>
+              <PriceInput
+                value={instTotalDisplay}
+                onChange={(val) => setInstTotalDisplay(val)}
+                className="w-full font-black"
+                unit={currLabel}
+                required
+              />
+            </div>
+            <Input
+              type="number"
+              label="تعداد اقساط:"
+              min={1}
+              max={60}
+              value={instCount}
+              onChange={(e) => setInstCount(Math.max(1, Math.min(60, Number(e.target.value) || 1)))}
+              className="font-mono text-center"
+            />
+            <JalaliDatePicker
+              label="سررسید قسط اول:"
+              value={instFirstDueDate}
+              onChange={(val) => setInstFirstDueDate(val)}
+            />
+          </div>
+
+          {instTotalDisplay > 0 && instCount > 0 && (
+            <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-xs">
+              مبلغ هر قسط تقریبی:{' '}
+              <strong className="font-mono text-indigo-700 dark:text-indigo-400">
+                {Math.round(instTotalDisplay / instCount).toLocaleString('fa-IR')} {currLabel}
+              </strong>
+            </div>
+          )}
+
+          <Input
+            label="توضیحات (اختیاری):"
+            value={instNotes}
+            onChange={(e) => setInstNotes(e.target.value)}
+          />
+
+          <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-100 dark:border-slate-800">
+            <Button type="button" variant="outline" size="sm" onClick={() => setShowNewInstallmentModal(false)}>
+              انصراف
+            </Button>
+            <Button type="submit" variant="primary" size="sm" isLoading={isSubmittingInst}>
+              ثبت طرح اقساطی
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* --------------------------------------------------------------------- */}
+      {/* MODAL 11: PAY INSTALLMENT                                             */}
+      {/* --------------------------------------------------------------------- */}
+      <Modal
+        isOpen={payingInstallment !== null}
+        onClose={() => setPayingInstallment(null)}
+        title={
+          <span className="flex items-center gap-2">
+            <CheckCircle2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
+            تسویه قسط {payingInstallment?.installmentCode}
+          </span>
+        }
+        subtitle={
+          payingInstallment
+            ? `${payingInstallment.titleFa} — مبلغ: ${formatIrrDisplay(payingInstallment.amountIrr, displayCurrency)}`
+            : ''
+        }
+      >
+        <form onSubmit={handleConfirmPayInstallment} className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <JalaliDatePicker
+              label="تاریخ تسویه قسط:"
+              value={payInstDate}
+              onChange={(val) => setPayInstDate(val)}
+            />
+            <Select
+              label="روش پرداخت / دریافت:"
+              value={payInstMethod}
+              onChange={(e) => setPayInstMethod(e.target.value as 'POS' | 'CASH' | 'BANK_TRANSFER')}
+            >
+              <option value="POS">کارتخوان بانکی (POS)</option>
+              <option value="BANK_TRANSFER">حواله بانکی / کارت به کارت</option>
+              <option value="CASH">نقدی (صندوق)</option>
+            </Select>
+          </div>
+
+          {payInstMethod === 'CASH' ? (
+            <Select
+              label={payingInstallment?.direction === 'PAYABLE' ? 'صندوق مبدا پرداخت:' : 'صندوق مقصد دریافت:'}
+              value={payInstCashId}
+              onChange={(e) => setPayInstCashId(Number(e.target.value))}
+            >
+              {cashBoxes.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.titleFa} (مانده: {formatIrrDisplay(c.balanceIrr, displayCurrency)})
+                </option>
+              ))}
+            </Select>
+          ) : (
+            <Select
+              label={payingInstallment?.direction === 'PAYABLE' ? 'حساب بانکی مبدا پرداخت:' : 'حساب بانکی مقصد دریافت:'}
+              value={payInstBankId}
+              onChange={(e) => setPayInstBankId(Number(e.target.value))}
+            >
+              {bankAccounts.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.bankNameFa} (مانده: {formatIrrDisplay(b.balanceIrr, displayCurrency)})
+                </option>
+              ))}
+            </Select>
+          )}
+
+          <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-100 dark:border-slate-800">
+            <Button type="button" variant="outline" size="sm" onClick={() => setPayingInstallment(null)}>
+              انصراف
+            </Button>
+            <Button type="submit" variant="success" size="sm" isLoading={isPayingInst}>
+              ثبت تسویه نهایی قسط
             </Button>
           </div>
         </form>

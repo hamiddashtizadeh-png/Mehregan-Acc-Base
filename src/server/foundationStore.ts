@@ -19,6 +19,7 @@ import {
   verifyPassword,
 } from './cryptoVault';
 import { DEFAULT_AUTO_BACKUP_CONFIG, normalizeAutoBackupConfig } from './autoBackupManager';
+import { addJalaliMonths, getTodayJalali } from '../utils/jalaliDate';
 import {
   PartyRecord,
   PartyTransactionRecord,
@@ -13323,6 +13324,267 @@ export class FoundationStore {
     return cheque;
   }
 
+  public updateCheque(
+    chequeId: number,
+    data: {
+      chequeNumber?: string;
+      chequeType?: ChequeType;
+      partyId?: number;
+      bankNameFa?: string;
+      branchNameFa?: string | null;
+      accountNumber?: string | null;
+      amountIrr?: number;
+      issueDateJalali?: string;
+      dueDateJalali?: string;
+      notesFa?: string | null;
+    },
+    actorUserId: number = 1
+  ): ChequeRecord {
+    const idx = (this.dbState.cheques || []).findIndex((c) => c.id === chequeId);
+    if (idx === -1) throw new Error(`چک با شناسه [${chequeId}] یافت نشد.`);
+
+    const oldCheque = this.dbState.cheques[idx];
+    const nowIso = new Date().toISOString();
+
+    const newAmount =
+      data.amountIrr !== undefined ? Number(data.amountIrr) || 0 : Number(oldCheque.amountIrr) || 0;
+    if (newAmount <= 0) throw new Error('مبلغ چک باید بزرگتر از صفر باشد.');
+
+    const newPartyId = data.partyId !== undefined ? Number(data.partyId) : oldCheque.partyId;
+    const newParty = this.dbState.parties.find((p) => p.id === newPartyId);
+    if (!newParty) throw new Error(`طرف حساب با شناسه [${newPartyId}] یافت نشد.`);
+
+    const newChequeType: ChequeType = data.chequeType || oldCheque.chequeType;
+    const newChequeNumber =
+      data.chequeNumber !== undefined && String(data.chequeNumber).trim()
+        ? String(data.chequeNumber).trim()
+        : oldCheque.chequeNumber;
+    const newBankName =
+      data.bankNameFa !== undefined
+        ? String(data.bankNameFa).trim() || 'ثبت‌نشده'
+        : oldCheque.bankNameFa || 'ثبت‌نشده';
+    const newBranchName =
+      data.branchNameFa !== undefined
+        ? data.branchNameFa && String(data.branchNameFa).trim()
+          ? String(data.branchNameFa).trim()
+          : null
+        : oldCheque.branchNameFa || null;
+    const newAccountNumber =
+      data.accountNumber !== undefined
+        ? data.accountNumber && String(data.accountNumber).trim()
+          ? String(data.accountNumber).trim()
+          : null
+        : oldCheque.accountNumber || null;
+    const newIssueDate =
+      data.issueDateJalali && data.issueDateJalali.trim()
+        ? data.issueDateJalali.trim()
+        : oldCheque.issueDateJalali;
+    const newDueDate =
+      data.dueDateJalali && data.dueDateJalali.trim()
+        ? data.dueDateJalali.trim()
+        : oldCheque.dueDateJalali || newIssueDate;
+    const newNotes =
+      data.notesFa !== undefined
+        ? data.notesFa && String(data.notesFa).trim()
+          ? String(data.notesFa).trim()
+          : null
+        : oldCheque.notesFa || null;
+
+    // 1. Revert bank balance if previously CLEARED
+    if (oldCheque.status === 'CLEARED') {
+      const bankAcc = (this.dbState.bankAccounts || []).find(
+        (b) => b.id === (oldCheque.depositBankAccountId || 1)
+      );
+      if (bankAcc) {
+        if (oldCheque.chequeType === 'INBOUND') {
+          bankAcc.balanceIrr -= oldCheque.amountIrr;
+        } else {
+          bankAcc.balanceIrr += oldCheque.amountIrr;
+        }
+      }
+    }
+
+    // 2. Revert previous invoice allocations
+    if (oldCheque.allocatedPurchaseInvoices && oldCheque.allocatedPurchaseInvoices.length > 0) {
+      this.reverseAllocatedPurchaseInvoices(oldCheque.allocatedPurchaseInvoices, nowIso);
+    }
+    if (oldCheque.allocatedSalesInvoices && oldCheque.allocatedSalesInvoices.length > 0) {
+      this.reverseAllocatedSalesInvoices(oldCheque.allocatedSalesInvoices, nowIso);
+    }
+
+    // 3. Remove previous linked partyTransaction(s)
+    const affectedPartyIds = new Set<number>();
+    if (oldCheque.partyId) affectedPartyIds.add(oldCheque.partyId);
+    affectedPartyIds.add(newParty.id);
+
+    this.dbState.partyTransactions = (this.dbState.partyTransactions || []).filter(
+      (t) => !(t.partyId === oldCheque.partyId && t.referenceNumber === oldCheque.chequeNumber)
+    );
+
+    // 4. Update cheque record
+    const isInactive = oldCheque.status === 'BOUNCED' || oldCheque.status === 'CANCELLED';
+    const updatedCheque: ChequeRecord = {
+      ...oldCheque,
+      chequeNumber: newChequeNumber,
+      chequeType: newChequeType,
+      partyId: newParty.id,
+      partyNameFa: newParty.fullName,
+      bankNameFa: newBankName,
+      branchNameFa: newBranchName,
+      accountNumber: newAccountNumber,
+      amountIrr: newAmount,
+      issueDateJalali: newIssueDate,
+      dueDateJalali: newDueDate,
+      notesFa: newNotes,
+      allocatedPurchaseInvoices: undefined,
+      allocatedSalesInvoices: undefined,
+      updatedAt: nowIso,
+    };
+
+    // 5. Recreate linked partyTransaction & allocations if active
+    const partyTxId =
+      (this.dbState.partyTransactions || []).length > 0
+        ? Math.max(...this.dbState.partyTransactions.map((t) => t.id)) + 1
+        : 1;
+    const recordType = newChequeType === 'INBOUND' ? 'RECEIPT' : 'PAYMENT';
+    this.dbState.partyTransactions.push({
+      id: partyTxId,
+      partyId: newParty.id,
+      recordType,
+      referenceNumber: newChequeNumber,
+      titleFa:
+        newChequeType === 'INBOUND'
+          ? `دریافت چک صیادی ${newChequeNumber} از ${newParty.fullName}`
+          : `صدور چک صیادی ${newChequeNumber} به ${newParty.fullName}`,
+      amountIrr: newAmount,
+      dateJalali: newIssueDate,
+      status: isInactive ? 'CANCELLED' : 'COMPLETED',
+      notesFa:
+        newNotes ||
+        `بانک ${newBankName}${newAccountNumber ? ` · حساب ${newAccountNumber}` : ''} · سررسید ${newDueDate}`,
+      createdAt: oldCheque.createdAt || nowIso,
+    });
+
+    if (!isInactive) {
+      if (newChequeType === 'OUTBOUND') {
+        if (updatedCheque.purchaseInvoiceId) {
+          const directInv = (this.dbState.purchaseInvoices || []).find(
+            (inv) => inv.id === updatedCheque.purchaseInvoiceId && inv.supplierId === newParty.id
+          );
+          if (directInv) {
+            const applyAmt = Math.min(newAmount, Math.max(0, Number(directInv.remainingDebtIrr) || 0));
+            if (applyAmt > 0) {
+              directInv.paidAmountIrr = (Number(directInv.paidAmountIrr) || 0) + applyAmt;
+              directInv.remainingDebtIrr = Math.max(
+                0,
+                (Number(directInv.totalInvoicePayableToSupplierIrr) || 0) - directInv.paidAmountIrr
+              );
+              directInv.status = directInv.remainingDebtIrr <= 0 ? 'PAID' : 'PARTIALLY_PAID';
+              directInv.updatedAt = nowIso;
+              updatedCheque.allocatedPurchaseInvoices = [{ invoiceId: directInv.id, amountIrr: applyAmt }];
+              if (newAmount > applyAmt) {
+                const extra = this.allocateSupplierPaymentToOpenInvoices(
+                  newParty.id,
+                  newAmount - applyAmt,
+                  nowIso
+                );
+                updatedCheque.allocatedPurchaseInvoices.push(...extra);
+              }
+            }
+          } else {
+            const allocations = this.allocateSupplierPaymentToOpenInvoices(newParty.id, newAmount, nowIso);
+            if (allocations.length > 0) updatedCheque.allocatedPurchaseInvoices = allocations;
+          }
+        } else {
+          const allocations = this.allocateSupplierPaymentToOpenInvoices(newParty.id, newAmount, nowIso);
+          if (allocations.length > 0) updatedCheque.allocatedPurchaseInvoices = allocations;
+        }
+      } else {
+        const salesAllocations = this.allocateCustomerReceiptToOpenInvoices(newParty.id, newAmount, nowIso);
+        if (salesAllocations.length > 0) updatedCheque.allocatedSalesInvoices = salesAllocations;
+      }
+    }
+
+    // 6. Re-apply bank balance if CLEARED
+    if (updatedCheque.status === 'CLEARED') {
+      const bankAcc = (this.dbState.bankAccounts || []).find(
+        (b) => b.id === (updatedCheque.depositBankAccountId || 1)
+      );
+      if (bankAcc) {
+        if (updatedCheque.chequeType === 'INBOUND') {
+          bankAcc.balanceIrr += updatedCheque.amountIrr;
+        } else {
+          bankAcc.balanceIrr -= updatedCheque.amountIrr;
+        }
+      }
+    }
+
+    // 7. Sync linked purchasePayment & treasuryTransaction metadata if any
+    for (const pp of this.dbState.purchasePayments || []) {
+      if (pp.chequeId === chequeId) {
+        pp.amountIrr = newAmount;
+        pp.trackingReference = newChequeNumber;
+        pp.sourceAccountOrBank = newBankName;
+        pp.paymentDateJalali = newIssueDate;
+        pp.notesFa = newNotes || pp.notesFa;
+      }
+    }
+    for (const tt of this.dbState.treasuryTransactions || []) {
+      if (tt.chequeId === chequeId) {
+        tt.amountIrr = newAmount;
+        tt.partyId = newParty.id;
+        tt.partyNameFa = newParty.fullName;
+        tt.dateJalali = newIssueDate;
+        tt.notesFa = newNotes || tt.notesFa;
+      }
+    }
+
+    this.dbState.cheques[idx] = updatedCheque;
+
+    // 8. Recompute summaries for affected parties
+    for (const pid of affectedPartyIds) {
+      const p = (this.dbState.parties || []).find((party) => party.id === pid);
+      if (p) {
+        p.transactionsSummary = {
+          ...this.calculatePartyTransactionsSummary(p.id),
+          lastTransactionDateJalali: newIssueDate,
+        };
+        (p as any).currentBalanceIrr = p.transactionsSummary.netBalanceIrr;
+        p.updatedAt = nowIso;
+      }
+    }
+
+    // 9. Regenerate accounting doc if CLEARED and had voucher
+    const hadVoucher = (this.dbState.accountingDocuments || []).some(
+      (doc) => doc.sourceDocType === 'CHEQUE_CLEARANCE' && Number(doc.sourceDocId) === chequeId
+    );
+    if (hadVoucher) {
+      this.dbState.accountingDocuments = (this.dbState.accountingDocuments || []).filter(
+        (doc) => !(doc.sourceDocType === 'CHEQUE_CLEARANCE' && Number(doc.sourceDocId) === chequeId)
+      );
+      if (updatedCheque.status === 'CLEARED' && this.isDoubleEntryAccountingEnabled()) {
+        try {
+          this.generateAccountingDocFromChequeClearance(chequeId, actorUserId);
+        } catch (err: unknown) {
+          console.warn('Accounting voucher regeneration for cheque failed:', err);
+        }
+      }
+    }
+
+    this.saveDbState();
+    this.recordAuditLog({
+      actorUserId,
+      action: 'CHEQUE_UPDATED',
+      category: 'BUSINESS',
+      targetEntity: 'cheques',
+      targetId: newChequeNumber,
+      status: 'SUCCESS',
+      detailsFa: `ویرایش چک [${oldCheque.chequeNumber}] به [${newChequeNumber}] به مبلغ ${newAmount.toLocaleString('fa-IR')} ریال`,
+    });
+
+    return updatedCheque;
+  }
+
   public getTreasuryTransactions(): TreasuryTransactionRecord[] {
     return (this.dbState.treasuryTransactions || []).sort((a, b) => b.id - a.id);
   }
@@ -13339,6 +13601,10 @@ export class FoundationStore {
       targetCashBoxId?: number;
       targetBankAccountId?: number;
       chequeId?: number;
+      chequeNumber?: string;
+      chequeDueDateJalali?: string;
+      bankNameFa?: string;
+      accountNumber?: string;
       costCenterId?: number;
       notesFa?: string;
       skipPartyTx?: boolean;
@@ -13354,9 +13620,11 @@ export class FoundationStore {
       if (party) partyNameFa = party.fullName;
     }
 
+    const isCheque = data.paymentMethod === 'CHEQUE';
+
     // 1. Balance validation for outflows (PAYMENT, EXPENSE, TRANSFER) — skipped for CHEQUE!
     if (
-      data.paymentMethod !== 'CHEQUE' &&
+      !isCheque &&
       (data.txType === 'PAYMENT' || data.txType === 'EXPENSE' || data.txType === 'TRANSFER')
     ) {
       let srcCashId = data.sourceCashBoxId;
@@ -13402,22 +13670,24 @@ export class FoundationStore {
       }
     }
 
-    // 2. Update cashbox and bank account balances
-    if (data.sourceCashBoxId) {
-      const box = this.dbState.cashBoxes.find((c) => c.id === data.sourceCashBoxId);
-      if (box) box.balanceIrr -= amount;
-    }
-    if (data.sourceBankAccountId) {
-      const bank = this.dbState.bankAccounts.find((b) => b.id === data.sourceBankAccountId);
-      if (bank) bank.balanceIrr -= amount;
-    }
-    if (data.targetCashBoxId) {
-      const box = this.dbState.cashBoxes.find((c) => c.id === data.targetCashBoxId);
-      if (box) box.balanceIrr += amount;
-    }
-    if (data.targetBankAccountId) {
-      const bank = this.dbState.bankAccounts.find((b) => b.id === data.targetBankAccountId);
-      if (bank) bank.balanceIrr += amount;
+    // 2. Update cashbox and bank account balances (NEVER mutate bank/cash for un-cleared CHEQUE!)
+    if (!isCheque) {
+      if (data.sourceCashBoxId) {
+        const box = this.dbState.cashBoxes.find((c) => c.id === data.sourceCashBoxId);
+        if (box) box.balanceIrr -= amount;
+      }
+      if (data.sourceBankAccountId) {
+        const bank = this.dbState.bankAccounts.find((b) => b.id === data.sourceBankAccountId);
+        if (bank) bank.balanceIrr -= amount;
+      }
+      if (data.targetCashBoxId) {
+        const box = this.dbState.cashBoxes.find((c) => c.id === data.targetCashBoxId);
+        if (box) box.balanceIrr += amount;
+      }
+      if (data.targetBankAccountId) {
+        const bank = this.dbState.bankAccounts.find((b) => b.id === data.targetBankAccountId);
+        if (bank) bank.balanceIrr += amount;
+      }
     }
 
     const nextId =
@@ -13426,21 +13696,47 @@ export class FoundationStore {
         : 1;
     const txNumber = `TRN-1405-${1000 + nextId}`;
     const nowIso = new Date().toISOString();
+    const txDate = data.dateJalali || getTodayJalali();
+
+    let linkedChequeId = data.chequeId || null;
+    if (
+      isCheque &&
+      !linkedChequeId &&
+      data.partyId &&
+      (data.txType === 'RECEIPT' || data.txType === 'PAYMENT')
+    ) {
+      const createdCheque = this.createCheque(
+        {
+          chequeNumber: data.chequeNumber && data.chequeNumber.trim() ? data.chequeNumber.trim() : undefined,
+          chequeType: data.txType === 'RECEIPT' ? 'INBOUND' : 'OUTBOUND',
+          partyId: data.partyId,
+          bankNameFa: data.bankNameFa && data.bankNameFa.trim() ? data.bankNameFa.trim() : 'ثبت‌نشده',
+          accountNumber: data.accountNumber && data.accountNumber.trim() ? data.accountNumber.trim() : undefined,
+          amountIrr: amount,
+          issueDateJalali: txDate,
+          dueDateJalali: data.chequeDueDateJalali || txDate,
+          notesFa: data.notesFa || `ثبت‌شده از گردش خزانه (${txNumber})`,
+          skipPartyTx: true,
+        },
+        actorUserId
+      );
+      linkedChequeId = createdCheque.id;
+    }
 
     const record: TreasuryTransactionRecord = {
       id: nextId,
       txNumber,
       txType: data.txType,
-      dateJalali: data.dateJalali || '1405/01/25',
+      dateJalali: txDate,
       partyId: data.partyId || null,
       partyNameFa: partyNameFa || null,
       amountIrr: amount,
       paymentMethod: data.paymentMethod,
-      sourceCashBoxId: data.sourceCashBoxId || null,
-      sourceBankAccountId: data.sourceBankAccountId || null,
-      targetCashBoxId: data.targetCashBoxId || null,
-      targetBankAccountId: data.targetBankAccountId || null,
-      chequeId: data.chequeId || null,
+      sourceCashBoxId: isCheque ? null : data.sourceCashBoxId || null,
+      sourceBankAccountId: isCheque ? null : data.sourceBankAccountId || null,
+      targetCashBoxId: isCheque ? null : data.targetCashBoxId || null,
+      targetBankAccountId: isCheque ? null : data.targetBankAccountId || null,
+      chequeId: linkedChequeId,
       notesFa: data.notesFa || null,
       actorUserId,
       createdAt: nowIso,
@@ -13449,25 +13745,32 @@ export class FoundationStore {
     this.dbState.treasuryTransactions.push(record);
 
     if (data.partyId && !data.skipPartyTx && (data.txType === 'RECEIPT' || data.txType === 'PAYMENT')) {
+      const linkedChequeObj = linkedChequeId
+        ? (this.dbState.cheques || []).find((c) => c.id === linkedChequeId)
+        : undefined;
       const partyTxId =
         this.dbState.partyTransactions.length > 0
           ? Math.max(...this.dbState.partyTransactions.map((t) => t.id)) + 1
           : 1;
 
       const recordType = data.txType === 'RECEIPT' ? 'RECEIPT' : 'PAYMENT';
-      const titleFa =
-        data.txType === 'RECEIPT'
-          ? `دریافت وجه از ${partyNameFa || ''} (${txNumber})`
-          : `پرداخت وجه به ${partyNameFa || ''} (${txNumber})`;
+      const refNum = linkedChequeObj ? linkedChequeObj.chequeNumber : txNumber;
+      const titleFa = linkedChequeObj
+        ? data.txType === 'RECEIPT'
+          ? `دریافت چک صیادی ${linkedChequeObj.chequeNumber} از ${partyNameFa || ''}`
+          : `صدور چک صیادی ${linkedChequeObj.chequeNumber} به ${partyNameFa || ''}`
+        : data.txType === 'RECEIPT'
+        ? `دریافت وجه از ${partyNameFa || ''} (${txNumber})`
+        : `پرداخت وجه به ${partyNameFa || ''} (${txNumber})`;
 
       this.dbState.partyTransactions.push({
         id: partyTxId,
         partyId: data.partyId,
         recordType,
-        referenceNumber: txNumber,
+        referenceNumber: refNum,
         titleFa,
         amountIrr: amount,
-        dateJalali: data.dateJalali || '1405/01/25',
+        dateJalali: txDate,
         status: 'COMPLETED',
         notesFa: data.notesFa || null,
         createdAt: nowIso,
@@ -13477,11 +13780,13 @@ export class FoundationStore {
         const allocations = this.allocateSupplierPaymentToOpenInvoices(data.partyId, amount, nowIso);
         if (allocations.length > 0) {
           record.allocatedPurchaseInvoices = allocations;
+          if (linkedChequeObj) linkedChequeObj.allocatedPurchaseInvoices = allocations;
         }
       } else if (data.txType === 'RECEIPT') {
         const salesAllocations = this.allocateCustomerReceiptToOpenInvoices(data.partyId, amount, nowIso);
         if (salesAllocations.length > 0) {
           record.allocatedSalesInvoices = salesAllocations;
+          if (linkedChequeObj) linkedChequeObj.allocatedSalesInvoices = salesAllocations;
         }
       }
 
@@ -13522,6 +13827,122 @@ export class FoundationStore {
     return (this.dbState.installments || []).sort((a, b) => a.id - b.id);
   }
 
+  public createInstallmentPlan(
+    data: {
+      partyId: number;
+      titleFa: string;
+      totalAmountIrr: number;
+      installmentCount: number;
+      firstDueDateJalali?: string;
+      direction?: 'RECEIVABLE' | 'PAYABLE';
+      notesFa?: string;
+    },
+    actorUserId: number = 1
+  ): InstallmentRecord[] {
+    const party = (this.dbState.parties || []).find((p) => p.id === Number(data.partyId));
+    if (!party) throw new Error('طرف حساب انتخابی یافت نشد.');
+
+    const totalAmount = Math.round(Number(data.totalAmountIrr) || 0);
+    if (totalAmount <= 0) throw new Error('مبلغ کل طرح اقساطی باید بزرگتر از صفر باشد.');
+
+    const count = Math.max(1, Math.min(60, Math.round(Number(data.installmentCount) || 1)));
+    const firstDue =
+      data.firstDueDateJalali && data.firstDueDateJalali.trim()
+        ? data.firstDueDateJalali.trim()
+        : addJalaliMonths(getTodayJalali(), 1);
+    const direction: 'RECEIVABLE' | 'PAYABLE' = data.direction === 'PAYABLE' ? 'PAYABLE' : 'RECEIVABLE';
+    const baseAmount = Math.floor(totalAmount / count);
+    const nowIso = new Date().toISOString();
+    const created: InstallmentRecord[] = [];
+    const baseTitle = (data.titleFa || '').trim() || `طرح اقساطی ${party.fullName}`;
+
+    let maxId = (this.dbState.installments || []).reduce((m, i) => Math.max(m, i.id), 0);
+
+    for (let i = 0; i < count; i++) {
+      maxId += 1;
+      const amountIrr = i === count - 1 ? totalAmount - baseAmount * (count - 1) : baseAmount;
+      const dueDateJalali = i === 0 ? firstDue : addJalaliMonths(firstDue, i);
+      const rec: InstallmentRecord = {
+        id: maxId,
+        installmentCode: `INS-SCH-${1000 + maxId}`,
+        titleFa: `${baseTitle} (${i + 1} از ${count})`,
+        partyId: party.id,
+        partyNameFa: party.fullName,
+        installmentNumber: i + 1,
+        totalInstallments: count,
+        amountIrr,
+        dueDateJalali,
+        status: 'PENDING',
+        direction,
+        notesFa: data.notesFa || null,
+        createdAt: nowIso,
+      };
+      this.dbState.installments.push(rec);
+      created.push(rec);
+    }
+
+    const partyTxId =
+      (this.dbState.partyTransactions || []).length > 0
+        ? Math.max(...this.dbState.partyTransactions.map((t) => t.id)) + 1
+        : 1;
+    this.dbState.partyTransactions.push({
+      id: partyTxId,
+      partyId: party.id,
+      recordType: 'INSTALLMENT_PLAN',
+      referenceNumber: created[0]?.installmentCode || `INS-PLAN-${1000 + partyTxId}`,
+      titleFa: `${baseTitle} (${count} قسط ${direction === 'PAYABLE' ? 'پرداختی' : 'دریافتی'})`,
+      amountIrr: totalAmount,
+      dateJalali: getTodayJalali(),
+      status: 'COMPLETED',
+      notesFa: data.notesFa || `تعریف طرح اقساطی ${count} ماهه به مبلغ کل ${totalAmount.toLocaleString('fa-IR')} ریال`,
+      createdAt: nowIso,
+    });
+
+    this.recordAuditLog({
+      actorUserId,
+      action: 'INSTALLMENT_PLAN_CREATED',
+      category: 'BUSINESS',
+      targetEntity: 'installments',
+      targetId: String(party.id),
+      status: 'SUCCESS',
+      detailsFa: `ایجاد طرح اقساطی ${count} قسطه (${direction === 'PAYABLE' ? 'پرداختی' : 'دریافتی'}) برای ${party.fullName} به مبلغ ${totalAmount.toLocaleString('fa-IR')} ریال`,
+    });
+
+    this.saveDbState();
+    return created;
+  }
+
+  public deleteInstallment(installmentId: number, actorUserId: number = 1): { ok: boolean; messageFa: string } {
+    const idx = (this.dbState.installments || []).findIndex((i) => i.id === installmentId);
+    if (idx === -1) throw new Error('قسط مورد نظر یافت نشد.');
+    const inst = this.dbState.installments[idx];
+
+    if (inst.status === 'PAID' && inst.treasuryTxId) {
+      const linkedTx = (this.dbState.treasuryTransactions || []).find((t) => t.id === inst.treasuryTxId);
+      if (linkedTx) {
+        this.deleteTreasuryTransaction(linkedTx.id, actorUserId);
+      }
+    }
+
+    const removeIdx = (this.dbState.installments || []).findIndex((i) => i.id === installmentId);
+    if (removeIdx !== -1) {
+      this.dbState.installments.splice(removeIdx, 1);
+    }
+
+    this.recordAuditLog({
+      actorUserId,
+      action: 'INSTALLMENT_DELETED',
+      category: 'BUSINESS',
+      targetEntity: 'installments',
+      targetId: inst.installmentCode,
+      status: 'SUCCESS',
+      detailsFa: `حذف قسط [${inst.installmentCode}] مربوط به ${inst.partyNameFa}`,
+    });
+
+    this.saveDbState();
+    return { ok: true, messageFa: `قسط «${inst.installmentCode}» با موفقیت حذف گردید.` };
+  }
+
   public payInstallment(
     installmentId: number,
     paidDateJalali: string,
@@ -13537,27 +13958,32 @@ export class FoundationStore {
       throw new Error(`قسط [${inst.installmentCode}] قبلاً پرداخت شده و امکان تسویه مجدد ندارد.`);
     }
 
-    inst.status = 'PAID';
-    inst.paidDateJalali = paidDateJalali;
-
+    const isPayable = inst.direction === 'PAYABLE';
     const isBank = paymentMethod === 'POS' || paymentMethod === 'BANK_TRANSFER';
+    const effectiveDate = paidDateJalali && paidDateJalali.trim() ? paidDateJalali.trim() : getTodayJalali();
+    const resolvedBankId = isBank ? (targetBankAccountId || this.dbState.bankAccounts[0]?.id || 1) : undefined;
+    const resolvedCashId = !isBank ? (targetCashBoxId || this.dbState.cashBoxes[0]?.id || 1) : undefined;
 
-    // Create Treasury Receipt Transaction
+    // Create Treasury Receipt/Payment Transaction FIRST (validates balance for PAYABLE outflows!)
     const tx = this.createTreasuryTransaction(
       {
-        txType: 'RECEIPT',
-        dateJalali: paidDateJalali,
+        txType: isPayable ? 'PAYMENT' : 'RECEIPT',
+        dateJalali: effectiveDate,
         partyId: inst.partyId,
         amountIrr: inst.amountIrr,
         paymentMethod,
-        targetBankAccountId: isBank ? (targetBankAccountId || 1) : undefined,
-        targetCashBoxId: !isBank ? (targetCashBoxId || 1) : undefined,
+        targetBankAccountId: !isPayable ? resolvedBankId : undefined,
+        targetCashBoxId: !isPayable ? resolvedCashId : undefined,
+        sourceBankAccountId: isPayable ? resolvedBankId : undefined,
+        sourceCashBoxId: isPayable ? resolvedCashId : undefined,
         notesFa: `تسویه قسط ${inst.installmentNumber} از ${inst.totalInstallments} (${inst.titleFa})`,
         skipPartyTx: false,
       },
       actorUserId
     );
 
+    inst.status = 'PAID';
+    inst.paidDateJalali = effectiveDate;
     inst.treasuryTxId = tx.id;
     this.saveDbState();
 
@@ -17431,21 +17857,25 @@ export class FoundationStore {
         actorUserId
       );
     } else if (payload.paymentMethod === 'INSTALLMENT') {
-      const count = Number(payload.installmentCount) || 3;
-      const installmentAmount = Math.round(amount / count);
+      const count = Math.max(1, Math.min(60, Number(payload.installmentCount) || 3));
+      const baseAmount = Math.floor(amount / count);
+      const direction: 'RECEIVABLE' | 'PAYABLE' = payload.txType === 'PAYMENT' ? 'PAYABLE' : 'RECEIVABLE';
+      let maxInstId = (this.dbState.installments || []).reduce((m, inst) => Math.max(m, inst.id), 0);
       for (let i = 1; i <= count; i++) {
-        const nextId = (this.dbState.installments || []).length + 1;
+        maxInstId += 1;
+        const installmentAmount = i === count ? amount - baseAmount * (count - 1) : baseAmount;
         this.dbState.installments.push({
-          id: nextId,
-          installmentCode: `INS-SETTLE-${1000 + nextId}`,
+          id: maxInstId,
+          installmentCode: `INS-SETTLE-${1000 + maxInstId}`,
           titleFa: `قسط ${i} از ${count} تسویه حساب ${party.fullName}`,
           partyId: party.id,
           partyNameFa: party.fullName,
           installmentNumber: i,
           totalInstallments: count,
           amountIrr: installmentAmount,
-          dueDateJalali: `1405/${String(Math.min(12, i + 1)).padStart(2, '0')}/25`,
+          dueDateJalali: addJalaliMonths(dateJalali, i),
           status: 'PENDING',
+          direction,
           createdAt: new Date().toISOString(),
         });
       }
@@ -17464,7 +17894,7 @@ export class FoundationStore {
         amountIrr: amount,
         dateJalali,
         status: 'COMPLETED',
-        notesFa: `تعریف طرح اقساطی ${count} ماهه به مبلغ کل ${amount.toLocaleString('fa-IR')} ریال`,
+        notesFa: `تعریف طرح اقساطی ${count} ماهه (${direction === 'PAYABLE' ? 'پرداختی' : 'دریافتی'}) به مبلغ کل ${amount.toLocaleString('fa-IR')} ریال`,
         createdAt: new Date().toISOString(),
       });
     } else {
@@ -19095,6 +19525,13 @@ export class FoundationStore {
 
     this.dbState.accountingDocuments = (this.dbState.accountingDocuments || []).filter(
       (doc) => !(doc.sourceDocType === 'CHEQUE_CLEARANCE' && Number(doc.sourceDocId) === chequeId)
+    );
+
+    this.dbState.purchasePayments = (this.dbState.purchasePayments || []).filter(
+      (pp) => pp.chequeId !== chequeId
+    );
+    this.dbState.treasuryTransactions = (this.dbState.treasuryTransactions || []).filter(
+      (tt) => tt.chequeId !== chequeId
     );
 
     if (chq.partyId) {
