@@ -13,11 +13,23 @@ import {
   CheckCircle2,
   Info,
   Check,
+  Calendar,
+  Eye,
+  EyeOff,
+  TrendingUp,
 } from 'lucide-react';
-import { SalesPaymentMethod, WarehouseRecord, BankAccountRecord, CashBoxRecord } from '../../types/foundation';
+import {
+  SalesPaymentMethod,
+  SalesSplitPaymentPayload,
+  WarehouseRecord,
+  BankAccountRecord,
+  CashBoxRecord,
+} from '../../types/foundation';
 import { PriceInput } from '../PriceInput';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
+import { JalaliDatePicker } from '../ui/JalaliDatePicker';
+import { SplitPaymentPanel, calcSplitPaymentTotalIrr } from './SplitPaymentPanel';
 import {
   DisplayCurrencyMode,
   getCurrencyLabel,
@@ -59,6 +71,19 @@ export interface InvoiceSummaryPanelProps {
   isEditing?: boolean;
   submitLabel?: string;
   onCancelEdit?: () => void;
+  invoiceDateJalali?: string;
+  onChangeInvoiceDateJalali?: (date: string) => void;
+  compact?: boolean;
+  instantProfitIrr?: number;
+  instantProfitMarginPct?: number;
+  missingCostCount?: number;
+  showInstantProfit?: boolean;
+  onToggleInstantProfit?: () => void;
+  splitPaymentEnabled?: boolean;
+  onToggleSplitPayment?: () => void;
+  splitPaymentValue?: SalesSplitPaymentPayload;
+  onChangeSplitPayment?: (next: SalesSplitPaymentPayload) => void;
+  paidInputId?: string;
   className?: string;
 }
 
@@ -95,12 +120,29 @@ export const InvoiceSummaryPanel: React.FC<InvoiceSummaryPanelProps> = ({
   isEditing = false,
   submitLabel,
   onCancelEdit,
+  invoiceDateJalali,
+  onChangeInvoiceDateJalali,
+  compact = false,
+  instantProfitIrr,
+  instantProfitMarginPct = 0,
+  missingCostCount = 0,
+  showInstantProfit = true,
+  onToggleInstantProfit,
+  splitPaymentEnabled = false,
+  onToggleSplitPayment,
+  splitPaymentValue,
+  onChangeSplitPayment,
+  paidInputId = 'pos-paid-amount-input',
   className = '',
 }) => {
   const currLabel = getCurrencyLabel(displayCurrency);
   const currShort = getCurrencyShortLabel(displayCurrency);
+  const effectivePaidIrr =
+    splitPaymentEnabled && splitPaymentValue
+      ? calcSplitPaymentTotalIrr(splitPaymentValue)
+      : paidAmountIrr;
   const payableToman = irrToDisplayAmount(totalPayableIrr, displayCurrency);
-  const paidToman = irrToDisplayAmount(paidAmountIrr, displayCurrency);
+  const paidToman = irrToDisplayAmount(effectivePaidIrr, displayCurrency);
   const grossToman = irrToDisplayAmount(grossSubtotalIrr, displayCurrency);
   const discountToman = irrToDisplayAmount(totalDiscountIrr, displayCurrency);
   const vatToman = irrToDisplayAmount(vatTotalIrr, displayCurrency);
@@ -108,9 +150,12 @@ export const InvoiceSummaryPanel: React.FC<InvoiceSummaryPanelProps> = ({
   // Change or debt
   const changeToman = Math.max(0, paidToman - payableToman);
   const debtToman = Math.max(0, payableToman - paidToman);
+  const isSplitOverpaid = Boolean(
+    splitPaymentEnabled && splitPaymentValue && totalPayableIrr > 0 && effectivePaidIrr > totalPayableIrr
+  );
 
   // Settlement status indicators
-  const isCreditOnly = paymentMethod === 'CREDIT' && paidToman === 0;
+  const isCreditOnly = !splitPaymentEnabled && paymentMethod === 'CREDIT' && paidToman === 0;
   const isMixedSettlement = payableToman > 0 && paidToman > 0 && debtToman > 0;
   const isExactFullSettlement = payableToman > 0 && paidToman === payableToman;
   const isOverpaidSettlement = changeToman > 0;
@@ -147,62 +192,111 @@ export const InvoiceSummaryPanel: React.FC<InvoiceSummaryPanelProps> = ({
   ];
 
   return (
-    <div className={`space-y-4 select-none ${className}`}>
-      {/* 1. Warehouse Selection */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-2xl p-4 shadow-2xs space-y-2">
-        <div className="flex items-center justify-between text-xs">
-          <label className="font-extrabold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
-            <Building2 className="w-3.5 h-3.5" style={{ color: 'var(--theme-primary)' }} />
-            <span>انبار خروج کالا:</span>
-          </label>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            onClick={onQuickAddWarehouse}
-            leftIcon={<Plus className="w-3 h-3" style={{ color: 'var(--theme-primary)' }} />}
-            className="text-[11px] font-bold h-6 px-2 hover:bg-slate-100 dark:hover:bg-slate-800"
-            style={{ color: 'var(--theme-primary)' }}
-          >
-            انبار جدید
-          </Button>
+    <div className={`${compact ? 'space-y-2.5' : 'space-y-4'} select-none ${className}`}>
+      {/* 1. Warehouse Selection + Invoice Date (Compact 2-column layout when date picker exists) */}
+      <div className={`bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-2xl ${compact ? 'p-2.5' : 'p-3.5'} shadow-2xs`}>
+        <div className={`grid ${onChangeInvoiceDateJalali ? 'grid-cols-1 sm:grid-cols-2 gap-2.5' : 'grid-cols-1'}`}>
+          <div className="space-y-1 min-w-0">
+            <div className="flex items-center justify-between text-[11px]">
+              <label className="font-extrabold text-slate-800 dark:text-slate-200 flex items-center gap-1 truncate">
+                <Building2 className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--theme-primary)' }} />
+                <span>انبار خروج:</span>
+              </label>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={onQuickAddWarehouse}
+                leftIcon={<Plus className="w-3 h-3" style={{ color: 'var(--theme-primary)' }} />}
+                className="text-[10px] font-bold h-5 px-1.5 hover:bg-slate-100 dark:hover:bg-slate-800"
+                style={{ color: 'var(--theme-primary)' }}
+              >
+                جدید
+              </Button>
+            </div>
+            <select
+              value={selectedWarehouseId}
+              onChange={(e) => onSelectWarehouse(Number(e.target.value))}
+              className="w-full px-2.5 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-200/90 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-900 dark:text-slate-100 focus:bg-white dark:focus:bg-slate-800 focus:border-[var(--theme-primary)] focus-ring outline-hidden transition-colors"
+            >
+              {warehouses.map((w) => (
+                <option key={w.id} value={w.id}>
+                  {w.titleFa} ({w.warehouseCode})
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {onChangeInvoiceDateJalali && (
+            <div className="space-y-1 min-w-0">
+              <div className="flex items-center justify-between text-[11px] h-5">
+                <label className="font-extrabold text-slate-800 dark:text-slate-200 flex items-center gap-1 truncate">
+                  <Calendar className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--theme-primary)' }} />
+                  <span>تاریخ فاکتور:</span>
+                </label>
+              </div>
+              <JalaliDatePicker
+                value={invoiceDateJalali || ''}
+                onChange={(val) => onChangeInvoiceDateJalali(val)}
+              />
+            </div>
+          )}
         </div>
-        <select
-          value={selectedWarehouseId}
-          onChange={(e) => onSelectWarehouse(Number(e.target.value))}
-          className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200/90 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-900 dark:text-slate-100 focus:bg-white dark:focus:bg-slate-800 focus:border-[var(--theme-primary)] focus-ring outline-hidden transition-colors"
-        >
-          {warehouses.map((w) => (
-            <option key={w.id} value={w.id}>
-              {w.titleFa} ({w.warehouseCode})
-            </option>
-          ))}
-        </select>
       </div>
 
       {/* 2. Settlement Method & Tender */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-2xl p-4 shadow-2xs space-y-3.5">
-        <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-2">
-          <h3 className="font-extrabold text-xs text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
-            <CreditCard className="w-4 h-4" style={{ color: 'var(--theme-primary)' }} />
-            <span>روش تسویه و دریافت وجه</span>
+      <div className={`bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-2xl ${compact ? 'p-3 space-y-2.5' : 'p-4 space-y-3.5'} shadow-2xs`}>
+        <div className="flex items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-1.5">
+          <h3 className="font-extrabold text-xs text-slate-900 dark:text-slate-100 flex items-center gap-1.5 min-w-0">
+            <CreditCard className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--theme-primary)' }} />
+            <span className="truncate">روش تسویه و دریافت وجه</span>
           </h3>
-          <span
-            className="text-[10px] font-extrabold px-2 py-0.5 rounded-full"
-            style={{
-              background: 'color-mix(in srgb, var(--theme-primary) 12%, transparent)',
-              color: 'var(--theme-primary)',
-            }}
-          >
-            {paymentMethod === 'POS'
-              ? 'کارتخوان شاپرک'
-              : paymentMethod === 'CASH'
-              ? 'صندوق نقدی'
-              : paymentMethod === 'BANK_TRANSFER'
-              ? 'حواله بانکی'
-              : 'نسیه / دفتری'}
-          </span>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {!isEditing && onToggleSplitPayment && (
+              <button
+                type="button"
+                onClick={onToggleSplitPayment}
+                className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full border transition-colors cursor-pointer ${
+                  splitPaymentEnabled
+                    ? 'bg-indigo-600 text-white border-indigo-600'
+                    : 'bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800 hover:bg-indigo-100 dark:hover:bg-indigo-900/50'
+                }`}
+                title="تقسیم مبلغ فاکتور بین نقد، کارتخوان، حواله، چک و نسیه"
+              >
+                {splitPaymentEnabled ? 'حالت ساده' : 'ترکیبی پیشرفته'}
+              </button>
+            )}
+            <span
+              className="text-[10px] font-extrabold px-2 py-0.5 rounded-full"
+              style={{
+                background: 'color-mix(in srgb, var(--theme-primary) 12%, transparent)',
+                color: 'var(--theme-primary)',
+              }}
+            >
+              {splitPaymentEnabled
+                ? 'نقد+پوز+چک'
+                : paymentMethod === 'POS'
+                ? 'کارتخوان شاپرک'
+                : paymentMethod === 'CASH'
+                ? 'صندوق نقدی'
+                : paymentMethod === 'BANK_TRANSFER'
+                ? 'حواله بانکی'
+                : 'نسیه / دفتری'}
+            </span>
+          </div>
         </div>
+
+        {splitPaymentEnabled && splitPaymentValue && onChangeSplitPayment ? (
+          <SplitPaymentPanel
+            value={splitPaymentValue}
+            onChange={onChangeSplitPayment}
+            totalPayableIrr={totalPayableIrr}
+            bankAccounts={bankAccounts}
+            cashBoxes={cashBoxes}
+            displayCurrency={displayCurrency}
+          />
+        ) : (
+        <>
 
         {/* Payment Method Selector Grid (4 Methods) */}
         <div className="grid grid-cols-2 gap-2 text-xs">
@@ -214,7 +308,7 @@ export const InvoiceSummaryPanel: React.FC<InvoiceSummaryPanelProps> = ({
                 key={m.id}
                 type="button"
                 onClick={() => onSelectPaymentMethod(m.id)}
-                className={`w-full p-2.5 rounded-xl border text-right transition-all cursor-pointer flex items-center justify-between gap-2 ${
+                className={`w-full ${compact ? 'p-1.5' : 'p-2.5'} rounded-xl border text-right transition-all cursor-pointer flex items-center justify-between gap-1.5 ${
                   isSelected
                     ? 'border-[var(--theme-primary)] shadow-2xs'
                     : 'border-slate-200/90 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 bg-slate-50/60 dark:bg-slate-800/40 hover:bg-white dark:hover:bg-slate-800'
@@ -228,23 +322,25 @@ export const InvoiceSummaryPanel: React.FC<InvoiceSummaryPanelProps> = ({
                     : undefined
                 }
               >
-                <div className="flex items-center gap-2 min-w-0">
+                <div className="flex items-center gap-1.5 min-w-0">
                   <div
-                    className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
+                    className={`${compact ? 'w-6 h-6' : 'w-7 h-7'} rounded-lg flex items-center justify-center shrink-0 ${
                       isSelected
                         ? 'bg-[var(--theme-primary)] text-white'
                         : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
                     }`}
                   >
-                    <Icon className="w-4 h-4" />
+                    <Icon className={compact ? 'w-3.5 h-3.5' : 'w-4 h-4'} />
                   </div>
                   <div className="min-w-0">
-                    <p className={`text-xs font-black truncate ${isSelected ? 'text-[var(--theme-primary)]' : 'text-slate-800 dark:text-slate-200'}`}>
+                    <p className={`${compact ? 'text-[11px]' : 'text-xs'} font-black truncate ${isSelected ? 'text-[var(--theme-primary)]' : 'text-slate-800 dark:text-slate-200'}`}>
                       {m.titleFa}
                     </p>
-                    <p className="text-[10px] text-slate-400 truncate">
-                      {m.subFa}
-                    </p>
+                    {!compact && (
+                      <p className="text-[10px] text-slate-400 truncate">
+                        {m.subFa}
+                      </p>
+                    )}
                   </div>
                 </div>
                 {isSelected && (
@@ -333,6 +429,7 @@ export const InvoiceSummaryPanel: React.FC<InvoiceSummaryPanelProps> = ({
             </div>
           </div>
           <PriceInput
+            id={paidInputId}
             value={paidToman}
             onChange={(val) => onChangePaidAmountIrr(displayAmountToIrr(val, displayCurrency))}
             unit={currLabel}
@@ -443,10 +540,12 @@ export const InvoiceSummaryPanel: React.FC<InvoiceSummaryPanelProps> = ({
             />
           </div>
         </div>
+        </>
+        )}
       </div>
 
       {/* 3. Global Discount Bar */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-2xl p-3.5 shadow-2xs space-y-2">
+      <div className={`bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-2xl ${compact ? 'p-2.5 space-y-1.5' : 'p-3.5 space-y-2'} shadow-2xs`}>
         <div className="flex items-center justify-between text-xs">
           <span className="font-extrabold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
             <Percent className="w-3.5 h-3.5" style={{ color: 'var(--theme-primary)' }} />
@@ -501,13 +600,30 @@ export const InvoiceSummaryPanel: React.FC<InvoiceSummaryPanelProps> = ({
       </div>
 
       {/* 4. Signature Price Summary Card (خوانا، دقیق، با فونت فارسی و وضعیت تسویه) */}
-      <div className="bg-slate-900 text-white rounded-2xl p-4 sm:p-5 space-y-4 shadow-md border border-slate-800">
+      <div className={`bg-slate-900 text-white rounded-2xl ${compact ? 'p-3 sm:p-3.5 space-y-2.5' : 'p-4 sm:p-5 space-y-4'} shadow-md border border-slate-800`}>
         <div className="flex items-center justify-between border-b border-slate-800 pb-2 text-xs">
           <span className="font-bold text-slate-400">خلاصه محاسبات مالی فاکتور</span>
-          <span className="font-mono text-[10px] text-slate-500">واحد: {currLabel}</span>
+          <div className="flex items-center gap-2">
+            {onToggleInstantProfit && (
+              <button
+                type="button"
+                onClick={onToggleInstantProfit}
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-bold border transition-colors cursor-pointer ${
+                  showInstantProfit
+                    ? 'bg-emerald-950/80 border-emerald-500/40 text-emerald-300 hover:bg-emerald-900/70'
+                    : 'bg-slate-800 border-slate-700 text-slate-400 hover:text-slate-200'
+                }`}
+                title={showInstantProfit ? 'مخفی کردن سود آنی از صفحه' : 'نمایش سود آنی کالا (بدون نصب)'}
+              >
+                {showInstantProfit ? <Eye className="w-3 h-3" /> : <EyeOff className="w-3 h-3" />}
+                <span>سود</span>
+              </button>
+            )}
+            <span className="font-mono text-[10px] text-slate-500">{currLabel}</span>
+          </div>
         </div>
 
-        <div className="space-y-2.5 text-xs">
+        <div className={`${compact ? 'space-y-1.5' : 'space-y-2.5'} text-xs`}>
           {/* Gross Subtotal */}
           <div className="flex justify-between items-center text-slate-300">
             <span>جمع ناخالص اقلام:</span>
@@ -537,13 +653,13 @@ export const InvoiceSummaryPanel: React.FC<InvoiceSummaryPanelProps> = ({
           )}
 
           {/* Big Signature Total Line */}
-          <div className="pt-3 border-t border-slate-800 flex items-baseline justify-between">
-            <span className="text-sm font-black text-white">مبلغ کل قابل پرداخت:</span>
+          <div className={`${compact ? 'pt-2' : 'pt-3'} border-t border-slate-800 flex items-baseline justify-between gap-2`}>
+            <span className={`${compact ? 'text-xs' : 'text-sm'} font-black text-white`}>مبلغ کل قابل پرداخت:</span>
             <div className="flex items-baseline gap-1 text-emerald-400">
-              <span className="text-2xl sm:text-3xl font-black font-mono tabular-nums tracking-tight">
+              <span className={`${compact ? 'text-xl sm:text-2xl' : 'text-2xl sm:text-3xl'} font-black font-mono tabular-nums tracking-tight`}>
                 {payableToman.toLocaleString('fa-IR')}
               </span>
-              <span className="text-xs font-bold text-slate-400 font-sans">{currLabel}</span>
+              <span className="text-[11px] font-bold text-slate-400 font-sans">{currLabel}</span>
             </div>
           </div>
 
@@ -554,6 +670,38 @@ export const InvoiceSummaryPanel: React.FC<InvoiceSummaryPanelProps> = ({
               <span className="font-mono font-bold text-white tabular-nums">
                 {paidToman.toLocaleString('fa-IR')} <span className="text-[10px] text-slate-400 font-sans">{currLabel}</span>
               </span>
+            </div>
+          )}
+
+          {/* Live Instant Profit (Excluding Installation / Service Lines) */}
+          {instantProfitIrr !== undefined && showInstantProfit && (
+            <div
+              className={`mt-1.5 px-2.5 py-2 rounded-xl border flex items-center justify-between gap-2 text-[11px] ${
+                instantProfitIrr >= 0
+                  ? 'bg-emerald-950/60 border-emerald-500/35 text-emerald-300'
+                  : 'bg-rose-950/60 border-rose-500/35 text-rose-300'
+              }`}
+            >
+              <div className="flex items-center gap-1.5 min-w-0">
+                <TrendingUp className="w-3.5 h-3.5 shrink-0" />
+                <div className="min-w-0">
+                  <span className="font-bold block truncate">سود آنی کالا (بدون نصب)</span>
+                  {missingCostCount > 0 && (
+                    <span className="text-[9px] text-amber-300/90 block">
+                      {missingCostCount.toLocaleString('fa-IR')} کالا بدون قیمت خرید ثبت‌شده
+                    </span>
+                  )}
+                </div>
+              </div>
+              <div className="text-left font-mono shrink-0">
+                <span className="font-black text-xs tabular-nums block" dir="ltr">
+                  {irrToDisplayAmount(instantProfitIrr, displayCurrency).toLocaleString('fa-IR')}{' '}
+                  <small className="font-sans text-[10px] opacity-80">{currShort}</small>
+                </span>
+                <span className="text-[10px] opacity-80">
+                  حاشیه: {instantProfitMarginPct.toLocaleString('fa-IR')}٪
+                </span>
+              </div>
             </div>
           )}
         </div>
@@ -596,7 +744,7 @@ export const InvoiceSummaryPanel: React.FC<InvoiceSummaryPanelProps> = ({
             type="button"
             variant="primary"
             size="lg"
-            disabled={!canSubmit || isSubmitting}
+            disabled={!canSubmit || isSubmitting || isSplitOverpaid}
             onClick={onSubmit}
             isLoading={isSubmitting}
             leftIcon={<Zap className="w-5 h-5 fill-current" />}

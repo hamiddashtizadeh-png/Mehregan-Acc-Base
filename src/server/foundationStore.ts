@@ -6096,6 +6096,8 @@ export class FoundationStore {
       );
     }
 
+    result.sort((a, b) => b.id - a.id);
+
     return result;
   }
 
@@ -6223,9 +6225,6 @@ export class FoundationStore {
     if (!data.fullName || data.fullName.trim().length === 0) {
       throw new Error('نام و نام خانوادگی یا عنوان شرکت الزامی است.');
     }
-    if (!data.mobile || data.mobile.trim().length === 0) {
-      throw new Error('شماره تلفن همراه الزامی است.');
-    }
 
     // Duplicate check
     const dupCheck = this.checkDuplicateParty({
@@ -6268,7 +6267,7 @@ export class FoundationStore {
       nationalId: data.nationalId ? data.nationalId.trim() : null,
       economicCode: data.economicCode ? data.economicCode.trim() : null,
       registrationNumber: data.registrationNumber ? data.registrationNumber.trim() : null,
-      mobile: data.mobile.trim(),
+      mobile: data.mobile ? data.mobile.trim() : '',
       phone: data.phone ? data.phone.trim() : null,
       fax: data.fax ? data.fax.trim() : null,
       email: data.email ? data.email.trim() : null,
@@ -6725,6 +6724,246 @@ export class FoundationStore {
     });
 
     return newTx;
+  }
+
+  public updatePartyTransaction(
+    partyId: number,
+    txId: number,
+    data: Partial<Pick<PartyTransactionRecord, 'recordType' | 'titleFa' | 'amountIrr' | 'dateJalali' | 'notesFa' | 'referenceNumber'>>,
+    actorUserId: number = 1
+  ): PartyTransactionRecord {
+    const actorUser = this.getUserById(actorUserId) || this.getActiveUser();
+    const txIndex = (this.dbState.partyTransactions || []).findIndex(
+      (t) => t.id === txId && t.partyId === partyId
+    );
+    if (txIndex === -1) {
+      throw new Error('تراکنش یا سند مورد نظر در پرونده این شخص یافت نشد.');
+    }
+
+    const oldTx = this.dbState.partyTransactions[txIndex];
+    const newAmount =
+      data.amountIrr !== undefined ? Number(data.amountIrr) : Number(oldTx.amountIrr);
+    if (isNaN(newAmount) || newAmount < 0) {
+      throw new Error('مبلغ تراکنش نامعتبر است.');
+    }
+
+    const newDate = data.dateJalali !== undefined && data.dateJalali.trim()
+      ? data.dateJalali.trim()
+      : oldTx.dateJalali;
+    const newTitle = data.titleFa !== undefined && data.titleFa.trim()
+      ? data.titleFa.trim()
+      : oldTx.titleFa;
+    const newNotes = data.notesFa !== undefined ? data.notesFa : oldTx.notesFa;
+    const newRecordType = data.recordType || oldTx.recordType;
+    const newRef = data.referenceNumber !== undefined && data.referenceNumber.trim()
+      ? data.referenceNumber.trim()
+      : oldTx.referenceNumber;
+
+    // Sync linked cheque if one matches this partyTransaction
+    const linkedCheque = (this.dbState.cheques || []).find(
+      (c) =>
+        c.partyId === partyId &&
+        oldTx.referenceNumber &&
+        c.chequeNumber === oldTx.referenceNumber
+    );
+    if (linkedCheque && (newAmount !== oldTx.amountIrr || newDate !== oldTx.dateJalali || newNotes !== oldTx.notesFa)) {
+      this.updateCheque(
+        linkedCheque.id,
+        {
+          amountIrr: newAmount > 0 ? newAmount : linkedCheque.amountIrr,
+          issueDateJalali: newDate,
+          notesFa: newNotes ?? null,
+        },
+        actorUserId
+      );
+      const updatedAfterCheque = (this.dbState.partyTransactions || []).find(
+        (t) =>
+          t.partyId === partyId &&
+          (t.id === txId || (linkedCheque.chequeNumber && t.referenceNumber === linkedCheque.chequeNumber))
+      );
+      if (updatedAfterCheque) {
+        updatedAfterCheque.titleFa = newTitle;
+        this.saveDbState();
+        return updatedAfterCheque;
+      }
+    }
+
+    // Sync linked treasury transaction if one matches
+    const linkedTreasury = (this.dbState.treasuryTransactions || []).find(
+      (tt) => oldTx.referenceNumber && tt.txNumber === oldTx.referenceNumber
+    );
+    if (linkedTreasury) {
+      this.updateTreasuryTransaction(
+        linkedTreasury.id,
+        {
+          amountIrr: newAmount > 0 ? newAmount : linkedTreasury.amountIrr,
+          dateJalali: newDate,
+          notesFa: newNotes ?? undefined,
+        },
+        actorUserId
+      );
+    }
+
+    // Sync linked purchase payment if one matches
+    const linkedPurchasePay = (this.dbState.purchasePayments || []).find(
+      (pp) => oldTx.referenceNumber && pp.paymentNumber === oldTx.referenceNumber
+    );
+    if (linkedPurchasePay) {
+      linkedPurchasePay.amountIrr = newAmount;
+      linkedPurchasePay.paymentDateJalali = newDate;
+      linkedPurchasePay.notesFa = newNotes ?? null;
+    }
+
+    // Re-locate tx index in case synced helper modified array
+    const finalIdx = (this.dbState.partyTransactions || []).findIndex(
+      (t) => t.id === txId && t.partyId === partyId
+    );
+    const updatedTx: PartyTransactionRecord = {
+      ...(finalIdx !== -1 ? this.dbState.partyTransactions[finalIdx] : oldTx),
+      recordType: newRecordType,
+      referenceNumber: newRef,
+      titleFa: newTitle,
+      amountIrr: newAmount,
+      dateJalali: newDate,
+      notesFa: newNotes ?? null,
+    };
+    if (finalIdx !== -1) {
+      this.dbState.partyTransactions[finalIdx] = updatedTx;
+    } else {
+      this.dbState.partyTransactions.push(updatedTx);
+    }
+
+    this.reconcilePartyInvoicesWithPayments(this.dbState);
+
+    const party = this.dbState.parties.find((p) => p.id === partyId);
+    if (party) {
+      party.transactionsSummary = this.calculatePartyTransactionsSummary(partyId);
+      (party as any).currentBalanceIrr = party.transactionsSummary.netBalanceIrr;
+    }
+
+    this.recordAuditLog({
+      actorUserId: actorUser.id,
+      actorUsername: actorUser.username,
+      action: 'PARTY_TRANSACTION_UPDATED',
+      category: 'BUSINESS',
+      targetEntity: 'party_transactions',
+      targetId: updatedTx.referenceNumber,
+      status: 'SUCCESS',
+      detailsFa: `ویرایش سند [${updatedTx.referenceNumber}] (${updatedTx.titleFa}) در پرونده ${party?.fullName || partyId} به مبلغ ${updatedTx.amountIrr.toLocaleString('fa-IR')} ریال.`,
+    });
+
+    this.saveDbState();
+    return updatedTx;
+  }
+
+  public deletePartyTransaction(
+    partyId: number,
+    txId: number,
+    actorUserId: number = 1
+  ): { ok: boolean; messageFa: string } {
+    const actorUser = this.getUserById(actorUserId) || this.getActiveUser();
+    const tx = (this.dbState.partyTransactions || []).find(
+      (t) => t.id === txId && t.partyId === partyId
+    );
+    if (!tx) {
+      throw new Error('تراکنش یا سند مورد نظر در پرونده این شخص یافت نشد.');
+    }
+
+    const ref = (tx.referenceNumber || '').trim();
+    const party = this.dbState.parties.find((p) => p.id === partyId);
+
+    // 1. If linked to a Sales Invoice -> deleteSalesInvoice handles stock/ledger/treasury reversal
+    if (tx.recordType === 'SALE_INVOICE' && ref) {
+      const salesInv = (this.dbState.salesInvoices || []).find((i) => i.invoiceNumber === ref);
+      if (salesInv) {
+        this.deleteSalesInvoice(salesInv.id, actorUserId);
+      }
+    }
+
+    // 2. If linked to a Purchase Invoice -> deletePurchaseInvoice handles stock/ledger/treasury reversal
+    if (tx.recordType === 'PURCHASE_INVOICE' && ref) {
+      const purInv = (this.dbState.purchaseInvoices || []).find((i) => i.invoiceNumber === ref);
+      if (purInv) {
+        this.deletePurchaseInvoice(purInv.id, actorUserId);
+      }
+    }
+
+    // 3. If linked to a Cheque -> deleteCheque reverses bank/invoices/purchasePayments/treasuryTx
+    const linkedCheque = ref
+      ? (this.dbState.cheques || []).find((c) => c.chequeNumber === ref && c.partyId === partyId) ||
+        (this.dbState.cheques || []).find((c) => c.chequeNumber === ref)
+      : undefined;
+    if (linkedCheque) {
+      this.deleteCheque(linkedCheque.id, actorUserId);
+    }
+
+    // 4. If linked to a Purchase Payment -> reverse invoice debt & linked treasury tx
+    const linkedPurchasePayIdx = ref
+      ? (this.dbState.purchasePayments || []).findIndex((pp) => pp.paymentNumber === ref)
+      : -1;
+    if (linkedPurchasePayIdx !== -1) {
+      const pp = this.dbState.purchasePayments[linkedPurchasePayIdx];
+      this.dbState.purchasePayments.splice(linkedPurchasePayIdx, 1);
+      if (pp.purchaseInvoiceId) {
+        const inv = (this.dbState.purchaseInvoices || []).find((i) => i.id === pp.purchaseInvoiceId);
+        if (inv) {
+          inv.paidAmountIrr = Math.max(0, (Number(inv.paidAmountIrr) || 0) - Number(pp.amountIrr || 0));
+          inv.remainingDebtIrr = Math.max(
+            0,
+            (Number(inv.totalInvoicePayableToSupplierIrr) || 0) - inv.paidAmountIrr
+          );
+          inv.status =
+            inv.remainingDebtIrr <= 0 && (inv.totalInvoicePayableToSupplierIrr || 0) > 0
+              ? 'PAID'
+              : inv.paidAmountIrr > 0
+                ? 'PARTIALLY_PAID'
+                : 'CONFIRMED';
+        }
+      }
+      if (pp.chequeId) {
+        const ppChq = (this.dbState.cheques || []).find((c) => c.id === pp.chequeId);
+        if (ppChq) {
+          this.deleteCheque(ppChq.id, actorUserId);
+        }
+      }
+    }
+
+    // 5. If linked to a Treasury Transaction -> deleteTreasuryTransaction reverses cash/bank balances
+    if (ref) {
+      const linkedTreasury = (this.dbState.treasuryTransactions || []).find((tt) => tt.txNumber === ref);
+      if (linkedTreasury) {
+        this.deleteTreasuryTransaction(linkedTreasury.id, actorUserId);
+      }
+    }
+
+    // 6. Always remove the partyTransaction itself (handles legacy/orphaned cheque payments too!)
+    this.dbState.partyTransactions = (this.dbState.partyTransactions || []).filter(
+      (t) => t.id !== txId
+    );
+
+    this.reconcilePartyInvoicesWithPayments(this.dbState);
+
+    if (party) {
+      party.transactionsSummary = this.calculatePartyTransactionsSummary(partyId);
+      (party as any).currentBalanceIrr = party.transactionsSummary.netBalanceIrr;
+    }
+
+    this.recordAuditLog({
+      actorUserId: actorUser.id,
+      actorUsername: actorUser.username,
+      action: 'PARTY_TRANSACTION_DELETED',
+      category: 'BUSINESS',
+      targetEntity: 'party_transactions',
+      targetId: ref || String(txId),
+      status: 'SUCCESS',
+      detailsFa: `حذف سند [${ref || txId}] (${tx.titleFa}) از پرونده ${party?.fullName || partyId} به مبلغ ${Number(tx.amountIrr || 0).toLocaleString('fa-IR')} ریال.`,
+    });
+
+    this.saveDbState();
+    return {
+      ok: true,
+      messageFa: `سند «${tx.titleFa || ref}» با موفقیت از گردش حساب حذف و مانده طرف حساب به‌روزرسانی شد.`,
+    };
   }
 
   // ==========================================================================
@@ -10669,6 +10908,44 @@ export class FoundationStore {
         paymentMethod: SalesPaymentMethod;
         trackingReference?: string;
         posTerminalOrBank?: string;
+        splitPayments?: {
+          cashAmountIrr?: number;
+          cashBoxId?: number;
+          posAmountIrr?: number;
+          posBankAccountId?: number;
+          posTrackingRef?: string;
+          bankTransferAmountIrr?: number;
+          bankTransferBankAccountId?: number;
+          bankTransferRef?: string;
+          cheques?: Array<{
+            chequeNumber?: string;
+            bankNameFa?: string;
+            branchNameFa?: string;
+            accountNumber?: string;
+            amountIrr: number;
+            dueDateJalali?: string;
+            notesFa?: string;
+          }>;
+        };
+      };
+      splitPayments?: {
+        cashAmountIrr?: number;
+        cashBoxId?: number;
+        posAmountIrr?: number;
+        posBankAccountId?: number;
+        posTrackingRef?: string;
+        bankTransferAmountIrr?: number;
+        bankTransferBankAccountId?: number;
+        bankTransferRef?: string;
+        cheques?: Array<{
+          chequeNumber?: string;
+          bankNameFa?: string;
+          branchNameFa?: string;
+          accountNumber?: string;
+          amountIrr: number;
+          dueDateJalali?: string;
+          notesFa?: string;
+        }>;
       };
       notesFa?: string;
       isService?: boolean;
@@ -10810,7 +11087,60 @@ export class FoundationStore {
     }
 
     const totalInvoiceAmountIrr = subtotalNetItemsIrr + totalVatIrr;
-    const rawPaidAmountIrr = Math.max(0, Number(data.paidAmountIrr) || 0);
+
+    // Sanitize & validate optional advanced Split Payment payload
+    const rawSplit = data.splitPayments || data.paymentDetails?.splitPayments;
+    const toSafeAmount = (val: unknown): number => {
+      const n = Number(val);
+      if (!Number.isFinite(n) || n < 0) return 0;
+      return Math.round(n);
+    };
+
+    const normalizedSplit = rawSplit
+      ? {
+          cashAmountIrr: toSafeAmount(rawSplit.cashAmountIrr),
+          cashBoxId: rawSplit.cashBoxId ? Number(rawSplit.cashBoxId) : undefined,
+          posAmountIrr: toSafeAmount(rawSplit.posAmountIrr),
+          posBankAccountId: rawSplit.posBankAccountId ? Number(rawSplit.posBankAccountId) : undefined,
+          posTrackingRef: rawSplit.posTrackingRef ? String(rawSplit.posTrackingRef).trim().slice(0, 80) : undefined,
+          bankTransferAmountIrr: toSafeAmount(rawSplit.bankTransferAmountIrr),
+          bankTransferBankAccountId: rawSplit.bankTransferBankAccountId
+            ? Number(rawSplit.bankTransferBankAccountId)
+            : undefined,
+          bankTransferRef: rawSplit.bankTransferRef ? String(rawSplit.bankTransferRef).trim().slice(0, 80) : undefined,
+          cheques: Array.isArray(rawSplit.cheques)
+            ? rawSplit.cheques
+                .map((ch) => ({
+                  chequeNumber: ch?.chequeNumber ? String(ch.chequeNumber).trim().slice(0, 60) : undefined,
+                  bankNameFa: ch?.bankNameFa ? String(ch.bankNameFa).trim().slice(0, 80) : undefined,
+                  branchNameFa: ch?.branchNameFa ? String(ch.branchNameFa).trim().slice(0, 80) : undefined,
+                  accountNumber: ch?.accountNumber ? String(ch.accountNumber).trim().slice(0, 60) : undefined,
+                  amountIrr: toSafeAmount(ch?.amountIrr),
+                  dueDateJalali: ch?.dueDateJalali ? String(ch.dueDateJalali).trim().slice(0, 20) : undefined,
+                  notesFa: ch?.notesFa ? String(ch.notesFa).trim().slice(0, 200) : undefined,
+                }))
+                .filter((ch) => ch.amountIrr > 0)
+            : [],
+        }
+      : null;
+
+    const splitChequesTotalIrr = normalizedSplit
+      ? normalizedSplit.cheques.reduce((sum, ch) => sum + ch.amountIrr, 0)
+      : 0;
+    const splitTotalPaidIrr = normalizedSplit
+      ? normalizedSplit.cashAmountIrr +
+        normalizedSplit.posAmountIrr +
+        normalizedSplit.bankTransferAmountIrr +
+        splitChequesTotalIrr
+      : 0;
+
+    if (normalizedSplit && totalInvoiceAmountIrr > 0 && splitTotalPaidIrr > totalInvoiceAmountIrr) {
+      throw new Error('جمع مبالغ پرداخت ترکیبی نمی‌تواند از مبلغ قابل پرداخت فاکتور بیشتر باشد.');
+    }
+
+    const rawPaidAmountIrr = normalizedSplit
+      ? splitTotalPaidIrr
+      : Math.max(0, Number(data.paidAmountIrr) || 0);
     const paidAmountIrr =
       totalInvoiceAmountIrr > 0 ? Math.min(rawPaidAmountIrr, totalInvoiceAmountIrr) : rawPaidAmountIrr;
     const remainingBalanceIrr = Math.max(0, totalInvoiceAmountIrr - paidAmountIrr);
@@ -10873,8 +11203,175 @@ export class FoundationStore {
       createdAt: nowIso,
     });
 
-    // 3. If Immediate Payment / POS Received, Record Receipt & Credit Transaction
-    if (paidAmountIrr > 0) {
+    // 3. If Immediate Payment / POS Received or Advanced Split Payment, Record Receipts, Treasury & Cheques
+    if (normalizedSplit && splitTotalPaidIrr > 0) {
+      const invoiceDate = data.dateJalali || '1405/01/20';
+      const defaultCashBoxId = (this.dbState.cashBoxes || [])[0]?.id || 1;
+      const defaultBankId = (this.dbState.bankAccounts || [])[0]?.id || 1;
+      const recordNonChequeLeg = (
+        method: 'CASH' | 'POS' | 'BANK_TRANSFER',
+        amount: number,
+        targetId: number | undefined,
+        trackingRef: string | undefined,
+        legLabelFa: string
+      ) => {
+        if (amount <= 0) return;
+        const nextReceiptId =
+          this.dbState.salesReceipts.length > 0
+            ? Math.max(...this.dbState.salesReceipts.map((r) => r.id)) + 1
+            : 1;
+        const receiptNumber = `REC-1405-${1000 + nextReceiptId}`;
+
+        const resolvedBank =
+          method === 'CASH'
+            ? null
+            : (this.dbState.bankAccounts || []).find((b) => b.id === (targetId || defaultBankId));
+        const resolvedCash =
+          method === 'CASH'
+            ? (this.dbState.cashBoxes || []).find((c) => c.id === (targetId || defaultCashBoxId))
+            : null;
+        const destinationLabel =
+          method === 'CASH'
+            ? resolvedCash
+              ? `صندوق ${resolvedCash.titleFa}`
+              : 'صندوق اصلی فروشگاه'
+            : resolvedBank
+            ? `${resolvedBank.bankNameFa} (${resolvedBank.accountNumber})`
+            : 'حساب بانکی / کارتخوان';
+
+        this.dbState.salesReceipts.push({
+          id: nextReceiptId,
+          receiptNumber,
+          customerId: customer.id,
+          customerTitleFa: customer.fullName,
+          salesInvoiceId: nextId,
+          invoiceNumber,
+          paymentDateJalali: invoiceDate,
+          amountIrr: amount,
+          paymentMethod: method,
+          destinationBankOrCash: destinationLabel,
+          trackingReference: trackingRef || `${method}-${Date.now().toString().slice(-6)}`,
+          notesFa: `پرداخت ترکیبی (${legLabelFa}) هنگام صدور فاکتور ${invoiceNumber}`,
+          actorUserId,
+          createdAt: nowIso,
+        });
+
+        const partyTxIdLeg =
+          this.dbState.partyTransactions.length > 0
+            ? Math.max(...this.dbState.partyTransactions.map((t) => t.id)) + 1
+            : 1;
+
+        this.dbState.partyTransactions.push({
+          id: partyTxIdLeg,
+          partyId: customer.id,
+          recordType: 'RECEIPT',
+          referenceNumber: receiptNumber,
+          titleFa: `دریافت وجه (${legLabelFa}) ${receiptNumber} (${customer.fullName})`,
+          amountIrr: amount,
+          dateJalali: invoiceDate,
+          status: 'COMPLETED',
+          notesFa: `پرداخت ترکیبی بابت فاکتور فروش [${invoiceNumber}] - ${legLabelFa}`,
+          createdAt: nowIso,
+        });
+
+        this.createTreasuryTransaction(
+          {
+            txType: 'RECEIPT',
+            dateJalali: invoiceDate,
+            partyId: customer.id,
+            amountIrr: amount,
+            paymentMethod: method,
+            targetBankAccountId: method === 'CASH' ? undefined : (resolvedBank?.id || defaultBankId),
+            targetCashBoxId: method === 'CASH' ? (resolvedCash?.id || defaultCashBoxId) : undefined,
+            notesFa: `پرداخت ترکیبی (${legLabelFa}) فاکتور فروش ${invoiceNumber}`,
+            skipPartyTx: true,
+          },
+          actorUserId
+        );
+      };
+
+      recordNonChequeLeg(
+        'CASH',
+        normalizedSplit.cashAmountIrr,
+        normalizedSplit.cashBoxId,
+        undefined,
+        'نقدی'
+      );
+      recordNonChequeLeg(
+        'POS',
+        normalizedSplit.posAmountIrr,
+        normalizedSplit.posBankAccountId,
+        normalizedSplit.posTrackingRef,
+        'کارتخوان'
+      );
+      recordNonChequeLeg(
+        'BANK_TRANSFER',
+        normalizedSplit.bankTransferAmountIrr,
+        normalizedSplit.bankTransferBankAccountId,
+        normalizedSplit.bankTransferRef,
+        'حواله بانکی'
+      );
+
+      for (const ch of normalizedSplit.cheques) {
+        const createdCheque = this.createCheque(
+          {
+            chequeType: 'INBOUND',
+            partyId: customer.id,
+            salesInvoiceId: nextId,
+            bankNameFa: ch.bankNameFa || 'ثبت‌نشده',
+            branchNameFa: ch.branchNameFa,
+            accountNumber: ch.accountNumber,
+            chequeNumber: ch.chequeNumber,
+            amountIrr: ch.amountIrr,
+            issueDateJalali: invoiceDate,
+            dueDateJalali: ch.dueDateJalali || invoiceDate,
+            notesFa: ch.notesFa || `چک دریافتی بابت پرداخت ترکیبی فاکتور فروش ${invoiceNumber}`,
+            skipPartyTx: true,
+            allocatedSalesInvoices: [{ invoiceId: nextId, amountIrr: ch.amountIrr }],
+          },
+          actorUserId
+        );
+
+        const nextChequeReceiptId =
+          this.dbState.salesReceipts.length > 0
+            ? Math.max(...this.dbState.salesReceipts.map((r) => r.id)) + 1
+            : 1;
+        const chReceiptNum = `REC-1405-${1000 + nextChequeReceiptId}`;
+        this.dbState.salesReceipts.push({
+          id: nextChequeReceiptId,
+          receiptNumber: chReceiptNum,
+          customerId: customer.id,
+          customerTitleFa: customer.fullName,
+          salesInvoiceId: nextId,
+          invoiceNumber,
+          paymentDateJalali: invoiceDate,
+          amountIrr: ch.amountIrr,
+          paymentMethod: 'CHEQUE',
+          destinationBankOrCash: `چک صیادی ${createdCheque.bankNameFa}`,
+          trackingReference: createdCheque.chequeNumber,
+          notesFa: `چک دریافتی به سررسید ${createdCheque.dueDateJalali} بابت فاکتور ${invoiceNumber}`,
+          actorUserId,
+          createdAt: nowIso,
+        });
+
+        const partyTxIdCh =
+          this.dbState.partyTransactions.length > 0
+            ? Math.max(...this.dbState.partyTransactions.map((t) => t.id)) + 1
+            : 1;
+        this.dbState.partyTransactions.push({
+          id: partyTxIdCh,
+          partyId: customer.id,
+          recordType: 'RECEIPT',
+          referenceNumber: createdCheque.chequeNumber,
+          titleFa: `دریافت چک صیادی ${createdCheque.chequeNumber} (${customer.fullName})`,
+          amountIrr: ch.amountIrr,
+          dateJalali: invoiceDate,
+          status: 'COMPLETED',
+          notesFa: `پرداخت ترکیبی فاکتور [${invoiceNumber}] · بانک ${createdCheque.bankNameFa} · سررسید ${createdCheque.dueDateJalali}`,
+          createdAt: nowIso,
+        });
+      }
+    } else if (paidAmountIrr > 0) {
       const nextReceiptId =
         this.dbState.salesReceipts.length > 0
           ? Math.max(...this.dbState.salesReceipts.map((r) => r.id)) + 1
@@ -11034,7 +11531,14 @@ export class FoundationStore {
       status: invoiceStatus,
       inventoryDocId: invDoc?.id || null,
       inventoryDocNumber: invDoc?.docNumber || null,
-      paymentDetails: data.paymentDetails,
+      paymentDetails: normalizedSplit
+        ? {
+            paymentMethod: data.paymentDetails?.paymentMethod || 'POS',
+            trackingReference: data.paymentDetails?.trackingReference || normalizedSplit.posTrackingRef || normalizedSplit.bankTransferRef || '',
+            posTerminalOrBank: data.paymentDetails?.posTerminalOrBank || 'پرداخت ترکیبی',
+            splitPayments: normalizedSplit,
+          }
+        : data.paymentDetails,
       notesFa: data.notesFa || null,
       actorUserId,
       createdAt: nowIso,
@@ -20496,7 +21000,7 @@ export class FoundationStore {
       creditIrr: number;
       descriptionFa: string;
     }> = (existingDoc?.lines || [])
-      .filter((l) => !(l.accountCode === '30101' && l.detailTitleFa?.includes('CAP-30101')))
+      .filter((l) => !(l.detailTitleFa?.includes('CAP-30101') || l.detailTitleFa?.includes('CAP-50101')))
       .map((l) => ({
         accountCode: l.accountCode,
         accountTitleFa: l.accountTitleFa,
@@ -20543,8 +21047,12 @@ export class FoundationStore {
       const codeTag = `[کد: ${pEntry.party.partyCode}]`;
       for (let i = mergedLines.length - 1; i >= 0; i--) {
         const line = mergedLines[i];
+        const isPartyAccount =
+          line.accountCode === '10301' ||
+          (line.accountCode === '30101' && !line.detailTitleFa?.includes('CAP-')) ||
+          (line.accountCode === '20101' && (line.detailTitleFa?.includes('PRT-') || line.detailType === 'PARTY'));
         if (
-          (line.accountCode === '10301' || line.accountCode === '20101') &&
+          isPartyAccount &&
           (line.detailTitleFa?.includes(idTag) ||
             line.detailTitleFa?.includes(codeTag) ||
             line.detailId === pEntry.party.id ||
@@ -20557,7 +21065,7 @@ export class FoundationStore {
       if (pEntry.amountIrr > 0) {
         const isDebtor = pEntry.type === 'DEBTOR';
         mergedLines.push({
-          accountCode: isDebtor ? '10301' : '20101',
+          accountCode: isDebtor ? '10301' : '30101',
           accountTitleFa: pEntry.party.fullName,
           detailId: pEntry.party.id,
           detailType: 'PARTY',
@@ -20578,18 +21086,18 @@ export class FoundationStore {
 
     if (sumDebit > sumCredit) {
       mergedLines.push({
-        accountCode: '30101',
+        accountCode: '50101',
         accountTitleFa: 'سرمایه اولیه مالکان و تراز افتتاحیه',
-        detailTitleFa: '[کد: CAP-30101] سرمایه اولیه مالکان و تراز افتتاحیه',
+        detailTitleFa: '[کد: CAP-50101] سرمایه اولیه مالکان و تراز افتتاحیه',
         debitIrr: 0,
         creditIrr: sumDebit - sumCredit,
         descriptionFa: 'سرمایه بابت موازنه خودکار سند افتتاحیه',
       });
     } else if (sumCredit > sumDebit) {
       mergedLines.push({
-        accountCode: '30101',
+        accountCode: '50101',
         accountTitleFa: 'سرمایه اولیه مالکان و تراز افتتاحیه',
-        detailTitleFa: '[کد: CAP-30101] سرمایه اولیه مالکان و تراز افتتاحیه',
+        detailTitleFa: '[کد: CAP-50101] سرمایه اولیه مالکان و تراز افتتاحیه',
         debitIrr: sumCredit - sumDebit,
         creditIrr: 0,
         descriptionFa: 'تعدیل بابت موازنه خودکار سند افتتاحیه',
@@ -20691,6 +21199,10 @@ export class FoundationStore {
     );
 
     // Replace previous OPENING-101 partyTransactions to avoid duplicate entries on re-import
+    const affectedPartyIds = new Set<number>();
+    for (const t of this.dbState.partyTransactions || []) {
+      if (t.referenceNumber === 'OPENING-101') affectedPartyIds.add(t.partyId);
+    }
     this.dbState.partyTransactions = (this.dbState.partyTransactions || []).filter(
       (t) => t.referenceNumber !== 'OPENING-101'
     );
@@ -20703,32 +21215,40 @@ export class FoundationStore {
 
     // Process module updates for Party, Inventory target collection, Treasury
     for (const item of items) {
-      if (item.type === 'PARTY' && item.refId) {
-        const p = (this.dbState.parties || []).find((party) => party.id === item.refId);
-        if (p) {
-          const hasHistoricalTxs = (this.dbState.partyTransactions || []).some(
-            (t) => t.partyId === p.id && t.recordType !== 'OPENING_DEBIT' && t.recordType !== 'OPENING_CREDIT'
-          );
-          if (!hasHistoricalTxs) {
-            const partyTxId =
-              (this.dbState.partyTransactions || []).length > 0
-                ? Math.max(...this.dbState.partyTransactions.map((t) => t.id)) + 1
-                : 1;
+      const isCreditorCode =
+        (item.accountCode === '30101' && !(item.code || '').startsWith('CAP-')) ||
+        item.accountCode === '20101';
+      const hasPartyCode = /^PRT-\d+/i.test(item.code || '');
+      if (item.type === 'PARTY' || ((item.accountCode === '10301' || isCreditorCode) && (item.refId || hasPartyCode))) {
+        const codeMatch = (item.code || '').match(/PRT-(\d+)/i);
+        const parsedId = item.refId || (codeMatch ? Number(codeMatch[1]) : 0);
+        const p =
+          (parsedId ? (this.dbState.parties || []).find((party) => party.id === parsedId) : undefined) ||
+          (item.code ? (this.dbState.parties || []).find((party) => party.partyCode === item.code) : undefined) ||
+          (item.titleFa ? (this.dbState.parties || []).find((party) => party.fullName === item.titleFa) : undefined);
+        const debitVal = Number(item.debitIrr || 0);
+        const creditVal = Number(item.creditIrr || 0);
+        if (p && (debitVal > 0 || creditVal > 0)) {
+          const partyTxId =
+            (this.dbState.partyTransactions || []).length > 0
+              ? Math.max(...this.dbState.partyTransactions.map((t) => t.id)) + 1
+              : 1;
 
-            const isDebit = Number(item.debitIrr || 0) > 0;
-            this.dbState.partyTransactions.push({
-              id: partyTxId,
-              partyId: p.id,
-              recordType: isDebit ? 'OPENING_DEBIT' : 'OPENING_CREDIT',
-              referenceNumber: 'OPENING-101',
-              titleFa: `مانده افتتاحیه - ${item.titleFa}`,
-              amountIrr: isDebit ? Number(item.debitIrr) : Number(item.creditIrr),
-              dateJalali,
-              status: 'COMPLETED',
-              notesFa: 'سند مانده افتتاحیه اول دوره',
-              createdAt: new Date().toISOString(),
-            });
-          }
+          const isDebit = debitVal > 0 && debitVal >= creditVal;
+          this.dbState.partyTransactions.push({
+            id: partyTxId,
+            partyId: p.id,
+            recordType: isDebit ? 'OPENING_DEBIT' : 'OPENING_CREDIT',
+            referenceNumber: 'OPENING-101',
+            titleFa: `مانده افتتاحیه - ${item.titleFa || p.fullName}`,
+            amountIrr: isDebit ? debitVal : creditVal,
+            dateJalali,
+            status: 'COMPLETED',
+            isDemo: false,
+            notesFa: 'سند مانده افتتاحیه اول دوره',
+            createdAt: new Date().toISOString(),
+          });
+          affectedPartyIds.add(p.id);
         }
       } else if (item.type === 'INVENTORY' && item.warehouseId && item.qty && Number(item.qty) > 0) {
         const targetItem = (this.dbState.items || []).find((i) => i.id === (item.refId || 1));
@@ -20885,6 +21405,15 @@ export class FoundationStore {
       }
     }
 
+    // Recompute summaries for all affected parties (both newly posted and removed)
+    for (const partyId of affectedPartyIds) {
+      const partyObj = (this.dbState.parties || []).find((party) => party.id === partyId);
+      if (partyObj) {
+        partyObj.transactionsSummary = this.calculatePartyTransactionsSummary(partyId);
+        (partyObj as any).currentBalanceIrr = partyObj.transactionsSummary.netBalanceIrr;
+      }
+    }
+
     this.recordAuditLog({
       action: 'OPENING_BALANCE_IMPORTED',
       category: 'BUSINESS',
@@ -20959,7 +21488,7 @@ export class FoundationStore {
             type: 'PARTY',
             code: `PRT-${party.partyId}`,
             titleFa: party.partyTitleFa,
-            accountCode: '20101',
+            accountCode: '30101',
             debitIrr: 0,
             creditIrr: party.amountIrr,
             refId: party.partyId,
@@ -20989,7 +21518,7 @@ export class FoundationStore {
       }
     }
 
-    // Balance with Capital Account (30101)
+    // Balance with Capital Account (50101)
     const sumDebit = items.reduce((acc, i) => acc + (i.debitIrr || 0), 0);
     const sumCredit = items.reduce((acc, i) => acc + (i.creditIrr || 0), 0);
 
@@ -20997,9 +21526,9 @@ export class FoundationStore {
       const diff = sumDebit - sumCredit;
       items.push({
         type: 'GENERAL_ACCOUNT',
-        code: 'CAP-30101',
+        code: 'CAP-50101',
         titleFa: 'سرمایه اولیه مالکان و تراز افتتاحیه',
-        accountCode: '30101',
+        accountCode: '50101',
         debitIrr: 0,
         creditIrr: diff,
         notesFa: 'سرمایه بابت موازنه خودکار سند افتتاحیه',
@@ -21008,9 +21537,9 @@ export class FoundationStore {
       const diff = sumCredit - sumDebit;
       items.push({
         type: 'GENERAL_ACCOUNT',
-        code: 'CAP-30101',
+        code: 'CAP-50101',
         titleFa: 'سرمایه اولیه مالکان و تراز افتتاحیه',
-        accountCode: '30101',
+        accountCode: '50101',
         debitIrr: diff,
         creditIrr: 0,
         notesFa: 'تعدیل بابت موازنه خودکار سند افتتاحیه',

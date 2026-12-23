@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, shell, ipcMain } = require('electron');
+const { app, BrowserWindow, Menu, shell, ipcMain, session } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const http = require('http');
@@ -329,6 +329,12 @@ async function createMainWindow() {
 
   mainWindow.loadURL(getLoadingHtml());
 
+  try {
+    await session.defaultSession.clearStorageData({ storages: ['cookies'] });
+  } catch {
+    // ignore cookie cleanup error
+  }
+
   const serverUrl = await tryStartWorkspaceServerIfPresent();
   if (serverUrl && mainWindow && !mainWindow.isDestroyed()) {
     await mainWindow.loadURL(serverUrl);
@@ -368,7 +374,10 @@ app.whenReady().then(async () => {
   });
 });
 
-app.on('before-quit', stopChildServer);
+app.on('before-quit', () => {
+  session.defaultSession.clearStorageData({ storages: ['cookies'] }).catch(() => {});
+  stopChildServer();
+});
 app.on('window-all-closed', () => {
   stopChildServer();
   if (process.platform !== 'darwin') {

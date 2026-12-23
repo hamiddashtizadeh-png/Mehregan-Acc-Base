@@ -987,6 +987,29 @@ export interface SalesInvoiceLine {
   installationJobCode?: string | null;
 }
 
+export interface SalesSplitChequeInput {
+  id?: string;
+  chequeNumber?: string;
+  bankNameFa?: string;
+  branchNameFa?: string;
+  accountNumber?: string;
+  amountIrr: number;
+  dueDateJalali?: string;
+  notesFa?: string;
+}
+
+export interface SalesSplitPaymentPayload {
+  cashAmountIrr?: number;
+  cashBoxId?: number;
+  posAmountIrr?: number;
+  posBankAccountId?: number;
+  posTrackingRef?: string;
+  bankTransferAmountIrr?: number;
+  bankTransferBankAccountId?: number;
+  bankTransferRef?: string;
+  cheques?: SalesSplitChequeInput[];
+}
+
 export interface SalesInvoiceRecord {
   id: number;
   invoiceNumber: string; // e.g. INV-1405-1001 or POS-1405-1001
@@ -1014,6 +1037,7 @@ export interface SalesInvoiceRecord {
     paymentMethod: SalesPaymentMethod;
     trackingReference?: string;
     posTerminalOrBank?: string;
+    splitPayments?: SalesSplitPaymentPayload;
   };
   notesFa?: string | null;
   actorUserId: number;

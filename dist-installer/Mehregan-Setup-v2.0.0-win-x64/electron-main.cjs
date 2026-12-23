@@ -3,7 +3,7 @@
  * سامانه حسابداری و مدیریت سازمانی مهرگان - اجرای مستقل دسکتاپ بدون وابستگی به مرورگر
  */
 
-const { app, BrowserWindow, Menu, shell, dialog } = require('electron');
+const { app, BrowserWindow, Menu, shell, dialog, session } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const http = require('http');
@@ -384,6 +384,7 @@ if (!gotTheLock) {
   app.whenReady().then(async () => {
     const win = createMainWindow();
     try {
+      await session.defaultSession.clearStorageData({ storages: ['cookies'] });
       const serverUrl = await ensureBackendServerRunning();
       resolvedServerUrl = serverUrl;
       if (win && !win.isDestroyed()) {
@@ -410,7 +411,10 @@ if (!gotTheLock) {
   });
 }
 
-app.on('before-quit', stopChildServer);
+app.on('before-quit', () => {
+  session.defaultSession.clearStorageData({ storages: ['cookies'] }).catch(() => {});
+  stopChildServer();
+});
 app.on('window-all-closed', () => {
   stopChildServer();
   if (process.platform !== 'darwin') {

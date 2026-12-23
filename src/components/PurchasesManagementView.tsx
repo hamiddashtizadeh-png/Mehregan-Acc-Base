@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import {
   FoundationDataResponse,
   PurchaseInvoiceRecord,
@@ -8,6 +8,7 @@ import {
   ForeignCurrencyCode,
   CostAllocationMethod,
   PurchasePaymentMethod,
+  PartyRecord,
   resolveIndustryUiLabels,
 } from '../types/foundation';
 import {
@@ -79,6 +80,7 @@ import {
   CollapsibleReportSummary,
   JalaliDatePicker,
 } from './ui';
+import { showToast } from './ui/ToastProvider';
 
 interface PurchasesManagementViewProps {
   foundationData: FoundationDataResponse;
@@ -249,6 +251,9 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
       notesFa: '',
     },
   ]);
+  const [salePriceOverrides, setSalePriceOverrides] = useState<
+    Record<number, { newSalePriceIrr: number; marginPct: number; applyOnSave: boolean }>
+  >({});
 
   // Landed Cost Engine Interactive Calculator State
   const [calcMethod, setCalcMethod] = useState<CostAllocationMethod>('BY_VALUE');
@@ -272,6 +277,226 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
     foundationData.parties?.filter(
       (p) => p.primaryType === 'SUPPLIER' || (p.roles && p.roles.includes('SUPPLIER'))
     ) || [];
+
+  // Last & average purchase price per item (from non-cancelled purchase invoices)
+  const purchaseHistoryStatsByItemId = useMemo(() => {
+    const map = new Map<
+      number,
+      { lastUnitPriceIrr: number; lastDateJalali: string; avgUnitPriceIrr: number; count: number }
+    >();
+    const totals = new Map<number, { sumCost: number; sumQty: number; count: number }>();
+    const sorted = [...invoices]
+      .filter((inv) => inv.status !== 'CANCELLED')
+      .sort((a, b) => (b.id || 0) - (a.id || 0));
+
+    for (const inv of sorted) {
+      for (const l of inv.lines || []) {
+        const itemId = Number(l.itemId || 0);
+        const qty = Number(l.quantity || 0);
+        const unitIrr = Number(l.unitPriceIrr || 0);
+        if (!itemId || qty <= 0 || unitIrr <= 0) continue;
+
+        const agg = totals.get(itemId) || { sumCost: 0, sumQty: 0, count: 0 };
+        agg.sumCost += unitIrr * qty;
+        agg.sumQty += qty;
+        agg.count += 1;
+        totals.set(itemId, agg);
+
+        if (!map.has(itemId)) {
+          map.set(itemId, {
+            lastUnitPriceIrr: unitIrr,
+            lastDateJalali: inv.dateJalali || '',
+            avgUnitPriceIrr: unitIrr,
+            count: 1,
+          });
+        }
+      }
+    }
+
+    for (const [itemId, stats] of map.entries()) {
+      const agg = totals.get(itemId);
+      if (agg && agg.sumQty > 0) {
+        stats.avgUnitPriceIrr = Math.round(agg.sumCost / agg.sumQty);
+        stats.count = agg.count;
+      }
+    }
+    return map;
+  }, [invoices]);
+
+  const handleApplyItemSalePriceUpdate = async (itemId: number, newSalePriceIrr: number, newPurchasePriceIrr?: number) => {
+    const targetItem = (foundationData.items || []).find((i) => i.id === itemId);
+    if (!targetItem || newSalePriceIrr <= 0) return false;
+    try {
+      const res = await fetch(`/api/inventory/items/${itemId}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          salePriceIrr: Math.round(newSalePriceIrr),
+          ...(newPurchasePriceIrr && newPurchasePriceIrr > 0
+            ? { purchasePriceIrr: Math.round(newPurchasePriceIrr) }
+            : {}),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) throw new Error(data.messageFa || 'خطا در به‌روزرسانی قیمت فروش.');
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  const handleAutoSuggestLowStockItems = () => {
+    const allItems = foundationData.items || [];
+    const lowItems = allItems.filter((it) => {
+      const stock = Number(it.totalStock ?? it.inventoryOnHand ?? 0);
+      const minAlert = Number(it.minStockAlert || 0);
+      return minAlert > 0 && stock <= minAlert;
+    });
+
+    if (lowItems.length === 0) {
+      showToast({
+        variant: 'info',
+        title: 'کسری موجودی یافت نشد',
+        message: 'همه کالاهای دارای نقطه سفارش، موجودی کافی دارند.',
+      });
+      return;
+    }
+
+    let addedCount = 0;
+    setInvoiceLines((prev) => {
+      const next = prev.filter((l) => l.itemId > 0);
+      for (const it of lowItems) {
+        if (next.some((l) => l.itemId === it.id)) continue;
+        const stock = Math.max(0, Number(it.totalStock ?? it.inventoryOnHand ?? 0));
+        const minAlert = Number(it.minStockAlert || 0);
+        const target = Math.max(minAlert * 2, Number(it.maxStockLevel || 0));
+        const suggestedQty = Math.max(1, Math.round(target - stock));
+        const unitPrice =
+          formCurrency === 'IRR'
+            ? Number(it.purchasePriceIrr || 0)
+            : formExchangeRate > 0
+            ? Number(((it.purchasePriceIrr || 0) / formExchangeRate).toFixed(2))
+            : 0;
+        next.push({
+          itemId: it.id,
+          quantity: suggestedQty,
+          unitPriceForeign: unitPrice,
+          discountIrr: 0,
+          vatAmountIrr: 0,
+          serialNumbersText: '',
+          macAddressesText: '',
+          notesFa: `پیشنهاد خرید خودکار (موجودی فعلی: ${stock} · نقطه سفارش: ${minAlert})`,
+        });
+        addedCount += 1;
+      }
+      return next.length > 0 ? next : prev;
+    });
+
+    if (addedCount > 0) {
+      showToast({
+        variant: 'success',
+        title: 'پیشنهاد خرید اضافه شد',
+        message: `${addedCount.toLocaleString('fa-IR')} کالای زیر نقطه سفارش به فاکتور خرید افزوده شد.`,
+      });
+    } else {
+      showToast({
+        variant: 'info',
+        title: 'موارد تکراری',
+        message: 'همه کالاهای دارای کسری هم‌اکنون در لیست فاکتور هستند.',
+      });
+    }
+  };
+
+  const findPartyById = (partyId: number): PartyRecord | undefined =>
+    foundationData.parties?.find((p) => p.id === partyId);
+
+  const [hoveredDebtPopup, setHoveredDebtPopup] = useState<{
+    party: PartyRecord;
+    top: number;
+    left: number;
+    placeBelow: boolean;
+  } | null>(null);
+
+  const handleSupplierMouseEnter = (
+    e: React.MouseEvent<HTMLElement>,
+    party: PartyRecord | undefined
+  ) => {
+    if (!party) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const popupWidth = 256;
+    const left = Math.min(
+      Math.max(12, rect.right - popupWidth),
+      window.innerWidth - popupWidth - 12
+    );
+    const placeBelow = rect.top < 150;
+    const top = placeBelow ? rect.bottom + 8 : rect.top - 8;
+    setHoveredDebtPopup({ party, top, left, placeBelow });
+  };
+
+  const renderSupplierDebtCard = (party: PartyRecord) => {
+    const netBalance = party.transactionsSummary?.netBalanceIrr || 0;
+    const totalPurchases = party.transactionsSummary?.totalPurchasesIrr || 0;
+    const totalPayments = party.transactionsSummary?.totalPaymentsIrr || 0;
+    const isWeOwe = netBalance > 0;
+    const isTheyOwe = netBalance < 0;
+
+    return (
+      <>
+        <div className="flex items-center justify-between gap-2 pb-2 mb-2 border-b border-slate-100 dark:border-slate-800">
+          <span className="font-extrabold text-xs text-slate-900 dark:text-slate-100 truncate">
+            {party.fullName}
+          </span>
+          <span className="text-[10px] font-mono text-slate-400 shrink-0">
+            {party.partyCode}
+          </span>
+        </div>
+
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between gap-2 text-[11px]">
+            <span className="text-slate-500 dark:text-slate-400 font-semibold">
+              {isWeOwe
+                ? 'بدهی کلی ما (بستانکار):'
+                : isTheyOwe
+                ? 'طلب کلی ما (بدهکار):'
+                : 'وضعیت حساب کل:'}
+            </span>
+          </div>
+          <div
+            className={`font-mono font-black text-sm px-2.5 py-1.5 rounded-xl border ${
+              isWeOwe
+                ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300'
+                : isTheyOwe
+                ? 'bg-blue-50 dark:bg-blue-950/40 border-blue-200 dark:border-blue-800 text-blue-700 dark:text-blue-300'
+                : 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300'
+            }`}
+          >
+            {netBalance === 0
+              ? 'تسویه شده (۰)'
+              : formatIrrDisplay(Math.abs(netBalance), displayCurrency)}
+          </div>
+          {(totalPurchases > 0 || totalPayments > 0) && (
+            <div className="pt-1.5 flex items-center justify-between text-[10px] text-slate-500 dark:text-slate-400 font-mono">
+              <span>خرید: {formatIrrDisplay(totalPurchases, displayCurrency, { withUnit: false })}</span>
+              <span>پرداخت: {formatIrrDisplay(totalPayments, displayCurrency, { withUnit: false })}</span>
+            </div>
+          )}
+        </div>
+      </>
+    );
+  };
+
+  const renderSupplierDebtPopup = (party: PartyRecord | undefined, placeBelow = false) => {
+    if (!party) return null;
+    return (
+      <div
+        className={`pointer-events-none absolute right-0 z-50 w-64 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-2xl p-3 text-right opacity-0 invisible translate-y-1 group-hover/debt:opacity-100 group-hover/debt:visible group-hover/debt:translate-y-0 transition-all duration-150 ${
+          placeBelow ? 'top-full mt-2' : 'bottom-full mb-2'
+        }`}
+      >
+        {renderSupplierDebtCard(party)}
+      </div>
+    );
+  };
 
   // Filtered Invoices
   const filteredInvoices = invoices.filter((inv) => {
@@ -686,11 +911,39 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
         throw new Error(data.messageFa || 'خطا در ثبت فاکتور خرید.');
       }
 
+      // Apply opted-in sale price updates for items whose purchase price rose
+      let updatedSalePricesCount = 0;
+      const pendingOverrides = validLines
+        .map((l) => ({
+          line: l,
+          override: salePriceOverrides[l.itemId],
+          newCostIrr: Math.round(Number(l.unitPriceForeign || 0) * Number(formExchangeRate || 1)),
+        }))
+        .filter((x) => x.override?.applyOnSave && x.override.newSalePriceIrr > 0);
+      for (const entry of pendingOverrides) {
+        const ok = await handleApplyItemSalePriceUpdate(
+          entry.line.itemId,
+          entry.override!.newSalePriceIrr,
+          entry.newCostIrr
+        );
+        if (ok) updatedSalePricesCount += 1;
+      }
+
+      const saleUpdateNote =
+        updatedSalePricesCount > 0
+          ? ` (${updatedSalePricesCount.toLocaleString('fa-IR')} قیمت فروش نیز به‌روز شد)`
+          : '';
+      showToast({
+        variant: 'success',
+        title: isEditMode ? 'فاکتور خرید ویرایش شد' : 'فاکتور خرید ثبت شد',
+        message: `فاکتور [${data.invoice.invoiceNumber}] ثبت گردید.${saleUpdateNote}`,
+      });
       setActionSuccess(
         isEditMode
-          ? `فاکتور خرید [${data.invoice.invoiceNumber}] و رسید انبار [${data.invoice.inventoryDocNumber}] با موفقیت ویرایش شدند.`
-          : `فاکتور خرید [${data.invoice.invoiceNumber}] و رسید انبار [${data.invoice.inventoryDocNumber}]${validChequeTerms?.length ? ` همراه با ${validChequeTerms.length} فقره چک` : ''} با موفقیت ثبت گردید.`
+          ? `فاکتور خرید [${data.invoice.invoiceNumber}] و رسید انبار [${data.invoice.inventoryDocNumber}] با موفقیت ویرایش شدند.${saleUpdateNote}`
+          : `فاکتور خرید [${data.invoice.invoiceNumber}] و رسید انبار [${data.invoice.inventoryDocNumber}]${validChequeTerms?.length ? ` همراه با ${validChequeTerms.length} فقره چک` : ''} با موفقیت ثبت گردید.${saleUpdateNote}`
       );
+      setSalePriceOverrides({});
       setEditingInvoiceId(null);
       setEditingInvoiceNumber(null);
       setInvoicePaymentTermsMode('CREDIT');
@@ -1044,13 +1297,39 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
       }
     }
 
+    const applyOpenEdit = (detail: any) => {
+      if (detail?.target !== 'PURCHASE_INVOICE') return;
+      const target = invoices.find(
+        (inv) =>
+          (detail.id && inv.id === Number(detail.id)) ||
+          (detail.invoiceNumber && inv.invoiceNumber === detail.invoiceNumber)
+      );
+      if (target) {
+        handleEditInvoice(target);
+      }
+    };
+    const pendingOpenEdit = (window as any).__mehreganPendingOpenEdit;
+    if (pendingOpenEdit?.target === 'PURCHASE_INVOICE') {
+      delete (window as any).__mehreganPendingOpenEdit;
+      applyOpenEdit(pendingOpenEdit);
+    }
+    const openEditListener = (e: Event) => {
+      const detail = (e as CustomEvent).detail;
+      if (detail?.target === 'PURCHASE_INVOICE') {
+        if ((window as any).__mehreganPendingOpenEdit) delete (window as any).__mehreganPendingOpenEdit;
+        applyOpenEdit(detail);
+      }
+    };
+
     window.addEventListener('mehregan:voice-purchase-invoice', purchaseListener);
     window.addEventListener('mehregan:voice-subtab', subTabListener);
     window.addEventListener('mehregan:document-committed', docCommitListener);
+    window.addEventListener('mehregan:open-edit-doc', openEditListener);
     return () => {
       window.removeEventListener('mehregan:voice-purchase-invoice', purchaseListener);
       window.removeEventListener('mehregan:voice-subtab', subTabListener);
       window.removeEventListener('mehregan:document-committed', docCommitListener);
+      window.removeEventListener('mehregan:open-edit-doc', openEditListener);
     };
   }, []);
 
@@ -1566,7 +1845,15 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
                           )}
                         </td>
                         <td className="px-4 py-3 font-bold text-slate-900 dark:text-slate-100">
-                          {inv.supplierTitleFa}
+                          <span
+                            className="inline-block border-b border-dotted border-slate-400/80 hover:border-amber-500 transition-colors cursor-help"
+                            onMouseEnter={(e) =>
+                              handleSupplierMouseEnter(e, findPartyById(inv.supplierId))
+                            }
+                            onMouseLeave={() => setHoveredDebtPopup(null)}
+                          >
+                            {inv.supplierTitleFa}
+                          </span>
                         </td>
                         <td className="px-4 py-3 text-slate-600 dark:text-slate-300">
                           {inv.targetWarehouseTitleFa}
@@ -2060,17 +2347,20 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
                   </Button>
                 </div>
                 <div className="flex items-center gap-1.5 min-w-0 w-full">
-                  <Select
-                    value={formSupplierId}
-                    onChange={(e) => setFormSupplierId(Number(e.target.value))}
-                    required
-                  >
-                    {suppliers.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.fullName} ({s.partyCode}) {s.mobile ? `· ${s.mobile}` : ''}
-                      </option>
-                    ))}
-                  </Select>
+                  <div className="relative flex-1 min-w-0 group/debt">
+                    <Select
+                      value={formSupplierId}
+                      onChange={(e) => setFormSupplierId(Number(e.target.value))}
+                      required
+                    >
+                      {suppliers.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.fullName} ({s.partyCode}) {s.mobile ? `· ${s.mobile}` : ''}
+                        </option>
+                      ))}
+                    </Select>
+                    {renderSupplierDebtPopup(findPartyById(formSupplierId), true)}
+                  </div>
                   <div className="shrink-0">
                     <QuickAddButton
                       onClick={() => {
@@ -2292,6 +2582,17 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
                   </Badge>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={handleAutoSuggestLowStockItems}
+                    leftIcon={<Sparkles className="h-4 w-4 text-amber-600" />}
+                    className="border-amber-300 dark:border-amber-700 bg-amber-50/70 dark:bg-amber-950/30 text-amber-900 dark:text-amber-200 hover:bg-amber-100"
+                    title="افزودن خودکار همه کالاهایی که موجودی آن‌ها زیر نقطه سفارش است"
+                  >
+                    پیشنهاد خرید کسری موجودی
+                  </Button>
                   <Button
                     type="button"
                     variant="primary"
@@ -2674,6 +2975,153 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
                             )}
                           </div>
                         </div>
+
+                        {/* Last & Average Purchase Price + Sale Price Rise Prompt */}
+                        {selectedItem && (() => {
+                          const hist = purchaseHistoryStatsByItemId.get(selectedItem.id);
+                          const refLastIrr = hist?.lastUnitPriceIrr || Number(selectedItem.purchasePriceIrr || 0);
+                          const avgIrr = hist?.avgUnitPriceIrr || refLastIrr;
+                          const currentUnitIrr = Math.round(
+                            Number(line.unitPriceForeign || 0) * Number(formExchangeRate || 1)
+                          );
+                          const hasIncrease = refLastIrr > 0 && currentUnitIrr > refLastIrr;
+                          const diffPct =
+                            refLastIrr > 0 && currentUnitIrr > 0
+                              ? Math.round(((currentUnitIrr - refLastIrr) / refLastIrr) * 100)
+                              : 0;
+                          const currentSaleIrr = Number(selectedItem.salePriceIrr || 0);
+                          const baseMarginPct =
+                            refLastIrr > 0 && currentSaleIrr > refLastIrr
+                              ? Math.round(((currentSaleIrr - refLastIrr) / refLastIrr) * 100)
+                              : 20;
+                          const override = salePriceOverrides[selectedItem.id] || {
+                            newSalePriceIrr: Math.round(currentUnitIrr * (1 + baseMarginPct / 100)),
+                            marginPct: baseMarginPct,
+                            applyOnSave: false,
+                          };
+
+                          return (
+                            <div className="space-y-1.5">
+                              <div className="flex flex-wrap items-center gap-2 text-[10px] font-bold text-slate-500 dark:text-slate-400">
+                                <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 font-mono tabular-nums">
+                                  آخرین خرید: {refLastIrr > 0 ? formatIrrDisplay(refLastIrr, displayCurrency) : 'ثبت‌نشده'}
+                                  {hist?.lastDateJalali ? ` (${hist.lastDateJalali})` : ''}
+                                </span>
+                                {avgIrr > 0 && (
+                                  <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 font-mono tabular-nums">
+                                    میانگین خرید: {formatIrrDisplay(avgIrr, displayCurrency)}
+                                  </span>
+                                )}
+                                {diffPct !== 0 && currentUnitIrr > 0 && refLastIrr > 0 && (
+                                  <span
+                                    className={`px-2 py-0.5 rounded-md font-mono tabular-nums ${
+                                      diffPct > 0
+                                        ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300'
+                                        : 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300'
+                                    }`}
+                                  >
+                                    {diffPct > 0 ? `+${diffPct.toLocaleString('fa-IR')}٪ افزایش خرید` : `${diffPct.toLocaleString('fa-IR')}٪ کاهش خرید`}
+                                  </span>
+                                )}
+                              </div>
+
+                              {hasIncrease && (
+                                <div className="flex flex-wrap items-center gap-2 px-3 py-2 rounded-xl border border-amber-300/90 dark:border-amber-700/70 bg-amber-50/70 dark:bg-amber-950/30 text-[11px]">
+                                  <span className="font-extrabold text-amber-900 dark:text-amber-200">
+                                    قیمت خرید بالاتر رفته — اصلاح قیمت فروش:
+                                  </span>
+                                  <div className="inline-flex items-center gap-1">
+                                    <span className="text-[10px] text-slate-600 dark:text-slate-300 font-bold">سود٪:</span>
+                                    <input
+                                      type="number"
+                                      min={0}
+                                      max={500}
+                                      value={override.marginPct}
+                                      onChange={(e) => {
+                                        const pct = Math.max(0, Number(e.target.value) || 0);
+                                        setSalePriceOverrides((prev) => ({
+                                          ...prev,
+                                          [selectedItem.id]: {
+                                            marginPct: pct,
+                                            newSalePriceIrr: Math.round(currentUnitIrr * (1 + pct / 100)),
+                                            applyOnSave: prev[selectedItem.id]?.applyOnSave ?? true,
+                                          },
+                                        }));
+                                      }}
+                                      className="w-14 px-1.5 py-1 rounded-lg border border-amber-300 dark:border-amber-700 bg-white dark:bg-slate-900 text-center font-mono font-bold text-[11px] tabular-nums"
+                                    />
+                                  </div>
+                                  <div className="w-36">
+                                    <PriceInput
+                                      value={irrToDisplayAmount(override.newSalePriceIrr, displayCurrency)}
+                                      onChange={(val) => {
+                                        const newIrr = displayAmountToIrr(val, displayCurrency);
+                                        const pct =
+                                          currentUnitIrr > 0
+                                            ? Math.round(((newIrr - currentUnitIrr) / currentUnitIrr) * 100)
+                                            : 0;
+                                        setSalePriceOverrides((prev) => ({
+                                          ...prev,
+                                          [selectedItem.id]: {
+                                            newSalePriceIrr: newIrr,
+                                            marginPct: pct,
+                                            applyOnSave: prev[selectedItem.id]?.applyOnSave ?? true,
+                                          },
+                                        }));
+                                      }}
+                                      unit={currShort}
+                                      className="py-1 px-2 text-[11px] font-mono font-bold bg-white dark:bg-slate-900"
+                                    />
+                                  </div>
+                                  <label className="inline-flex items-center gap-1 font-bold text-slate-700 dark:text-slate-200 cursor-pointer">
+                                    <input
+                                      type="checkbox"
+                                      checked={override.applyOnSave}
+                                      onChange={(e) =>
+                                        setSalePriceOverrides((prev) => ({
+                                          ...prev,
+                                          [selectedItem.id]: {
+                                            ...override,
+                                            applyOnSave: e.target.checked,
+                                          },
+                                        }))
+                                      }
+                                      className="rounded border-amber-400 text-amber-600"
+                                    />
+                                    اعمال هنگام ثبت فاکتور
+                                  </label>
+                                  <button
+                                    type="button"
+                                    onClick={async () => {
+                                      const ok = await handleApplyItemSalePriceUpdate(
+                                        selectedItem.id,
+                                        override.newSalePriceIrr,
+                                        currentUnitIrr
+                                      );
+                                      if (ok) {
+                                        showToast({
+                                          variant: 'success',
+                                          title: 'قیمت فروش به‌روز شد',
+                                          message: `قیمت فروش جدید «${selectedItem.titleFa}» ذخیره گردید.`,
+                                        });
+                                        onRefresh();
+                                      } else {
+                                        showToast({
+                                          variant: 'error',
+                                          title: 'خطا در به‌روزرسانی قیمت فروش',
+                                          message: 'لطفاً دسترسی مدیریت کالا را بررسی کنید.',
+                                        });
+                                      }
+                                    }}
+                                    className="px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[10px] cursor-pointer"
+                                  >
+                                    اعمال فوری
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })()}
 
                         {/* Compact Inline Serial Input (Only when item is serialized) */}
                         {selectedItem?.isSerialized && (
@@ -3828,6 +4276,20 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
           setDeleteError(null);
         }}
       />
+
+      {hoveredDebtPopup && (
+        <div
+          className={`fixed z-[100] pointer-events-none w-64 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-2xl p-3 text-right ${
+            hoveredDebtPopup.placeBelow ? '' : '-translate-y-full'
+          }`}
+          style={{
+            top: hoveredDebtPopup.top,
+            left: hoveredDebtPopup.left,
+          }}
+        >
+          {renderSupplierDebtCard(hoveredDebtPopup.party)}
+        </div>
+      )}
     </div>
   );
 }

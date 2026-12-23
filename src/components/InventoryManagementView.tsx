@@ -91,6 +91,7 @@ import { ItemCardMobile } from './inventory/ItemCardMobile';
 import { ItemFormModal } from './inventory/ItemFormModal';
 import { SmartItemExcelImportModal } from './inventory/SmartItemExcelImportModal';
 import { InventoryDocModal } from './inventory/InventoryDocModal';
+import { BarcodeLabelPrintModal } from './inventory/BarcodeLabelPrintModal';
 import {
   InventoryListsManagerModal,
   InventoryMasterListType,
@@ -200,6 +201,7 @@ export function InventoryManagementView({ foundationData, onRefresh }: Inventory
   // Modals
   const [isItemModalOpen, setIsItemModalOpen] = useState(false);
   const [isExcelImportModalOpen, setIsExcelImportModalOpen] = useState(false);
+  const [isBarcodeModalOpen, setIsBarcodeModalOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<ItemRecord | null>(null);
   const [isDocModalOpen, setIsDocModalOpen] = useState(false);
   const [isWarehouseModalOpen, setIsWarehouseModalOpen] = useState(false);
@@ -1080,6 +1082,16 @@ export function InventoryManagementView({ foundationData, onRefresh }: Inventory
             leftIcon={<FileSpreadsheet className="w-4 h-4 text-emerald-600" />}
           >
             ورود هوشمند از اکسل / PDF
+          </Button>
+
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => setIsBarcodeModalOpen(true)}
+            leftIcon={<Barcode className="w-4 h-4 text-indigo-600" />}
+          >
+            چاپ برچسب قیمت و بارکد
           </Button>
 
           <Button
@@ -2455,6 +2467,14 @@ export function InventoryManagementView({ foundationData, onRefresh }: Inventory
           await loadAllInventoryData();
           await onRefresh();
         }}
+      />
+
+      <BarcodeLabelPrintModal
+        isOpen={isBarcodeModalOpen}
+        onClose={() => setIsBarcodeModalOpen(false)}
+        items={items}
+        displayCurrency={displayCurrency}
+        storeTitleFa={foundationData.settings?.companyName || 'فروشگاه'}
       />
 
       {/* --------------------------------------------------------------------- */}

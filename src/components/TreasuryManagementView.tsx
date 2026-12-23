@@ -33,6 +33,8 @@ import {
   Eye,
   SlidersHorizontal,
   Printer,
+  ChevronDown,
+  Scale,
 } from 'lucide-react';
 import {
   FoundationDataResponse,
@@ -66,9 +68,10 @@ import {
   FeedbackDialog,
   JalaliDatePicker,
 } from './ui';
-import { getTodayJalali, addJalaliMonths } from '../utils/jalaliDate';
+import { getTodayJalali, addJalaliMonths, diffJalaliDays } from '../utils/jalaliDate';
 import { numberToWordsPersian } from '../utils/numberToWords';
 import { ChequePrintModal } from './treasury/ChequePrintModal';
+import { BankReconciliationModal } from './treasury/BankReconciliationModal';
 import { QuickMasterModal, QuickAddButton, QuickMasterType } from './QuickMasterModal';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 import { PriceInput } from './PriceInput';
@@ -207,6 +210,9 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
   const [chequeFilterType, setChequeFilterType] = useState<'ALL' | 'INBOUND' | 'OUTBOUND'>('ALL');
   const [chequeFilterStatus, setChequeFilterStatus] = useState<string>('ALL');
   const [chequeSearchQuery, setChequeSearchQuery] = useState('');
+  const [chequeSavedView, setChequeSavedView] = useState<'ALL' | 'PENDING_MONTH' | 'DUE_SOON' | 'BOUNCED'>('ALL');
+  const [splitChequeId, setSplitChequeId] = useState<number | null>(null);
+  const [showBankReconciliation, setShowBankReconciliation] = useState(false);
 
   // Installments filter & modals
   const [instFilterStatus, setInstFilterStatus] = useState<'ALL' | 'PENDING' | 'OVERDUE' | 'PAID'>('ALL');
@@ -250,6 +256,8 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
   // Transaction Form State
   const [txType, setTxType] = useState<'RECEIPT' | 'PAYMENT' | 'TRANSFER'>('RECEIPT');
   const [txPartyId, setTxPartyId] = useState<number>(parties[0]?.id || 1);
+  const [txPartySearch, setTxPartySearch] = useState('');
+  const [txPartyDropdownOpen, setTxPartyDropdownOpen] = useState(false);
   const [txDateJalali, setTxDateJalali] = useState<string>(() => getTodayJalali());
   const [txAmountTomans, setTxAmountTomans] = useState<number>(1000000);
   const [txPaymentMethod, setTxPaymentMethod] = useState<'CASH' | 'BANK_TRANSFER' | 'POS' | 'CHEQUE'>('POS');
@@ -308,8 +316,27 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
         setTxSourceAccountId(accId);
       }
     }
+    setTxPartySearch('');
+    setTxPartyDropdownOpen(false);
     setShowNewTxModal(true);
   };
+
+  const selectedTxParty = useMemo(
+    () => parties.find((p) => p.id === txPartyId) || null,
+    [parties, txPartyId]
+  );
+
+  const filteredTxParties = useMemo(() => {
+    const q = txPartySearch.trim().toLowerCase();
+    if (!q) return parties;
+    return parties.filter((p) => {
+      const name = (p.fullName || (p as { nameFa?: string }).nameFa || '').toLowerCase();
+      const company = (p.companyTitle || '').toLowerCase();
+      const code = (p.partyCode || (p as { code?: string }).code || String(p.id)).toLowerCase();
+      const mobile = (p.mobile || '').toLowerCase();
+      return name.includes(q) || company.includes(q) || code.includes(q) || mobile.includes(q);
+    });
+  }, [parties, txPartySearch]);
 
   // --------------------------------------------------------------------------
   // HANDLERS
@@ -706,6 +733,42 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
     setEditNotesFa(tx.notesFa || '');
   };
 
+  useEffect(() => {
+    const applyOpenEdit = (detail: any) => {
+      if (detail?.target === 'TREASURY_TX') {
+        setActiveSubTab('TRANSACTIONS');
+        const target = treasuryTransactions.find(
+          (t) =>
+            (detail.id && t.id === Number(detail.id)) ||
+            (detail.txNumber && t.txNumber === detail.txNumber)
+        );
+        if (target) handleOpenEditTxModal(target);
+      } else if (detail?.target === 'TREASURY_CHEQUE') {
+        setActiveSubTab('CHEQUES');
+        const target = cheques.find(
+          (c) =>
+            (detail.id && c.id === Number(detail.id)) ||
+            (detail.chequeNumber && c.chequeNumber === detail.chequeNumber)
+        );
+        if (target) handleOpenEditChequeModal(target);
+      }
+    };
+    const pendingOpenEdit = (window as any).__mehreganPendingOpenEdit;
+    if (pendingOpenEdit?.target === 'TREASURY_TX' || pendingOpenEdit?.target === 'TREASURY_CHEQUE') {
+      delete (window as any).__mehreganPendingOpenEdit;
+      applyOpenEdit(pendingOpenEdit);
+    }
+    const openEditListener = (e: Event) => {
+      const detail = (e as CustomEvent).detail;
+      if (detail?.target === 'TREASURY_TX' || detail?.target === 'TREASURY_CHEQUE') {
+        if ((window as any).__mehreganPendingOpenEdit) delete (window as any).__mehreganPendingOpenEdit;
+        applyOpenEdit(detail);
+      }
+    };
+    window.addEventListener('mehregan:open-edit-doc', openEditListener);
+    return () => window.removeEventListener('mehregan:open-edit-doc', openEditListener);
+  }, []);
+
   const handleUpdateTransaction = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingTransaction) return;
@@ -830,10 +893,21 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
   };
 
   // Filtered Cheques
+  const todayMonthPrefix = todayJalali.slice(0, 7);
   const filteredCheques = useMemo(() => {
     return cheques.filter((c) => {
       if (chequeFilterType !== 'ALL' && c.chequeType !== chequeFilterType) return false;
       if (chequeFilterStatus !== 'ALL' && c.status !== chequeFilterStatus) return false;
+      if (chequeSavedView === 'PENDING_MONTH') {
+        const isPending = c.status === 'IN_HAND' || c.status === 'DEPOSITED';
+        if (!isPending || !c.dueDateJalali?.startsWith(todayMonthPrefix)) return false;
+      } else if (chequeSavedView === 'DUE_SOON') {
+        const isPending = c.status === 'IN_HAND' || c.status === 'DEPOSITED';
+        const delta = diffJalaliDays(todayJalali, c.dueDateJalali);
+        if (!isPending || delta === null || delta > 7) return false;
+      } else if (chequeSavedView === 'BOUNCED') {
+        if (c.status !== 'BOUNCED') return false;
+      }
       if (chequeSearchQuery.trim()) {
         const q = chequeSearchQuery.trim().toLowerCase();
         const hay = [
@@ -850,7 +924,12 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
       }
       return true;
     });
-  }, [cheques, chequeFilterType, chequeFilterStatus, chequeSearchQuery]);
+  }, [cheques, chequeFilterType, chequeFilterStatus, chequeSavedView, chequeSearchQuery, todayJalali, todayMonthPrefix]);
+
+  const activeSplitCheque = useMemo(
+    () => filteredCheques.find((c) => c.id === splitChequeId) || null,
+    [filteredCheques, splitChequeId]
+  );
 
   // Filtered Installments
   const filteredInstallments = useMemo(() => {
@@ -1074,6 +1153,17 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
             leftIcon={<CreditCard className="w-4 h-4" />}
           >
             ثبت چک
+          </Button>
+
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => setShowBankReconciliation(true)}
+            leftIcon={<Scale className="w-4 h-4 text-emerald-600" />}
+            title="مغایرت‌گیری خودکار واریزی‌های فایل اکسل گردش بانک"
+          >
+            مغایرت‌گیری بانکی
           </Button>
         </div>
       </div>
@@ -1795,6 +1885,30 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
                 />
               </div>
             </div>
+
+            {/* Saved Views Quick Filter Chips */}
+            <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-100 dark:border-slate-800/80 text-[11px]">
+              <span className="font-bold text-slate-500 dark:text-slate-400 pl-1">فیلترهای آماده:</span>
+              {[
+                { id: 'ALL' as const, label: 'همه چک‌ها' },
+                { id: 'PENDING_MONTH' as const, label: 'پاس‌نشده این ماه' },
+                { id: 'DUE_SOON' as const, label: 'سررسید تا ۷ روز / معوق' },
+                { id: 'BOUNCED' as const, label: 'برگشتی‌ها' },
+              ].map((preset) => (
+                <button
+                  key={preset.id}
+                  type="button"
+                  onClick={() => setChequeSavedView(preset.id)}
+                  className={`h-7 px-2.5 rounded-lg font-bold border transition-colors cursor-pointer ${
+                    chequeSavedView === preset.id
+                      ? 'bg-indigo-600 text-white border-indigo-600 shadow-2xs'
+                      : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
           </CardHeader>
 
           <CardContent className="p-0">
@@ -1804,8 +1918,9 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
               </div>
             ) : (
               <>
-                {/* Desktop View */}
-                <div className="hidden md:block overflow-x-auto">
+                {/* Desktop Split View */}
+                <div className={`hidden md:grid gap-4 items-start ${activeSplitCheque ? 'lg:grid-cols-[1fr_320px]' : 'grid-cols-1'}`}>
+                <div className="overflow-x-auto min-w-0">
                   <Table>
                     <TableHeader>
                       <TableRow>
@@ -1821,8 +1936,14 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
                     </TableHeader>
                     <TableBody>
                       {filteredCheques.map((c) => (
-                        <TableRow key={c.id}>
-                          <TableCell className="font-mono font-bold text-slate-900 dark:text-slate-100">
+                        <TableRow
+                          key={c.id}
+                          onClick={() => setSplitChequeId(c.id)}
+                          className={`cursor-pointer transition-colors ${
+                            splitChequeId === c.id ? 'bg-indigo-50/70 dark:bg-indigo-950/35' : ''
+                          }`}
+                        >
+                          <TableCell className="font-mono font-bold tabular-nums text-slate-900 dark:text-slate-100">
                             {c.chequeNumber}
                           </TableCell>
                           <TableCell>
@@ -1846,11 +1967,11 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
                               </div>
                             )}
                           </TableCell>
-                          <TableCell className="font-mono text-xs text-slate-900 dark:text-slate-100">
+                          <TableCell className="font-mono text-xs tabular-nums text-slate-900 dark:text-slate-100">
                             <div className="font-bold">{c.dueDateJalali}</div>
                             <div className="text-[10px] text-slate-400">صدور: {c.issueDateJalali}</div>
                           </TableCell>
-                          <TableCell className="font-mono font-black text-slate-900 dark:text-slate-100">
+                          <TableCell className="font-mono font-black tabular-nums text-slate-900 dark:text-slate-100">
                             {irrToDisplayAmount(c.amountIrr, displayCurrency).toLocaleString('fa-IR')}
                           </TableCell>
                           <TableCell>
@@ -1876,7 +1997,7 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
                             </Badge>
                           </TableCell>
                           <TableCell className="text-center">
-                            <div className="flex items-center justify-center gap-1">
+                            <div className="flex items-center justify-center gap-1" onClick={(e) => e.stopPropagation()}>
                               <Button
                                 type="button"
                                 variant="ghost"
@@ -1947,6 +2068,81 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
                       ))}
                     </TableBody>
                   </Table>
+                </div>
+
+                {activeSplitCheque && (
+                  <aside className="hidden lg:block sticky top-4 m-2 p-4 rounded-2xl border border-indigo-200 dark:border-indigo-800/70 bg-slate-50/90 dark:bg-slate-800/70 space-y-3 text-xs">
+                    <div className="flex items-start justify-between gap-2 border-b border-slate-200 dark:border-slate-700 pb-2.5">
+                      <div>
+                        <div className="text-[10px] font-bold text-indigo-600 dark:text-indigo-400">نمای سریع چک</div>
+                        <div className="font-mono font-black text-sm tabular-nums text-slate-900 dark:text-slate-100 mt-0.5">
+                          {activeSplitCheque.chequeNumber}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setSplitChequeId(null)}
+                        className="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+                        aria-label="بستن پنل کنار"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                    <div className="space-y-2">
+                      <div className="flex justify-between gap-2">
+                        <span className="text-slate-500 dark:text-slate-400">طرف حساب:</span>
+                        <span className="font-bold text-slate-900 dark:text-slate-100">{activeSplitCheque.partyNameFa}</span>
+                      </div>
+                      <div className="flex justify-between gap-2">
+                        <span className="text-slate-500 dark:text-slate-400">مبلغ چک:</span>
+                        <span className="font-black text-indigo-700 dark:text-indigo-300 tabular-nums">
+                          {irrToDisplayAmount(activeSplitCheque.amountIrr, displayCurrency).toLocaleString('fa-IR')} {currLabel}
+                        </span>
+                      </div>
+                      <div className="flex justify-between gap-2">
+                        <span className="text-slate-500 dark:text-slate-400">بانک / شعبه:</span>
+                        <span className="font-semibold text-slate-800 dark:text-slate-200">
+                          {activeSplitCheque.bankNameFa} {activeSplitCheque.branchNameFa ? `(${activeSplitCheque.branchNameFa})` : ''}
+                        </span>
+                      </div>
+                      <div className="flex justify-between gap-2">
+                        <span className="text-slate-500 dark:text-slate-400">تاریخ سررسید:</span>
+                        <span className="font-mono font-bold tabular-nums">{activeSplitCheque.dueDateJalali}</span>
+                      </div>
+                      <div className="flex justify-between gap-2">
+                        <span className="text-slate-500 dark:text-slate-400">تاریخ صدور:</span>
+                        <span className="font-mono tabular-nums">{activeSplitCheque.issueDateJalali}</span>
+                      </div>
+                      {activeSplitCheque.notesFa && (
+                        <div className="p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
+                          {activeSplitCheque.notesFa}
+                        </div>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap gap-1.5 pt-2 border-t border-slate-200 dark:border-slate-700">
+                      <Button
+                        type="button"
+                        variant="primary"
+                        size="sm"
+                        className="flex-1 h-8 text-[11px]"
+                        onClick={() => setPrintingCheque(activeSplitCheque)}
+                        leftIcon={<Printer className="w-3.5 h-3.5" />}
+                      >
+                        چاپ چک
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="flex-1 h-8 text-[11px]"
+                        onClick={() => handleOpenEditChequeModal(activeSplitCheque)}
+                        leftIcon={<Pencil className="w-3.5 h-3.5" />}
+                      >
+                        ویرایش
+                      </Button>
+                    </div>
+                  </aside>
+                )}
                 </div>
 
                 {/* Mobile View */}
@@ -2571,7 +2767,11 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
       {/* --------------------------------------------------------------------- */}
       <Modal
         isOpen={showNewTxModal}
-        onClose={() => setShowNewTxModal(false)}
+        onClose={() => {
+          setTxPartyDropdownOpen(false);
+          setTxPartySearch('');
+          setShowNewTxModal(false);
+        }}
         size="lg"
         title={
           <span className="flex items-center gap-2">
@@ -2637,20 +2837,118 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
                 </button>
               </div>
               <div className="flex items-center gap-2">
-                <Select
-                  value={txPartyId}
-                  onChange={(e) => setTxPartyId(Number(e.target.value))}
-                >
-                  {parties.map((p) => {
-                    const rawName = p.fullName || (p as { nameFa?: string }).nameFa || 'بدون نام';
-                    const code = p.partyCode || (p as { code?: string }).code || 'کد ' + p.id;
-                    return (
-                      <option key={p.id} value={p.id}>
-                        {rawName} ({code}) {p.mobile ? `· ${p.mobile}` : ''}
-                      </option>
-                    );
-                  })}
-                </Select>
+                <div className="relative flex-1 min-w-0">
+                  {txPartyDropdownOpen && (
+                    <div
+                      className="fixed inset-0 z-30"
+                      onClick={() => setTxPartyDropdownOpen(false)}
+                    />
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setTxPartyDropdownOpen((prev) => !prev)}
+                    className="w-full h-10 px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold text-slate-800 dark:text-slate-100 flex items-center justify-between gap-2 hover:border-teal-500 focus:outline-none focus:ring-2 focus:ring-teal-500/30 transition-colors cursor-pointer"
+                  >
+                    <span className="truncate text-right">
+                      {selectedTxParty ? (
+                        <>
+                          {selectedTxParty.fullName ||
+                            (selectedTxParty as { nameFa?: string }).nameFa ||
+                            'بدون نام'}{' '}
+                          <span className="text-slate-400 font-mono text-[11px]">
+                            (
+                            {selectedTxParty.partyCode ||
+                              (selectedTxParty as { code?: string }).code ||
+                              'کد ' + selectedTxParty.id}
+                            )
+                          </span>
+                          {selectedTxParty.mobile ? (
+                            <span className="text-slate-500 font-mono text-[11px] mr-1">
+                              · {selectedTxParty.mobile}
+                            </span>
+                          ) : null}
+                        </>
+                      ) : (
+                        <span className="text-slate-400">جستجو و انتخاب طرف حساب...</span>
+                      )}
+                    </span>
+                    <ChevronDown
+                      className={`w-4 h-4 text-slate-400 shrink-0 transition-transform ${
+                        txPartyDropdownOpen ? 'rotate-180' : ''
+                      }`}
+                    />
+                  </button>
+
+                  {txPartyDropdownOpen && (
+                    <div className="absolute top-full right-0 left-0 mt-1.5 z-40 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-2xl overflow-hidden">
+                      <div className="p-2 border-b border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/50">
+                        <div className="relative">
+                          <Search className="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                          <input
+                            type="text"
+                            autoFocus
+                            value={txPartySearch}
+                            onChange={(e) => setTxPartySearch(e.target.value)}
+                            placeholder="جستجو نام، شرکت، کد یا موبایل..."
+                            className="w-full h-9 pr-8 pl-7 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs font-medium text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-500/30"
+                          />
+                          {txPartySearch && (
+                            <button
+                              type="button"
+                              onClick={() => setTxPartySearch('')}
+                              className="absolute left-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                      <div className="max-h-60 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800/70">
+                        {filteredTxParties.length === 0 ? (
+                          <div className="px-3 py-4 text-center text-xs text-slate-400">
+                            شخصی با این مشخصات یافت نشد.
+                          </div>
+                        ) : (
+                          filteredTxParties.map((p) => {
+                            const rawName =
+                              p.fullName || (p as { nameFa?: string }).nameFa || 'بدون نام';
+                            const code =
+                              p.partyCode || (p as { code?: string }).code || 'کد ' + p.id;
+                            const isSelected = p.id === txPartyId;
+                            return (
+                              <button
+                                key={p.id}
+                                type="button"
+                                onClick={() => {
+                                  setTxPartyId(p.id);
+                                  setTxPartyDropdownOpen(false);
+                                  setTxPartySearch('');
+                                }}
+                                className={`w-full px-3 py-2 text-right flex items-center justify-between gap-2 text-xs transition-colors cursor-pointer ${
+                                  isSelected
+                                    ? 'bg-teal-50 dark:bg-teal-950/40 text-teal-800 dark:text-teal-200 font-bold'
+                                    : 'text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800/60'
+                                }`}
+                              >
+                                <div className="min-w-0 flex-1">
+                                  <div className="truncate font-bold">{rawName}</div>
+                                  <div className="text-[11px] text-slate-400 font-mono flex items-center gap-2 mt-0.5">
+                                    <span>{code}</span>
+                                    {p.companyTitle ? <span>· {p.companyTitle}</span> : null}
+                                    {p.mobile ? <span>· {p.mobile}</span> : null}
+                                  </div>
+                                </div>
+                                {isSelected && (
+                                  <Check className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0" />
+                                )}
+                              </button>
+                            );
+                          })
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
                 <QuickAddButton
                   onClick={() => {
                     setQuickMasterPartyRole(txType === 'RECEIPT' ? 'CUSTOMER' : 'SUPPLIER');
@@ -2896,7 +3194,11 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
               type="button"
               variant="outline"
               size="sm"
-              onClick={() => setShowNewTxModal(false)}
+              onClick={() => {
+                setTxPartyDropdownOpen(false);
+                setTxPartySearch('');
+                setShowNewTxModal(false);
+              }}
             >
               انصراف
             </Button>
@@ -3737,6 +4039,8 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
         onSuccess={(result) => {
           if (result.type === 'PARTY') {
             setTxPartyId(result.id);
+            setTxPartySearch('');
+            setTxPartyDropdownOpen(false);
             setChequePartyId(result.id);
           } else if (result.type === 'BANK_ACCOUNT') {
             setTxSourceAccountType('BANK');
@@ -3772,6 +4076,13 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
           setDeleteTarget(null);
           setDeleteError(null);
         }}
+      />
+
+      <BankReconciliationModal
+        isOpen={showBankReconciliation}
+        onClose={() => setShowBankReconciliation(false)}
+        foundationData={foundationData}
+        displayCurrency={displayCurrency}
       />
     </div>
   );

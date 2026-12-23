@@ -34,6 +34,8 @@ import {
   Scale,
   Coins,
   Mail,
+  TrendingUp,
+  TrendingDown,
 } from 'lucide-react';
 import {
   PartyRecord,
@@ -43,9 +45,15 @@ import {
   PartyTransactionRecord,
   DuplicateCandidate,
   FoundationDataResponse,
+  SalesInvoiceRecord,
+  PurchaseInvoiceRecord,
+  InstallationJobRecord,
+  ChequeRecord,
+  TreasuryTransactionRecord,
 } from '../types/foundation';
 import { PriceInput } from './PriceInput';
 import { printHtmlContent } from '../utils/printUtils';
+import { printBalanceConfirmationSheet } from '../utils/balanceConfirmationPrint';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 import { GoldColleagueTradeModal } from './GoldColleagueTradeModal';
 import { SmartPartyExcelImportModal } from './parties/SmartPartyExcelImportModal';
@@ -65,6 +73,7 @@ import {
 interface PartiesManagementViewProps {
   foundationData: FoundationDataResponse;
   onRefresh: () => Promise<void>;
+  onNavigateTab?: (tab: string) => void;
 }
 
 const TYPE_CONFIG: Record<
@@ -96,17 +105,24 @@ const TYPE_CONFIG: Record<
 export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
   foundationData,
   onRefresh,
+  onNavigateTab,
 }) => {
   const displayCurrency = getDisplayCurrencyMode(foundationData.settings);
   const currLabel = getCurrencyLabel(displayCurrency);
+  const isGoldIndustry = foundationData.industryProfile?.code === 'GOLD_JEWELRY';
   const [parties, setParties] = useState<PartyRecord[]>(foundationData.parties || []);
+  const [partiesPage, setPartiesPage] = useState<number>(1);
+  const [partiesPageSize, setPartiesPageSize] = useState<number>(15);
   const [loading, setLoading] = useState(false);
   const [partyToDelete, setPartyToDelete] = useState<PartyRecord | null>(null);
   const [isDeletingParty, setIsDeletingParty] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [selectedTypeTab, setSelectedTypeTab] = useState<string>('ALL');
   const [selectedStatus, setSelectedStatus] = useState<string>('ALL');
+  const [balanceFilter, setBalanceFilter] = useState<'ALL' | 'DEBTOR' | 'DEBTOR_OVER_10M' | 'CREDITOR' | 'SETTLED'>('ALL');
+  const [sortBy, setSortBy] = useState<'NEWEST' | 'MOST_DEBTOR' | 'MOST_CREDITOR' | 'NAME_ASC'>('NEWEST');
   const [searchQuery, setSearchQuery] = useState('');
+  const [splitPartyId, setSplitPartyId] = useState<number | null>(null);
 
   // Mouse Drag Column Resizing
   const { columnWidths, startResizing } = useColumnResizable({
@@ -169,6 +185,202 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
   const [ledgerStartDate, setLedgerStartDate] = useState<string>('1404/01/01');
   const [ledgerEndDate, setLedgerEndDate] = useState<string>('1405/12/29');
   const [ledgerSearchQuery, setLedgerSearchQuery] = useState<string>('');
+  const [viewingLedgerTx, setViewingLedgerTx] = useState<PartyTransactionRecord | null>(null);
+  const [editingLedgerTx, setEditingLedgerTx] = useState<PartyTransactionRecord | null>(null);
+  const [editLedgerForm, setEditLedgerForm] = useState<{
+    titleFa: string;
+    amountIrr: number;
+    dateJalali: string;
+    notesFa: string;
+  }>({ titleFa: '', amountIrr: 0, dateJalali: getTodayJalali(), notesFa: '' });
+  const [isSavingLedgerTx, setIsSavingLedgerTx] = useState(false);
+  const [ledgerTxToDelete, setLedgerTxToDelete] = useState<PartyTransactionRecord | null>(null);
+  const [isDeletingLedgerTx, setIsDeletingLedgerTx] = useState(false);
+  const [deleteLedgerError, setDeleteLedgerError] = useState<string | null>(null);
+
+  const filteredByBalanceParties = useMemo(() => {
+    return parties.filter((p) => {
+      const bal = Number(p.transactionsSummary?.netBalanceIrr || 0);
+      if (balanceFilter === 'DEBTOR') return bal < 0;
+      if (balanceFilter === 'DEBTOR_OVER_10M') return bal <= -100_000_000;
+      if (balanceFilter === 'CREDITOR') return bal > 0;
+      if (balanceFilter === 'SETTLED') return bal === 0;
+      return true;
+    });
+  }, [parties, balanceFilter]);
+
+  const sortedParties = useMemo(() => {
+    const list = [...filteredByBalanceParties];
+    if (sortBy === 'MOST_DEBTOR') {
+      list.sort((a, b) => Number(a.transactionsSummary?.netBalanceIrr || 0) - Number(b.transactionsSummary?.netBalanceIrr || 0));
+    } else if (sortBy === 'MOST_CREDITOR') {
+      list.sort((a, b) => Number(b.transactionsSummary?.netBalanceIrr || 0) - Number(a.transactionsSummary?.netBalanceIrr || 0));
+    } else if (sortBy === 'NAME_ASC') {
+      list.sort((a, b) => (a.fullName || '').localeCompare(b.fullName || '', 'fa'));
+    } else {
+      list.sort((a, b) => b.id - a.id);
+    }
+    return list;
+  }, [filteredByBalanceParties, sortBy]);
+
+  const activeSplitParty = useMemo(
+    () => sortedParties.find((p) => p.id === splitPartyId) || null,
+    [sortedParties, splitPartyId]
+  );
+
+  const filteredSummaryTotals = useMemo(() => {
+    let debtorIrr = 0;
+    let creditorIrr = 0;
+    let debtorCount = 0;
+    let creditorCount = 0;
+    let settledCount = 0;
+    for (const p of sortedParties) {
+      const bal = Number(p.transactionsSummary?.netBalanceIrr || 0);
+      if (bal < 0) {
+        debtorIrr += Math.abs(bal);
+        debtorCount += 1;
+      } else if (bal > 0) {
+        creditorIrr += bal;
+        creditorCount += 1;
+      } else {
+        settledCount += 1;
+      }
+    }
+    return {
+      debtorIrr,
+      creditorIrr,
+      netIrr: debtorIrr - creditorIrr,
+      debtorCount,
+      creditorCount,
+      settledCount,
+    };
+  }, [sortedParties]);
+
+  const totalPartiesPages = Math.max(1, Math.ceil(sortedParties.length / partiesPageSize));
+  const paginatedParties = useMemo(() => {
+    const safePage = Math.min(partiesPage, totalPartiesPages);
+    const start = (safePage - 1) * partiesPageSize;
+    return sortedParties.slice(start, start + partiesPageSize);
+  }, [sortedParties, partiesPage, partiesPageSize, totalPartiesPages]);
+
+  const balanceFilterLabelFa =
+    balanceFilter === 'DEBTOR'
+      ? 'بدهکاران (مطالبات ما)'
+      : balanceFilter === 'DEBTOR_OVER_10M'
+      ? 'بدهکاران بالای ۱۰ میلیون تومان'
+      : balanceFilter === 'CREDITOR'
+      ? 'بستانکاران (بدهی ما)'
+      : balanceFilter === 'SETTLED'
+      ? 'بی‌حساب‌ها (تسویه)'
+      : 'همه اشخاص';
+
+  const handleExportPartiesExcel = () => {
+    if (sortedParties.length === 0) return;
+    let csv = `\uFEFFکد شخص,نام و عنوان,نقش اصلی,موبایل,کد/شناسه ملی,مانده بدهکار (${currLabel}),مانده بستانکار (${currLabel}),وضعیت حساب,وضعیت پرونده\n`;
+    for (const p of sortedParties) {
+      const bal = Number(p.transactionsSummary?.netBalanceIrr || 0);
+      const debtorAmt = bal < 0 ? irrToDisplayAmount(Math.abs(bal), displayCurrency) : 0;
+      const creditorAmt = bal > 0 ? irrToDisplayAmount(bal, displayCurrency) : 0;
+      const balStatus = bal < 0 ? 'بدهکار' : bal > 0 ? 'بستانکار' : 'بی‌حساب';
+      const roleFa =
+        p.primaryType === 'CUSTOMER'
+          ? 'مشتری'
+          : p.primaryType === 'SUPPLIER'
+          ? 'تأمین‌کننده'
+          : p.primaryType === 'INSTALLER'
+          ? 'نصاب/تکنسین'
+          : 'همکار/سایر';
+      const nameClean = (p.fullName || '').replace(/,/g, ' ');
+      csv += `${p.partyCode},${nameClean},${roleFa},${p.mobile || ''},${p.nationalId || ''},${debtorAmt},${creditorAmt},${balStatus},${p.status === 'ACTIVE' ? 'فعال' : 'غیرفعال'}\n`;
+    }
+    csv += `,,,,جمع کل,${irrToDisplayAmount(filteredSummaryTotals.debtorIrr, displayCurrency)},${irrToDisplayAmount(filteredSummaryTotals.creditorIrr, displayCurrency)},,\n`;
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `گزارش_اشخاص_${balanceFilterLabelFa.replace(/\s+/g, '_')}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handlePrintPartiesReport = async () => {
+    const companyName = foundationData.settings?.companyName || 'مهرگان';
+    const rowsHtml = sortedParties
+      .map((p, idx) => {
+        const bal = Number(p.transactionsSummary?.netBalanceIrr || 0);
+        const balStatus = bal < 0 ? 'بدهکار' : bal > 0 ? 'بستانکار' : 'بی‌حساب';
+        const color = bal < 0 ? '#be123c' : bal > 0 ? '#047857' : '#64748b';
+        const roleFa =
+          p.primaryType === 'CUSTOMER'
+            ? 'مشتری'
+            : p.primaryType === 'SUPPLIER'
+            ? 'تأمین‌کننده'
+            : p.primaryType === 'INSTALLER'
+            ? 'نصاب/تکنسین'
+            : 'همکار/سایر';
+        return `
+          <tr>
+            <td style="text-align:center;">${(idx + 1).toLocaleString('fa-IR')}</td>
+            <td style="text-align:center; font-family:monospace;">${p.partyCode}</td>
+            <td><strong>${p.fullName}</strong></td>
+            <td style="text-align:center;">${roleFa}</td>
+            <td style="text-align:center; font-family:monospace;">${p.mobile || '—'}</td>
+            <td style="text-align:left; font-family:monospace; color:#be123c;">${bal < 0 ? irrToDisplayAmount(Math.abs(bal), displayCurrency).toLocaleString('fa-IR') : '۰'}</td>
+            <td style="text-align:left; font-family:monospace; color:#047857;">${bal > 0 ? irrToDisplayAmount(bal, displayCurrency).toLocaleString('fa-IR') : '۰'}</td>
+            <td style="text-align:center; font-weight:700; color:${color};">${balStatus}</td>
+          </tr>
+        `;
+      })
+      .join('');
+
+    const netAmt = filteredSummaryTotals.netIrr;
+    const netLabel = netAmt > 0 ? 'مطالبات خالص (بدهکار کل)' : netAmt < 0 ? 'بدهی خالص (بستانکار کل)' : 'متوازن / تسویه';
+    const netColor = netAmt > 0 ? '#be123c' : netAmt < 0 ? '#047857' : '#475569';
+
+    const bodyHtml = `
+      <div style="font-family: 'Vazirmatn', Tahoma, sans-serif; direction: rtl; text-align: right; color: #111; font-size: 11px;">
+        <div style="text-align:center; border-bottom:2px solid #0369a1; padding-bottom:10px; margin-bottom:14px;">
+          <h2 style="margin:0 0 4px 0; font-size:15px; font-weight:800; color:#0369a1;">${companyName} — گزارش تراز حساب اشخاص</h2>
+          <p style="margin:0; color:#555; font-size:11px;">فیلتر: <strong>${balanceFilterLabelFa}</strong> · تعداد: <strong>${sortedParties.length.toLocaleString('fa-IR')} نفر</strong> · تاریخ چاپ: ${new Date().toLocaleDateString('fa-IR')}</p>
+        </div>
+        <div style="display:flex; justify-content:space-between; gap:10px; margin-bottom:14px; font-size:11px;">
+          <div style="flex:1; background:#fff1f2; border:1px solid #fecdd3; border-radius:8px; padding:8px 10px;">
+            <div style="color:#9f1239; font-weight:700;">جمع بدهکاران (مطالبات ما)</div>
+            <div style="font-family:monospace; font-weight:800; font-size:13px; color:#be123c;">${irrToDisplayAmount(filteredSummaryTotals.debtorIrr, displayCurrency).toLocaleString('fa-IR')} ${currLabel}</div>
+          </div>
+          <div style="flex:1; background:#ecfdf5; border:1px solid #a7f3d0; border-radius:8px; padding:8px 10px;">
+            <div style="color:#065f46; font-weight:700;">جمع بستانکاران (بدهی ما)</div>
+            <div style="font-family:monospace; font-weight:800; font-size:13px; color:#047857;">${irrToDisplayAmount(filteredSummaryTotals.creditorIrr, displayCurrency).toLocaleString('fa-IR')} ${currLabel}</div>
+          </div>
+          <div style="flex:1; background:#f8fafc; border:1px solid #cbd5e1; border-radius:8px; padding:8px 10px;">
+            <div style="color:#334155; font-weight:700;">تراز خالص (${netLabel})</div>
+            <div style="font-family:monospace; font-weight:800; font-size:13px; color:${netColor};">${irrToDisplayAmount(Math.abs(netAmt), displayCurrency).toLocaleString('fa-IR')} ${currLabel}</div>
+          </div>
+        </div>
+        <table style="width:100%; border-collapse:collapse; font-size:10.5px;">
+          <thead>
+            <tr style="background:#f1f5f9;">
+              <th style="border:1px solid #cbd5e1; padding:6px;">#</th>
+              <th style="border:1px solid #cbd5e1; padding:6px;">کد</th>
+              <th style="border:1px solid #cbd5e1; padding:6px;">نام و عنوان</th>
+              <th style="border:1px solid #cbd5e1; padding:6px;">نقش</th>
+              <th style="border:1px solid #cbd5e1; padding:6px;">موبایل</th>
+              <th style="border:1px solid #cbd5e1; padding:6px;">بدهکار (${currLabel})</th>
+              <th style="border:1px solid #cbd5e1; padding:6px;">بستانکار (${currLabel})</th>
+              <th style="border:1px solid #cbd5e1; padding:6px;">وضعیت</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${rowsHtml}
+          </tbody>
+        </table>
+      </div>
+    `;
+    await printHtmlContent({
+      title: `گزارش اشخاص - ${balanceFilterLabelFa}`,
+      bodyHtml,
+    });
+  };
 
   const filteredLedgerTxs = useMemo(() => {
     if (!viewingPartyDetail?.transactions) return [];
@@ -202,7 +414,10 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
     const rowsHtml = transactions
       .map((tx, idx) => {
         const isDebit =
-          tx.recordType === 'SALE_INVOICE' || tx.recordType === 'PAYMENT' || tx.recordType === 'CCTV_PROJECT';
+          tx.recordType === 'SALE_INVOICE' ||
+          tx.recordType === 'PAYMENT' ||
+          tx.recordType === 'CCTV_PROJECT' ||
+          tx.recordType === 'OPENING_DEBIT';
         const debit = isDebit ? tx.amountIrr : 0;
         const credit = !isDebit ? tx.amountIrr : 0;
         return `
@@ -220,14 +435,20 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
 
     const totalDebit = transactions.reduce(
       (s, tx) =>
-        tx.recordType === 'SALE_INVOICE' || tx.recordType === 'PAYMENT' || tx.recordType === 'CCTV_PROJECT'
+        tx.recordType === 'SALE_INVOICE' ||
+        tx.recordType === 'PAYMENT' ||
+        tx.recordType === 'CCTV_PROJECT' ||
+        tx.recordType === 'OPENING_DEBIT'
           ? s + Number(tx.amountIrr)
           : s,
       0
     );
     const totalCredit = transactions.reduce(
       (s, tx) =>
-        tx.recordType !== 'SALE_INVOICE' && tx.recordType !== 'PAYMENT' && tx.recordType !== 'CCTV_PROJECT'
+        tx.recordType === 'PURCHASE_INVOICE' ||
+        tx.recordType === 'RECEIPT' ||
+        tx.recordType === 'OPENING_CREDIT' ||
+        tx.recordType === 'INSTALLATION_CREDIT'
           ? s + Number(tx.amountIrr)
           : s,
       0
@@ -403,8 +624,13 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
   }, [enableInstallersRole, selectedTypeTab]);
 
   useEffect(() => {
+    setPartiesPage(1);
     fetchPartiesList();
   }, [selectedTypeTab, selectedStatus, searchQuery]);
+
+  useEffect(() => {
+    setPartiesPage(1);
+  }, [balanceFilter, sortBy]);
 
   // Voice Assistant bridge for opening a person's ledger or searching/creating
   useEffect(() => {
@@ -421,6 +647,11 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
         setSearchQuery(String(payload.query || ''));
       } else if (payload.action === 'OPEN_CREATE') {
         handleOpenCreateModal();
+      } else if (payload.action === 'FILTER_BALANCE' && payload.balanceFilter) {
+        setSelectedTypeTab('ALL');
+        setSelectedStatus('ALL');
+        setSearchQuery('');
+        setBalanceFilter(payload.balanceFilter);
       }
     };
 
@@ -492,21 +723,34 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
   }, [formData.fullName, formData.mobile, formData.nationalId, isCreateModalOpen, editingParty]);
 
   const stats = useMemo(() => {
-    const total = parties.length;
-    const customers = parties.filter(
-      (p) => p.primaryType === 'CUSTOMER' || (p.roles && p.roles.includes('CUSTOMER'))
-    ).length;
-    const suppliers = parties.filter(
-      (p) => p.primaryType === 'SUPPLIER' || (p.roles && p.roles.includes('SUPPLIER'))
-    ).length;
-    const installers = parties.filter(
-      (p) => p.primaryType === 'INSTALLER' || (p.roles && p.roles.includes('INSTALLER'))
-    ).length;
-    const totalCreditIrr = parties.reduce(
-      (acc, p) => acc + (p.transactionsSummary?.totalSalesIrr || 0),
-      0
-    );
-    return { total, customers, suppliers, installers, totalCreditIrr };
+    let debtorCount = 0;
+    let creditorCount = 0;
+    let settledCount = 0;
+    let totalDebtorIrr = 0;
+    let totalCreditorIrr = 0;
+
+    for (const p of parties) {
+      const bal = Number(p.transactionsSummary?.netBalanceIrr || 0);
+      if (bal < 0) {
+        debtorCount += 1;
+        totalDebtorIrr += Math.abs(bal);
+      } else if (bal > 0) {
+        creditorCount += 1;
+        totalCreditorIrr += bal;
+      } else {
+        settledCount += 1;
+      }
+    }
+
+    return {
+      total: parties.length,
+      debtorCount,
+      creditorCount,
+      settledCount,
+      totalDebtorIrr,
+      totalCreditorIrr,
+      netBalanceIrr: totalDebtorIrr - totalCreditorIrr,
+    };
   }, [parties]);
 
   const handleOpenCreateModal = () => {
@@ -649,6 +893,206 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
       setFeedback({ type: 'ERROR', textFa: msg });
     } finally {
       setIsDeletingParty(false);
+    }
+  };
+
+  type ResolvedLedgerSource =
+    | { kind: 'SALES_INVOICE'; invoice: SalesInvoiceRecord; isWageLink?: boolean }
+    | { kind: 'PURCHASE_INVOICE'; invoice: PurchaseInvoiceRecord }
+    | { kind: 'INSTALLATION_JOB'; job: InstallationJobRecord; isWageLink?: boolean }
+    | { kind: 'TREASURY_CHEQUE'; cheque: ChequeRecord }
+    | { kind: 'TREASURY_TX'; tx: TreasuryTransactionRecord }
+    | null;
+
+  const resolveLedgerSourceDocument = (
+    ledgerTx: PartyTransactionRecord,
+    partyId?: number
+  ): ResolvedLedgerSource => {
+    const ref = (ledgerTx.referenceNumber || '').trim();
+    const refUpper = ref.toUpperCase();
+    const title = ledgerTx.titleFa || '';
+    const salesList = foundationData.salesInvoices || [];
+    const purchaseList = foundationData.purchaseInvoices || [];
+    const jobsList = foundationData.installationJobs || [];
+    const chequesList = foundationData.cheques || [];
+    const treasuryList = foundationData.treasuryTransactions || [];
+
+    // 1. Direct Sale Invoice
+    if (ledgerTx.recordType === 'SALE_INVOICE') {
+      const inv = salesList.find((i) => i.invoiceNumber.toUpperCase() === refUpper);
+      if (inv) return { kind: 'SALES_INVOICE', invoice: inv };
+    }
+
+    // 2. Direct Purchase Invoice
+    if (ledgerTx.recordType === 'PURCHASE_INVOICE') {
+      const inv = purchaseList.find(
+        (i) =>
+          i.invoiceNumber.toUpperCase() === refUpper ||
+          (i.supplierInvoiceNumber && i.supplierInvoiceNumber.toUpperCase() === refUpper)
+      );
+      if (inv) return { kind: 'PURCHASE_INVOICE', invoice: inv };
+    }
+
+    // 3. Installation Wage / Service Credit (WAGE-POS-... or WAGE-INS-... or embedded invoice/job code)
+    if (ledgerTx.recordType === 'INSTALLATION_CREDIT') {
+      const stripped = refUpper.startsWith('WAGE-') ? ref.slice(5).trim() : ref;
+      const strippedUpper = stripped.toUpperCase();
+      const matchedSale =
+        salesList.find((i) => i.invoiceNumber.toUpperCase() === strippedUpper) ||
+        salesList.find((i) => title.includes(i.invoiceNumber));
+      if (matchedSale) return { kind: 'SALES_INVOICE', invoice: matchedSale, isWageLink: true };
+
+      const matchedJob =
+        jobsList.find((j) => j.jobCode.toUpperCase() === strippedUpper) ||
+        jobsList.find((j) => title.includes(j.jobCode));
+      if (matchedJob) return { kind: 'INSTALLATION_JOB', job: matchedJob, isWageLink: true };
+    }
+
+    // 4. Installation / CCTV Project
+    if (ledgerTx.recordType === 'CCTV_PROJECT') {
+      const matchedJob =
+        jobsList.find((j) => j.jobCode.toUpperCase() === refUpper) ||
+        jobsList.find((j) => title.includes(j.jobCode));
+      if (matchedJob) return { kind: 'INSTALLATION_JOB', job: matchedJob };
+    }
+
+    // 5. Receipt / Payment -> Cheque or Treasury Transaction
+    if (ledgerTx.recordType === 'RECEIPT' || ledgerTx.recordType === 'PAYMENT') {
+      const matchedCheque =
+        chequesList.find(
+          (c) =>
+            (c.chequeNumber && ref.includes(c.chequeNumber)) ||
+            (c.chequeNumber && title.includes(c.chequeNumber))
+        ) ||
+        chequesList.find(
+          (c) =>
+            partyId &&
+            c.partyId === partyId &&
+            Math.abs(Number(c.amountIrr) - Number(ledgerTx.amountIrr)) < 1 &&
+            (c.issueDateJalali === ledgerTx.dateJalali || c.dueDateJalali === ledgerTx.dateJalali)
+        );
+      if (matchedCheque) return { kind: 'TREASURY_CHEQUE', cheque: matchedCheque };
+
+      const expectedTxType = ledgerTx.recordType === 'RECEIPT' ? 'RECEIPT' : 'PAYMENT';
+      const matchedTx =
+        treasuryList.find((t) => t.txNumber && t.txNumber.toUpperCase() === refUpper) ||
+        treasuryList.find(
+          (t) =>
+            partyId &&
+            t.partyId === partyId &&
+            t.txType === expectedTxType &&
+            Math.abs(Number(t.amountIrr) - Number(ledgerTx.amountIrr)) < 1 &&
+            t.dateJalali === ledgerTx.dateJalali
+        );
+      if (matchedTx) return { kind: 'TREASURY_TX', tx: matchedTx };
+    }
+
+    return null;
+  };
+
+  const handleOpenSourceForEdit = (source: NonNullable<ResolvedLedgerSource>) => {
+    if (!onNavigateTab) return;
+    let tab = 'DASHBOARD';
+    let payload: Record<string, unknown> = {};
+    if (source.kind === 'SALES_INVOICE') {
+      tab = 'SALES';
+      payload = { target: 'SALES_INVOICE', id: source.invoice.id, invoiceNumber: source.invoice.invoiceNumber };
+    } else if (source.kind === 'PURCHASE_INVOICE') {
+      tab = 'PURCHASES';
+      payload = { target: 'PURCHASE_INVOICE', id: source.invoice.id, invoiceNumber: source.invoice.invoiceNumber };
+    } else if (source.kind === 'INSTALLATION_JOB') {
+      tab = 'INSTALLATION';
+      payload = { target: 'INSTALLATION_JOB', id: source.job.id, jobCode: source.job.jobCode };
+    } else if (source.kind === 'TREASURY_CHEQUE') {
+      tab = 'TREASURY';
+      payload = { target: 'TREASURY_CHEQUE', id: source.cheque.id, chequeNumber: source.cheque.chequeNumber };
+    } else if (source.kind === 'TREASURY_TX') {
+      tab = 'TREASURY';
+      payload = { target: 'TREASURY_TX', id: source.tx.id, txNumber: source.tx.txNumber };
+    }
+    (window as any).__mehreganPendingOpenEdit = payload;
+    setViewingLedgerTx(null);
+    setEditingLedgerTx(null);
+    setViewingPartyDetail(null);
+    onNavigateTab(tab);
+    setTimeout(() => {
+      window.dispatchEvent(new CustomEvent('mehregan:open-edit-doc', { detail: payload }));
+    }, 60);
+  };
+
+  const handleOpenEditLedgerTx = (tx: PartyTransactionRecord) => {
+    const source = resolveLedgerSourceDocument(tx, viewingPartyDetail?.id);
+    if (source && onNavigateTab) {
+      handleOpenSourceForEdit(source);
+      return;
+    }
+    setEditingLedgerTx(tx);
+    setEditLedgerForm({
+      titleFa: tx.titleFa || '',
+      amountIrr: Number(tx.amountIrr || 0),
+      dateJalali: tx.dateJalali || getTodayJalali(),
+      notesFa: tx.notesFa || '',
+    });
+  };
+
+  const handleSaveEditLedgerTx = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!viewingPartyDetail || !editingLedgerTx) return;
+    setIsSavingLedgerTx(true);
+    try {
+      const res = await fetch(
+        `/api/parties/${viewingPartyDetail.id}/transactions/${editingLedgerTx.id}`,
+        {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(editLedgerForm),
+        }
+      );
+      const json = await res.json();
+      if (!res.ok || !json.ok) {
+        setFeedback({ type: 'ERROR', textFa: json.messageFa || 'خطا در ویرایش سند طرف حساب.' });
+        return;
+      }
+      setFeedback({ type: 'SUCCESS', textFa: json.messageFa || 'سند با موفقیت ویرایش شد.' });
+      setEditingLedgerTx(null);
+      await handleViewPartyDetail(viewingPartyDetail.id);
+      await fetchPartiesList();
+      await onRefresh();
+    } catch {
+      setFeedback({ type: 'ERROR', textFa: 'خطای شبکه در ویرایش سند.' });
+    } finally {
+      setIsSavingLedgerTx(false);
+    }
+  };
+
+  const handleConfirmDeleteLedgerTx = async () => {
+    if (!viewingPartyDetail || !ledgerTxToDelete) return;
+    setIsDeletingLedgerTx(true);
+    setDeleteLedgerError(null);
+    try {
+      const res = await fetch(
+        `/api/parties/${viewingPartyDetail.id}/transactions/${ledgerTxToDelete.id}`,
+        { method: 'DELETE' }
+      );
+      const json = await res.json();
+      if (!res.ok || !json.ok) {
+        const msg = json.messageFa || 'خطا در حذف سند از گردش حساب.';
+        setDeleteLedgerError(msg);
+        setFeedback({ type: 'ERROR', textFa: msg });
+        return;
+      }
+      setFeedback({ type: 'SUCCESS', textFa: json.messageFa || 'سند با موفقیت حذف شد.' });
+      setLedgerTxToDelete(null);
+      setDeleteLedgerError(null);
+      await handleViewPartyDetail(viewingPartyDetail.id);
+      await fetchPartiesList();
+      await onRefresh();
+    } catch {
+      const msg = 'خطای شبکه در حذف سند.';
+      setDeleteLedgerError(msg);
+      setFeedback({ type: 'ERROR', textFa: msg });
+    } finally {
+      setIsDeletingLedgerTx(false);
     }
   };
 
@@ -883,61 +1327,158 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
         </div>
       </div>
 
-      {/* KPI / Metric Cards (Hidden by default until user checks خلاصه گزارش) */}
+      {/* Interactive Balance Summary Cards (Debtors / Creditors / Settled / Net Balance) */}
       <CollapsibleReportSummary
-        label="خلاصه گزارش"
-        subtitleFa="آمار پرونده اشخاص، مشتریان، تأمین‌کنندگان و تکنسین‌ها"
+        defaultVisible={true}
+        label="خلاصه تراز حساب اشخاص"
+        subtitleFa="جمع و تعداد بدهکاران، بستانکاران، بی‌حساب‌ها و تراز خالص (کلیک برای فیلتر)"
       >
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <StatCard
-            title="کل طرف‌های تجاری"
-            value={stats.total}
-            unit="پرونده"
-            icon={<Users className="w-5 h-5" />}
-            color="blue"
-            subtitle="پرونده‌های فعال در پایگاه داده"
-          />
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+          {/* Card 1: Debtors (مطالبات ما) */}
+          <button
+            type="button"
+            onClick={() => setBalanceFilter((prev) => (prev === 'DEBTOR' ? 'ALL' : 'DEBTOR'))}
+            className={`text-right rounded-2xl border p-4 transition-all cursor-pointer shadow-2xs ${
+              balanceFilter === 'DEBTOR'
+                ? 'border-rose-500 ring-2 ring-rose-500/20 bg-rose-50/80 dark:bg-rose-950/40'
+                : 'border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-rose-300 dark:hover:border-rose-800'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-extrabold text-rose-700 dark:text-rose-400">
+                بدهکاران (مطالبات ما)
+              </span>
+              <div className="w-8 h-8 rounded-xl bg-rose-100 dark:bg-rose-950/70 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
+                <TrendingDown className="w-4 h-4" />
+              </div>
+            </div>
+            <div className="mt-2.5 flex items-baseline gap-1.5" dir="ltr">
+              <span className="text-lg font-black font-mono tabular-nums text-rose-700 dark:text-rose-300">
+                {irrToDisplayAmount(stats.totalDebtorIrr, displayCurrency).toLocaleString('fa-IR')}
+              </span>
+              <span className="text-[11px] font-bold text-slate-500 font-sans">{currLabel}</span>
+            </div>
+            <div className="mt-1.5 flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
+              <span>{stats.debtorCount.toLocaleString('fa-IR')} شخص بدهکار</span>
+              {balanceFilter === 'DEBTOR' && (
+                <span className="font-extrabold text-rose-600 dark:text-rose-400">فیلتر فعال</span>
+              )}
+            </div>
+          </button>
 
-          <StatCard
-            title="مشتریان فروشگاه و پروژه"
-            value={stats.customers}
-            unit="شخص/شرکت"
-            icon={<User className="w-5 h-5" />}
-            color="emerald"
-            subtitle="طرف حساب فروش و خدمات"
-          />
+          {/* Card 2: Creditors (بدهی ما) */}
+          <button
+            type="button"
+            onClick={() => setBalanceFilter((prev) => (prev === 'CREDITOR' ? 'ALL' : 'CREDITOR'))}
+            className={`text-right rounded-2xl border p-4 transition-all cursor-pointer shadow-2xs ${
+              balanceFilter === 'CREDITOR'
+                ? 'border-emerald-500 ring-2 ring-emerald-500/20 bg-emerald-50/80 dark:bg-emerald-950/40'
+                : 'border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-emerald-300 dark:hover:border-emerald-800'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-extrabold text-emerald-700 dark:text-emerald-400">
+                بستانکاران (بدهی ما)
+              </span>
+              <div className="w-8 h-8 rounded-xl bg-emerald-100 dark:bg-emerald-950/70 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                <TrendingUp className="w-4 h-4" />
+              </div>
+            </div>
+            <div className="mt-2.5 flex items-baseline gap-1.5" dir="ltr">
+              <span className="text-lg font-black font-mono tabular-nums text-emerald-700 dark:text-emerald-300">
+                {irrToDisplayAmount(stats.totalCreditorIrr, displayCurrency).toLocaleString('fa-IR')}
+              </span>
+              <span className="text-[11px] font-bold text-slate-500 font-sans">{currLabel}</span>
+            </div>
+            <div className="mt-1.5 flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
+              <span>{stats.creditorCount.toLocaleString('fa-IR')} شخص بستانکار</span>
+              {balanceFilter === 'CREDITOR' && (
+                <span className="font-extrabold text-emerald-600 dark:text-emerald-400">فیلتر فعال</span>
+              )}
+            </div>
+          </button>
 
-          <StatCard
-            title="تأمین‌کنندگان تجهیزات"
-            value={stats.suppliers}
-            unit="مرکز پخش"
-            icon={<Building2 className="w-5 h-5" />}
-            color="purple"
-            subtitle="واردکنندگان و شرکت‌های بازرگانی"
-          />
+          {/* Card 3: Settled (بی‌حساب‌ها) */}
+          <button
+            type="button"
+            onClick={() => setBalanceFilter((prev) => (prev === 'SETTLED' ? 'ALL' : 'SETTLED'))}
+            className={`text-right rounded-2xl border p-4 transition-all cursor-pointer shadow-2xs ${
+              balanceFilter === 'SETTLED'
+                ? 'border-slate-500 ring-2 ring-slate-400/25 bg-slate-100 dark:bg-slate-800'
+                : 'border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-slate-400 dark:hover:border-slate-700'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-extrabold text-slate-700 dark:text-slate-300">
+                بی‌حساب‌ها (تسویه)
+              </span>
+              <div className="w-8 h-8 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center shrink-0">
+                <CheckCircle2 className="w-4 h-4" />
+              </div>
+            </div>
+            <div className="mt-2.5 flex items-baseline gap-1.5">
+              <span className="text-lg font-black font-mono tabular-nums text-slate-800 dark:text-slate-100">
+                {stats.settledCount.toLocaleString('fa-IR')}
+              </span>
+              <span className="text-[11px] font-bold text-slate-500">پرونده</span>
+            </div>
+            <div className="mt-1.5 flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
+              <span>مانده صفر ریال</span>
+              {balanceFilter === 'SETTLED' && (
+                <span className="font-extrabold text-slate-700 dark:text-slate-200">فیلتر فعال</span>
+              )}
+            </div>
+          </button>
 
-          {enableInstallersRole ? (
-            <StatCard
-              title={
-                foundationData.industryProfile?.uiLabels?.partiesInstallerRoleTitleFa ||
-                'نصابان و تکنسین‌ها'
-              }
-              value={stats.installers}
-              unit="تکنسین"
-              icon={<Wrench className="w-5 h-5" />}
-              color="amber"
-              subtitle="مجریان کابل‌کشی و راه‌اندازی"
-            />
-          ) : (
-            <StatCard
-              title="گردش مالی طرفین"
-              value={irrToDisplayAmount(stats.totalCreditIrr, displayCurrency).toLocaleString('fa-IR')}
-              unit={currLabel}
-              icon={<CreditCard className="w-5 h-5" />}
-              color="cyan"
-              subtitle="مجموع گردش اعتباری"
-            />
-          )}
+          {/* Card 4: Net Balance (تراز خالص کل) */}
+          <button
+            type="button"
+            onClick={() => setBalanceFilter('ALL')}
+            className={`text-right rounded-2xl border p-4 transition-all cursor-pointer shadow-2xs ${
+              balanceFilter === 'ALL'
+                ? 'border-[var(--theme-primary)] ring-2 ring-[color-mix(in_srgb,var(--theme-primary)_20%,transparent)] bg-white dark:bg-slate-900'
+                : 'border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-slate-300 dark:hover:border-slate-700'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-extrabold text-slate-800 dark:text-slate-200">
+                تراز خالص حساب‌ها
+              </span>
+              <div
+                className="w-8 h-8 rounded-xl flex items-center justify-center shrink-0"
+                style={{
+                  background: 'color-mix(in srgb, var(--theme-primary) 12%, transparent)',
+                  color: 'var(--theme-primary)',
+                }}
+              >
+                <Scale className="w-4 h-4" />
+              </div>
+            </div>
+            <div className="mt-2.5 flex items-baseline gap-1.5" dir="ltr">
+              <span
+                className={`text-lg font-black font-mono tabular-nums ${
+                  stats.netBalanceIrr > 0
+                    ? 'text-rose-700 dark:text-rose-300'
+                    : stats.netBalanceIrr < 0
+                    ? 'text-emerald-700 dark:text-emerald-300'
+                    : 'text-slate-700 dark:text-slate-200'
+                }`}
+              >
+                {irrToDisplayAmount(Math.abs(stats.netBalanceIrr), displayCurrency).toLocaleString('fa-IR')}
+              </span>
+              <span className="text-[11px] font-bold text-slate-500 font-sans">{currLabel}</span>
+            </div>
+            <div className="mt-1.5 flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
+              <span>
+                {stats.netBalanceIrr > 0
+                  ? 'مطالبات خالص (بدهکار کل)'
+                  : stats.netBalanceIrr < 0
+                  ? 'بدهی خالص (بستانکار کل)'
+                  : 'تراز کاملاً متوازن'}
+              </span>
+              <span>کل: {stats.total.toLocaleString('fa-IR')}</span>
+            </div>
+          </button>
         </div>
       </CollapsibleReportSummary>
 
@@ -992,6 +1533,77 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
           </div>
         </div>
 
+          {/* Balance Filter Tabs + Sort + Report Actions */}
+        <div className="flex flex-wrap items-center justify-between gap-2.5 pt-2 border-t border-slate-100 dark:border-slate-800/80">
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 text-xs">
+            <span className="text-slate-500 dark:text-slate-400 font-bold whitespace-nowrap pl-1">
+              وضعیت حساب:
+            </span>
+            {[
+              { id: 'ALL', label: `همه (${stats.total.toLocaleString('fa-IR')})`, activeClass: 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900' },
+              { id: 'DEBTOR', label: `بدهکاران (${stats.debtorCount.toLocaleString('fa-IR')})`, activeClass: 'bg-rose-600 text-white' },
+              { id: 'DEBTOR_OVER_10M', label: `بدهکاران بالای ۱۰ میلیون`, activeClass: 'bg-amber-600 text-white' },
+              { id: 'CREDITOR', label: `بستانکاران (${stats.creditorCount.toLocaleString('fa-IR')})`, activeClass: 'bg-emerald-600 text-white' },
+              { id: 'SETTLED', label: `بی‌حساب‌ها (${stats.settledCount.toLocaleString('fa-IR')})`, activeClass: 'bg-slate-600 text-white' },
+            ].map((b) => (
+              <button
+                key={b.id}
+                type="button"
+                onClick={() => setBalanceFilter(b.id as 'ALL' | 'DEBTOR' | 'DEBTOR_OVER_10M' | 'CREDITOR' | 'SETTLED')}
+                className={`h-8 px-3 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
+                  balanceFilter === b.id
+                    ? `${b.activeClass} shadow-xs`
+                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+                }`}
+              >
+                {b.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <div className="flex items-center gap-1.5">
+              <ArrowUpDown className="h-3.5 w-3.5 text-slate-400" />
+              <select
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as 'NEWEST' | 'MOST_DEBTOR' | 'MOST_CREDITOR' | 'NAME_ASC')}
+                className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 py-1.5 text-xs font-bold text-slate-800 dark:text-slate-200 focus:bg-white dark:focus:bg-slate-800 focus:border-[var(--theme-primary)] outline-hidden"
+              >
+                <option value="NEWEST">مرتب‌سازی: جدیدترین</option>
+                <option value="MOST_DEBTOR">بیشترین بدهکاری به ما</option>
+                <option value="MOST_CREDITOR">بیشترین بستانکاری از ما</option>
+                <option value="NAME_ASC">حروف الفبا (نام)</option>
+              </select>
+            </div>
+
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={sortedParties.length === 0}
+              onClick={handleExportPartiesExcel}
+              leftIcon={<Download className="h-3.5 w-3.5 text-emerald-600" />}
+              className="h-8 px-2.5 text-xs font-bold"
+              title="خروجی اکسل / CSV از لیست فیلترشده"
+            >
+              اکسل گزارش
+            </Button>
+
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={sortedParties.length === 0}
+              onClick={handlePrintPartiesReport}
+              leftIcon={<Printer className="h-3.5 w-3.5 text-blue-600" />}
+              className="h-8 px-2.5 text-xs font-bold"
+              title="چاپ گزارش تراز اشخاص فیلترشده"
+            >
+              چاپ گزارش
+            </Button>
+          </div>
+        </div>
+
         {/* Search Input Box */}
         <div className="relative">
           <input
@@ -1005,9 +1617,10 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
         </div>
       </div>
 
-      {/* Main Parties Table */}
+      {/* Main Parties Table + Desktop Live Split View */}
       <div className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden shadow-2xs">
-        <div className="overflow-x-auto">
+        <div className={`grid gap-0 items-start ${activeSplitParty ? 'lg:grid-cols-[1fr_300px]' : 'grid-cols-1'}`}>
+        <div className="overflow-x-auto min-w-0">
           <table className="w-full text-right text-xs">
             <thead className="bg-slate-50/90 dark:bg-slate-800/90 border-b border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 font-extrabold">
               <tr>
@@ -1050,20 +1663,26 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
                     </div>
                   </td>
                 </tr>
-              ) : parties.length === 0 ? (
+              ) : sortedParties.length === 0 ? (
                 <tr>
                   <td colSpan={9} className="py-8 text-center text-slate-500">
                     هیچ طرف تجاری منطبق با فیلتر جاری یافت نشد.
                   </td>
                 </tr>
               ) : (
-                parties.map((party) => {
+                paginatedParties.map((party) => {
                   const typeConf = TYPE_CONFIG[party.primaryType] || TYPE_CONFIG.CUSTOMER;
                   const TypeIcon = typeConf.icon;
                   const netBal = party.transactionsSummary?.netBalanceIrr || 0;
 
                   return (
-                    <tr key={party.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors">
+                    <tr
+                      key={party.id}
+                      onClick={() => setSplitPartyId(party.id)}
+                      className={`hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors cursor-pointer ${
+                        splitPartyId === party.id ? 'bg-sky-50/70 dark:bg-sky-950/35' : ''
+                      }`}
+                    >
                       {/* Code */}
                       <td style={{ width: `${columnWidths.code}px`, minWidth: `${columnWidths.code}px`, maxWidth: `${columnWidths.code}px` }} className="py-3 px-3 font-mono font-bold text-slate-900 dark:text-slate-100 truncate" dir="ltr">
                         {party.partyCode}
@@ -1179,7 +1798,7 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
 
                       {/* Actions */}
                       <td className="py-3 px-4 text-center">
-                        <div className="inline-flex items-center gap-1.5">
+                        <div className="inline-flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
                           <Button
                             type="button"
                             variant="outline"
@@ -1231,8 +1850,186 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
                 })
               )}
             </tbody>
+            {sortedParties.length > 0 && (
+              <tfoot className="bg-slate-50 dark:bg-slate-800/70 border-t-2 border-slate-200 dark:border-slate-700 text-xs font-extrabold">
+                <tr>
+                  <td colSpan={6} className="py-3 px-4 text-slate-700 dark:text-slate-200">
+                    جمع کل لیست جاری ({balanceFilterLabelFa} — {sortedParties.length.toLocaleString('fa-IR')} نفر):
+                    <span className="mr-3 text-rose-600 dark:text-rose-400 font-mono tabular-nums">
+                      بدهکاران: {irrToDisplayAmount(filteredSummaryTotals.debtorIrr, displayCurrency).toLocaleString('fa-IR')} {currLabel}
+                    </span>
+                    <span className="mx-2 text-slate-300 dark:text-slate-600">|</span>
+                    <span className="text-emerald-600 dark:text-emerald-400 font-mono tabular-nums">
+                      بستانکاران: {irrToDisplayAmount(filteredSummaryTotals.creditorIrr, displayCurrency).toLocaleString('fa-IR')} {currLabel}
+                    </span>
+                  </td>
+                  <td colSpan={3} className="py-3 px-3 text-left font-mono tabular-nums" dir="ltr">
+                    <span
+                      className={
+                        filteredSummaryTotals.netIrr > 0
+                          ? 'text-rose-600 dark:text-rose-400'
+                          : filteredSummaryTotals.netIrr < 0
+                          ? 'text-emerald-600 dark:text-emerald-400'
+                          : 'text-slate-600 dark:text-slate-300'
+                      }
+                    >
+                      {irrToDisplayAmount(Math.abs(filteredSummaryTotals.netIrr), displayCurrency).toLocaleString('fa-IR')}
+                    </span>
+                    <span className="text-[11px] text-slate-500 mr-1.5 font-sans">
+                      {filteredSummaryTotals.netIrr > 0
+                        ? `(${currLabel} - مطالبات خالص)`
+                        : filteredSummaryTotals.netIrr < 0
+                        ? `(${currLabel} - بدهی خالص)`
+                        : '(متوازن)'}
+                    </span>
+                  </td>
+                </tr>
+              </tfoot>
+            )}
           </table>
         </div>
+
+        {activeSplitParty && (
+          <aside className="hidden lg:flex flex-col gap-3 p-4 border-r border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-800/50 text-xs">
+            <div className="flex items-start justify-between gap-2 border-b border-slate-200 dark:border-slate-700 pb-2.5">
+              <div className="min-w-0">
+                <div className="text-[10px] font-bold text-sky-600 dark:text-sky-400">نمای سریع پرونده</div>
+                <div className="font-black text-sm text-slate-900 dark:text-slate-100 truncate mt-0.5">{activeSplitParty.fullName}</div>
+                <div className="font-mono text-[10px] text-slate-500">{activeSplitParty.partyCode}</div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSplitPartyId(null)}
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+                aria-label="بستن پنل کنار"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            {(() => {
+              const bal = Number(activeSplitParty.transactionsSummary?.netBalanceIrr || 0);
+              const debit =
+                Number(activeSplitParty.transactionsSummary?.totalSalesIrr || 0) +
+                Number(activeSplitParty.transactionsSummary?.totalPaymentsIrr || 0);
+              const credit =
+                Number(activeSplitParty.transactionsSummary?.totalPurchasesIrr || 0) +
+                Number(activeSplitParty.transactionsSummary?.totalReceiptsIrr || 0);
+              return (
+                <div className="space-y-2">
+                  <div className="p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 space-y-1">
+                    <div className="flex justify-between text-[11px]">
+                      <span className="text-slate-500">وضعیت حساب:</span>
+                      <span className={bal < 0 ? 'font-black text-rose-600 dark:text-rose-400' : bal > 0 ? 'font-black text-emerald-600 dark:text-emerald-400' : 'font-bold text-slate-500'}>
+                        {bal < 0 ? 'بدهکار' : bal > 0 ? 'بستانکار' : 'بی‌حساب'}
+                      </span>
+                    </div>
+                    <div className="flex justify-between text-[12px] font-black tabular-nums">
+                      <span className="text-slate-500 font-normal">مانده:</span>
+                      <span className={bal < 0 ? 'text-rose-600 dark:text-rose-400' : bal > 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-600 dark:text-slate-300'}>
+                        {irrToDisplayAmount(Math.abs(bal), displayCurrency).toLocaleString('fa-IR')} {currLabel}
+                      </span>
+                    </div>
+                    <div className="flex justify-between text-[10px] text-slate-500 tabular-nums pt-1 border-t border-slate-100 dark:border-slate-800">
+                      <span>بدهکار: {irrToDisplayAmount(debit, displayCurrency).toLocaleString('fa-IR')}</span>
+                      <span>بستانکار: {irrToDisplayAmount(credit, displayCurrency).toLocaleString('fa-IR')}</span>
+                    </div>
+                  </div>
+                  {activeSplitParty.mobile && (
+                    <div className="flex justify-between text-[11px]">
+                      <span className="text-slate-500">موبایل:</span>
+                      <span dir="ltr" className="font-mono font-bold tabular-nums">{activeSplitParty.mobile}</span>
+                    </div>
+                  )}
+                  <div className="flex flex-col gap-1.5 pt-1">
+                    <Button
+                      type="button"
+                      variant="primary"
+                      size="sm"
+                      className="w-full h-8 text-[11px]"
+                      onClick={() => handleViewPartyDetail(activeSplitParty.id)}
+                      leftIcon={<Eye className="w-3.5 h-3.5" />}
+                    >
+                      باز کردن صورت‌حساب کامل
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="w-full h-8 text-[11px]"
+                      onClick={() => {
+                        void printBalanceConfirmationSheet({
+                          companyName: foundationData.settings?.companyName || 'مجموعه تجاری',
+                          companyPhone: foundationData.settings?.phone || '',
+                          companyAddress: foundationData.settings?.addressFa || '',
+                          party: activeSplitParty,
+                          totalDebitIrr: debit,
+                          totalCreditIrr: credit,
+                          netBalanceIrr: bal,
+                          displayCurrency,
+                        });
+                      }}
+                      leftIcon={<FileCheck2 className="w-3.5 h-3.5 text-sky-600" />}
+                    >
+                      برگه رسمی تأییدیه مانده
+                    </Button>
+                  </div>
+                </div>
+              );
+            })()}
+          </aside>
+        )}
+        </div>
+
+        {/* Pagination Bar */}
+        {sortedParties.length > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 px-4 py-3 text-xs">
+            <div className="flex items-center gap-3 text-slate-600 dark:text-slate-300">
+              <span className="font-bold">
+                نمایش {((Math.min(partiesPage, totalPartiesPages) - 1) * partiesPageSize + 1).toLocaleString('fa-IR')} تا{' '}
+                {Math.min(Math.min(partiesPage, totalPartiesPages) * partiesPageSize, sortedParties.length).toLocaleString('fa-IR')} از{' '}
+                {sortedParties.length.toLocaleString('fa-IR')} شخص
+              </span>
+              <select
+                value={partiesPageSize}
+                onChange={(e) => {
+                  setPartiesPageSize(Number(e.target.value));
+                  setPartiesPage(1);
+                }}
+                className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-[11px] font-bold"
+              >
+                <option value={10}>۱۰ در صفحه</option>
+                <option value={15}>۱۵ در صفحه</option>
+                <option value={25}>۲۵ در صفحه</option>
+                <option value={50}>۵۰ در صفحه</option>
+              </select>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={partiesPage <= 1}
+                onClick={() => setPartiesPage((p) => Math.max(1, p - 1))}
+                className="h-7 px-2.5 text-[11px] font-bold"
+              >
+                قبلی
+              </Button>
+              <span className="px-2.5 font-mono font-bold text-slate-700 dark:text-slate-200">
+                صفحه {Math.min(partiesPage, totalPartiesPages).toLocaleString('fa-IR')} از {totalPartiesPages.toLocaleString('fa-IR')}
+              </span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={partiesPage >= totalPartiesPages}
+                onClick={() => setPartiesPage((p) => Math.min(totalPartiesPages, p + 1))}
+                className="h-7 px-2.5 text-[11px] font-bold"
+              >
+                بعدی
+              </Button>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* ===================================================================== */}
@@ -1500,8 +2297,7 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
 
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                   <Input
-                    label="شماره تلفن همراه (الزامی)"
-                    required
+                    label="شماره تلفن همراه (اختیاری)"
                     dir="ltr"
                     value={formData.mobile}
                     onChange={(e) => setFormData({ ...formData, mobile: e.target.value })}
@@ -1651,32 +2447,32 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
       {/* 2. PARTY PROFILE & CONNECTED TRANSACTIONS DRAWER/MODAL                */}
       {/* ===================================================================== */}
       {viewingPartyDetail && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 overflow-y-auto">
-          <div className="relative w-full max-w-4xl rounded-2xl border border-slate-200 bg-white shadow-2xl p-6 space-y-6 my-8">
-            <div className="flex items-center justify-between border-b border-slate-200 pb-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 dark:bg-slate-950/75 backdrop-blur-xs p-4 overflow-y-auto">
+          <div className="relative w-full max-w-4xl rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xl p-6 space-y-6 my-8 text-slate-900 dark:text-slate-100">
+            <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-4">
               <div className="flex items-center gap-3">
-                <div className="rounded-xl bg-blue-50 p-2.5 text-blue-600 border border-blue-200">
+                <div className="rounded-xl bg-blue-50 dark:bg-blue-950/60 p-2.5 text-blue-600 dark:text-blue-400 border border-blue-200 dark:border-blue-900">
                   <User className="h-6 w-6" />
                 </div>
                 <div>
                   <div className="flex items-center gap-2">
-                    <h2 className="text-base font-bold text-slate-900">
+                    <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
                       {viewingPartyDetail.fullName}
                     </h2>
-                    <span className="font-mono text-xs font-bold text-slate-500" dir="ltr">
+                    <span className="font-mono text-xs font-bold text-slate-500 dark:text-slate-400" dir="ltr">
                       [{viewingPartyDetail.partyCode}]
                     </span>
                     <span
                       className={`rounded px-2 py-0.5 text-[11px] font-semibold ${
                         viewingPartyDetail.status === 'ACTIVE'
-                          ? 'bg-emerald-100 text-emerald-800'
-                          : 'bg-slate-200 text-slate-700'
+                          ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                          : 'bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
                       }`}
                     >
                       {viewingPartyDetail.status === 'ACTIVE' ? 'فعال' : 'غیرفعال'}
                     </span>
                   </div>
-                  <p className="text-xs text-slate-500 mt-0.5">
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                     {viewingPartyDetail.roles?.map((r) => TYPE_CONFIG[r]?.labelFa).join(' · ')} ·{' '}
                     {viewingPartyDetail.personType === 'LEGAL' ? 'شخص حقوقی' : 'شخص حقیقی'}
                   </p>
@@ -1684,15 +2480,17 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
               </div>
 
               <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setIsGoldTradeModalOpen(true)}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-700 cursor-pointer shadow-xs"
-                  title="ثبت معامله گرمی همکار، فروش بدون ریال یا بده‌بستان طلا"
-                >
-                  <Scale className="h-3.5 w-3.5" />
-                  <span>معامله گرمی طلا</span>
-                </button>
+                {isGoldIndustry && (
+                  <button
+                    type="button"
+                    onClick={() => setIsGoldTradeModalOpen(true)}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-700 cursor-pointer shadow-xs"
+                    title="ثبت معامله گرمی همکار، فروش بدون ریال یا بده‌بستان طلا"
+                  >
+                    <Scale className="h-3.5 w-3.5" />
+                    <span>معامله گرمی طلا</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setIsAttachRecordOpen(true)}
@@ -1704,7 +2502,7 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setViewingPartyDetail(null)}
-                  className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600 cursor-pointer"
+                  className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
                 >
                   <X className="h-5 w-5" />
                 </button>
@@ -1712,39 +2510,59 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
             </div>
 
             {/* Quick Profile Summary Grid */}
-            <div className="grid grid-cols-2 md:grid-cols-5 gap-3 text-xs bg-slate-50 p-4 rounded-xl border border-slate-200">
+            <div className={`grid grid-cols-2 ${isGoldIndustry ? 'md:grid-cols-5' : 'md:grid-cols-4'} gap-3 text-xs bg-slate-50 dark:bg-slate-800/60 p-4 rounded-xl border border-slate-200 dark:border-slate-700/80`}>
               <div>
-                <span className="text-slate-500 block">شماره همراه:</span>
-                <span className="font-mono font-bold text-slate-900" dir="ltr">
-                  {viewingPartyDetail.mobile}
+                <span className="text-slate-500 dark:text-slate-400 block">شماره همراه:</span>
+                <span className="font-mono font-bold text-slate-900 dark:text-slate-100" dir="ltr">
+                  {viewingPartyDetail.mobile || '—'}
                 </span>
               </div>
               <div>
-                <span className="text-slate-500 block">کد / شناسه ملی:</span>
-                <span className="font-mono font-bold text-slate-900" dir="ltr">
+                <span className="text-slate-500 dark:text-slate-400 block">کد / شناسه ملی:</span>
+                <span className="font-mono font-bold text-slate-900 dark:text-slate-100" dir="ltr">
                   {viewingPartyDetail.nationalId || '—'}
                 </span>
               </div>
               <div>
-                <span className="text-slate-500 block">کد اقتصادی:</span>
-                <span className="font-mono font-bold text-slate-900" dir="ltr">
+                <span className="text-slate-500 dark:text-slate-400 block">کد اقتصادی:</span>
+                <span className="font-mono font-bold text-slate-900 dark:text-slate-100" dir="ltr">
                   {viewingPartyDetail.economicCode || '—'}
                 </span>
               </div>
               <div>
-                <span className="text-slate-500 block">مانده حساب ({currLabel}):</span>
-                <span className="font-mono font-bold text-slate-900" dir="ltr">
-                  {formatIrrDisplay(viewingPartyDetail.transactionsSummary?.netBalanceIrr || 0, displayCurrency)}
-                </span>
+                <span className="text-slate-500 dark:text-slate-400 block">مانده حساب ({currLabel}):</span>
+                {(() => {
+                  const netBal = viewingPartyDetail.transactionsSummary?.netBalanceIrr || 0;
+                  return (
+                    <span
+                      className={`font-bold inline-flex items-baseline gap-1 ${
+                        netBal > 0
+                          ? 'text-emerald-700 dark:text-emerald-400'
+                          : netBal < 0
+                          ? 'text-rose-700 dark:text-rose-400'
+                          : 'text-slate-900 dark:text-slate-100'
+                      }`}
+                    >
+                      <span className="font-mono tabular-nums">
+                        {irrToDisplayAmount(Math.abs(netBal), displayCurrency).toLocaleString('fa-IR')}
+                      </span>
+                      <small className="font-sans text-[10px] font-bold">
+                        {currLabel} {netBal > 0 ? '(بستانکار)' : netBal < 0 ? '(بدهکار)' : '(بی‌حساب)'}
+                      </small>
+                    </span>
+                  );
+                })()}
               </div>
-              <div className="bg-amber-50/80 p-2 rounded-lg border border-amber-200">
-                <span className="text-amber-800 font-bold block text-[11px]">🪙 مانده طلا (۷۵۰):</span>
-                <span className="font-mono font-black text-amber-950 text-xs" dir="ltr">
-                  {(viewingPartyDetail.goldBalanceGrams || 0).toFixed(3)} گرم
-                </span>
-              </div>
-              <div className="col-span-2 md:col-span-5 pt-1 border-t border-slate-200 text-slate-600">
-                <span className="font-semibold text-slate-900">نشانی: </span>
+              {isGoldIndustry && (
+                <div className="bg-amber-50/80 dark:bg-amber-950/40 p-2 rounded-lg border border-amber-200 dark:border-amber-800/70">
+                  <span className="text-amber-800 dark:text-amber-300 font-bold block text-[11px]">🪙 مانده طلا (۷۵۰):</span>
+                  <span className="font-mono font-black text-amber-950 dark:text-amber-200 text-xs" dir="ltr">
+                    {(viewingPartyDetail.goldBalanceGrams || 0).toFixed(3)} گرم
+                  </span>
+                </div>
+              )}
+              <div className={`col-span-2 ${isGoldIndustry ? 'md:col-span-5' : 'md:col-span-4'} pt-1 border-t border-slate-200 dark:border-slate-700/80 text-slate-600 dark:text-slate-300`}>
+                <span className="font-semibold text-slate-900 dark:text-slate-100">نشانی: </span>
                 <span>
                   {viewingPartyDetail.province}، {viewingPartyDetail.city}،{' '}
                   {viewingPartyDetail.addressFa || 'بدون نشانی ثبت‌شده'}
@@ -1754,21 +2572,55 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
 
             {/* Connected Records & Detailed Ledger Table */}
             <div className="space-y-4 pt-2">
-              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-4">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 dark:border-slate-800 pt-4">
                 <div className="flex items-center gap-2">
-                  <FileCheck2 className="h-5 w-5 text-blue-600" />
-                  <h3 className="font-bold text-sm text-slate-900">
+                  <FileCheck2 className="h-5 w-5 text-blue-600 dark:text-blue-400" />
+                  <h3 className="font-bold text-sm text-slate-900 dark:text-slate-100">
                     صورت‌حساب تفصیلی (گردش بدهکار / بستانکار و مانده حساب)
                   </h3>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const isDebitTx = (rt: string) =>
+                        rt === 'SALE_INVOICE' ||
+                        rt === 'PAYMENT' ||
+                        rt === 'CCTV_PROJECT' ||
+                        rt === 'OPENING_DEBIT';
+                      const totDebit = filteredLedgerTxs.reduce(
+                        (a, t) => (isDebitTx(t.recordType) ? a + Number(t.amountIrr || 0) : a),
+                        0
+                      );
+                      const totCredit = filteredLedgerTxs.reduce(
+                        (a, t) => (!isDebitTx(t.recordType) ? a + Number(t.amountIrr || 0) : a),
+                        0
+                      );
+                      void printBalanceConfirmationSheet({
+                        companyName: foundationData.settings?.companyName || 'مجموعه تجاری',
+                        companyPhone: foundationData.settings?.phone || '',
+                        companyAddress: foundationData.settings?.addressFa || '',
+                        party: viewingPartyDetail,
+                        totalDebitIrr: totDebit,
+                        totalCreditIrr: totCredit,
+                        netBalanceIrr: totCredit - totDebit,
+                        dateFrom: ledgerStartDate,
+                        dateTo: ledgerEndDate,
+                        displayCurrency,
+                      });
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold transition-colors cursor-pointer"
+                  >
+                    <FileCheck2 className="h-3.5 w-3.5" />
+                    <span>تأییدیه مانده حساب (PDF)</span>
+                  </button>
                   <button
                     type="button"
                     onClick={() => handlePrintLedger(viewingPartyDetail, filteredLedgerTxs)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold transition-colors cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 text-xs font-bold transition-colors cursor-pointer"
                   >
-                    <Printer className="h-3.5 w-3.5 text-slate-700" />
+                    <Printer className="h-3.5 w-3.5 text-slate-700 dark:text-slate-300" />
                     <span>چاپ صورت‌حساب</span>
                   </button>
                   <button
@@ -1782,26 +2634,18 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
                 </div>
               </div>
 
-              {/* Filters Bar: Jalali Date Range & Search */}
-              <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 bg-slate-50 p-3 rounded-xl border border-slate-200 text-xs">
-                <div>
-                  <label className="block text-slate-500 mb-1 font-semibold flex items-center justify-between">
-                    <span>انتخاب شخص / طرف تجاری:</span>
-                    <button
-                      type="button"
-                      onClick={() => setIsCreateModalOpen(true)}
-                      className="text-[10px] text-blue-600 hover:text-blue-800 font-bold flex items-center gap-0.5 cursor-pointer"
-                      title="افزودن سریع شخص جدید"
-                    >
-                      <Plus className="w-3 h-3" />
-                      <span>شخص جدید</span>
-                    </button>
-                  </label>
-                  <div className="flex items-center gap-1.5">
+              {/* Filters Bar: Clean 2-Row Layout (No Overlap) */}
+              <div className="bg-slate-50 dark:bg-slate-800/60 p-3.5 rounded-xl border border-slate-200 dark:border-slate-700/80 text-xs space-y-3">
+                {/* Row 1: Party Selector + Quick Create */}
+                <div className="flex flex-wrap items-end gap-2.5">
+                  <div className="flex-1 min-w-[220px]">
+                    <label className="block text-slate-600 dark:text-slate-300 mb-1 font-bold">
+                      انتخاب شخص / طرف تجاری:
+                    </label>
                     <select
                       value={viewingPartyDetail.id}
                       onChange={(e) => handleViewPartyDetail(Number(e.target.value))}
-                      className="flex-1 rounded-lg border border-slate-300 bg-white p-1.5 text-xs font-semibold text-slate-900"
+                      className="w-full h-9 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 text-xs font-semibold text-slate-900 dark:text-slate-100 focus:border-blue-500 outline-hidden"
                     >
                       {parties.map((p) => (
                         <option key={p.id} value={p.id}>
@@ -1809,47 +2653,48 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
                         </option>
                       ))}
                     </select>
-                    <button
-                      type="button"
-                      onClick={() => setIsCreateModalOpen(true)}
-                      title="افزودن سریع شخص جدید"
-                      className="p-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-lg transition-colors cursor-pointer shrink-0"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                    </button>
                   </div>
+                  <button
+                    type="button"
+                    onClick={() => setIsCreateModalOpen(true)}
+                    className="h-9 px-3 rounded-lg bg-blue-50 dark:bg-blue-950/60 hover:bg-blue-100 dark:hover:bg-blue-900/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
+                    title="افزودن سریع شخص جدید"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>شخص جدید</span>
+                  </button>
                 </div>
-                <div>
-                  <label className="block text-slate-500 mb-1 font-semibold">از تاریخ (شمسی):</label>
-                  <input
-                    type="text"
-                    dir="ltr"
-                    value={ledgerStartDate}
-                    onChange={(e) => setLedgerStartDate(e.target.value)}
-                    className="w-full rounded-lg border border-slate-300 bg-white p-1.5 text-xs font-mono"
-                    placeholder="1404/01/01"
-                  />
-                </div>
-                <div>
-                  <label className="block text-slate-500 mb-1 font-semibold">تا تاریخ (شمسی):</label>
-                  <input
-                    type="text"
-                    dir="ltr"
-                    value={ledgerEndDate}
-                    onChange={(e) => setLedgerEndDate(e.target.value)}
-                    className="w-full rounded-lg border border-slate-300 bg-white p-1.5 text-xs font-mono"
-                    placeholder="1405/12/29"
-                  />
-                </div>
-                <div>
-                  <label className="block text-slate-500 mb-1 font-semibold">جستجو در شرح اسناد:</label>
-                  <input
-                    type="text"
-                    value={ledgerSearchQuery}
-                    onChange={(e) => setLedgerSearchQuery(e.target.value)}
-                    placeholder="شماره فاکتور، چک یا عنوان..."
-                    className="w-full rounded-lg border border-slate-300 bg-white p-1.5 text-xs text-slate-900"
-                  />
+
+                {/* Row 2: Jalali Date Range Pickers & Search */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+                  <div>
+                    <label className="block text-slate-600 dark:text-slate-300 mb-1 font-bold">از تاریخ (شمسی):</label>
+                    <JalaliDatePicker
+                      value={ledgerStartDate}
+                      onChange={setLedgerStartDate}
+                      placeholder="1404/01/01"
+                      className="h-9 py-1.5 rounded-lg"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-slate-600 dark:text-slate-300 mb-1 font-bold">تا تاریخ (شمسی):</label>
+                    <JalaliDatePicker
+                      value={ledgerEndDate}
+                      onChange={setLedgerEndDate}
+                      placeholder="1405/12/29"
+                      className="h-9 py-1.5 rounded-lg"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-slate-600 dark:text-slate-300 mb-1 font-bold">جستجو در شرح اسناد:</label>
+                    <input
+                      type="text"
+                      value={ledgerSearchQuery}
+                      onChange={(e) => setLedgerSearchQuery(e.target.value)}
+                      placeholder="شماره فاکتور، چک یا عنوان..."
+                      className="w-full h-9 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:border-blue-500 outline-hidden"
+                    />
+                  </div>
                 </div>
               </div>
 
@@ -1869,35 +2714,41 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
                 return (
                   <>
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-                      <div className="p-3 bg-blue-50 border border-blue-200 rounded-xl">
-                        <span className="text-blue-700 font-semibold block">مجموع گردش بدهکار:</span>
-                        <span className="text-base font-mono font-extrabold text-blue-950" dir="ltr">
-                          {irrToDisplayAmount(totalDebit, displayCurrency).toLocaleString('fa-IR')}{' '}
-                          <small className="text-[10px]">{currLabel}</small>
-                        </span>
+                      <div className="p-3 bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-900/70 rounded-xl">
+                        <span className="text-blue-700 dark:text-blue-300 font-semibold block mb-1">مجموع گردش بدهکار:</span>
+                        <div className="flex items-baseline gap-1.5 text-blue-950 dark:text-blue-100">
+                          <span className="text-base font-mono font-extrabold tabular-nums">
+                            {irrToDisplayAmount(totalDebit, displayCurrency).toLocaleString('fa-IR')}
+                          </span>
+                          <small className="text-[11px] font-bold">{currLabel}</small>
+                        </div>
                       </div>
-                      <div className="p-3 bg-purple-50 border border-purple-200 rounded-xl">
-                        <span className="text-purple-700 font-semibold block">مجموع گردش بستانکار:</span>
-                        <span className="text-base font-mono font-extrabold text-purple-950" dir="ltr">
-                          {irrToDisplayAmount(totalCredit, displayCurrency).toLocaleString('fa-IR')}{' '}
-                          <small className="text-[10px]">{currLabel}</small>
-                        </span>
+                      <div className="p-3 bg-purple-50 dark:bg-purple-950/40 border border-purple-200 dark:border-purple-900/70 rounded-xl">
+                        <span className="text-purple-700 dark:text-purple-300 font-semibold block mb-1">مجموع گردش بستانکار:</span>
+                        <div className="flex items-baseline gap-1.5 text-purple-950 dark:text-purple-100">
+                          <span className="text-base font-mono font-extrabold tabular-nums">
+                            {irrToDisplayAmount(totalCredit, displayCurrency).toLocaleString('fa-IR')}
+                          </span>
+                          <small className="text-[11px] font-bold">{currLabel}</small>
+                        </div>
                       </div>
-                      <div className={`p-3 border rounded-xl ${netBalance >= 0 ? 'bg-amber-50 border-amber-200 text-amber-950' : 'bg-emerald-50 border-emerald-200 text-emerald-950'}`}>
-                        <span className="font-semibold block">مانده نهایی حساب:</span>
-                        <span className="text-base font-mono font-extrabold" dir="ltr">
-                          {irrToDisplayAmount(Math.abs(netBalance), displayCurrency).toLocaleString('fa-IR')}{' '}
-                          <small className="text-[10px]">
-                            {currLabel} ({netBalance >= 0 ? 'بدهکار' : 'بستانکار'})
+                      <div className={`p-3 border rounded-xl ${netBalance > 0 ? 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-900/70 text-rose-950 dark:text-rose-100' : netBalance < 0 ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-900/70 text-emerald-950 dark:text-emerald-100' : 'bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100'}`}>
+                        <span className="font-semibold block mb-1">مانده نهایی حساب:</span>
+                        <div className="flex items-baseline gap-1.5">
+                          <span className="text-base font-mono font-extrabold tabular-nums">
+                            {irrToDisplayAmount(Math.abs(netBalance), displayCurrency).toLocaleString('fa-IR')}
+                          </span>
+                          <small className="text-[11px] font-bold">
+                            {currLabel} ({netBalance > 0 ? 'بدهکار' : netBalance < 0 ? 'بستانکار' : 'بی‌حساب'})
                           </small>
-                        </span>
+                        </div>
                       </div>
                     </div>
 
-                    {/* Table with Debit / Credit Columns */}
-                    <div className="rounded-xl border border-slate-200 overflow-hidden">
+                    {/* Table with Debit / Credit / Actions Columns */}
+                    <div className="rounded-xl border border-slate-200 dark:border-slate-700/80 overflow-x-auto">
                       <table className="w-full text-right text-xs">
-                        <thead className="bg-slate-100 border-b border-slate-200 text-slate-700 font-bold">
+                        <thead className="bg-slate-100 dark:bg-slate-800 border-b border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 font-bold">
                           <tr>
                             <th className="py-2.5 px-3">نوع سند</th>
                             <th className="py-2.5 px-3">شماره مرجع</th>
@@ -1905,12 +2756,13 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
                             <th className="py-2.5 px-3 text-left">بدهکار ({currLabel})</th>
                             <th className="py-2.5 px-3 text-left">بستانکار ({currLabel})</th>
                             <th className="py-2.5 px-3 text-center">تاریخ</th>
+                            <th className="py-2.5 px-3 text-center">عملیات</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-slate-100">
+                        <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                           {txs.length === 0 ? (
                             <tr>
-                              <td colSpan={6} className="py-6 text-center text-slate-500">
+                              <td colSpan={7} className="py-6 text-center text-slate-500 dark:text-slate-400">
                                 هیچ سند یا تراکنشی بر اساس فیلترهای انتخابی یافت نشد.
                               </td>
                             </tr>
@@ -1921,32 +2773,64 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
                               const creditVal = !isDebit ? tx.amountIrr : 0;
 
                               return (
-                                <tr key={tx.id} className="hover:bg-slate-50/70">
-                                  <td className="py-2.5 px-3 font-semibold">
-                                    {tx.recordType === 'SALE_INVOICE' && <span className="text-blue-700">📑 فاکتور فروش</span>}
-                                    {tx.recordType === 'PURCHASE_INVOICE' && <span className="text-purple-700">📦 فاکتور خرید</span>}
-                                    {tx.recordType === 'RECEIPT' && <span className="text-emerald-700">💳 دریافت / تسویه</span>}
-                                    {tx.recordType === 'PAYMENT' && <span className="text-red-700">💸 پرداخت / حواله</span>}
-                                    {tx.recordType === 'CCTV_PROJECT' && <span className="text-amber-800">📹 پروژه دوربین</span>}
-                                    {tx.recordType === 'OPENING_DEBIT' && <span className="text-blue-800">📌 مانده افتتاحیه (بدهکار)</span>}
-                                    {tx.recordType === 'OPENING_CREDIT' && <span className="text-purple-800">📌 مانده افتتاحیه (بستانکار)</span>}
-                                    {tx.recordType === 'INSTALLATION_CREDIT' && <span className="text-emerald-700">🛠️ اجرت نصب و خدمات فنی</span>}
+                                <tr key={tx.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/50">
+                                  <td className="py-2.5 px-3 font-semibold whitespace-nowrap">
+                                    {tx.recordType === 'SALE_INVOICE' && <span className="text-blue-700 dark:text-blue-400">📑 فاکتور فروش</span>}
+                                    {tx.recordType === 'PURCHASE_INVOICE' && <span className="text-purple-700 dark:text-purple-400">📦 فاکتور خرید</span>}
+                                    {tx.recordType === 'RECEIPT' && <span className="text-emerald-700 dark:text-emerald-400">💳 دریافت / تسویه</span>}
+                                    {tx.recordType === 'PAYMENT' && <span className="text-red-700 dark:text-red-400">💸 پرداخت / حواله</span>}
+                                    {tx.recordType === 'CCTV_PROJECT' && <span className="text-amber-800 dark:text-amber-400">📹 پروژه دوربین</span>}
+                                    {tx.recordType === 'OPENING_DEBIT' && <span className="text-blue-800 dark:text-blue-300">📌 مانده افتتاحیه (بدهکار)</span>}
+                                    {tx.recordType === 'OPENING_CREDIT' && <span className="text-purple-800 dark:text-purple-300">📌 مانده افتتاحیه (بستانکار)</span>}
+                                    {tx.recordType === 'INSTALLATION_CREDIT' && <span className="text-emerald-700 dark:text-emerald-400">🛠️ اجرت نصب و خدمات فنی</span>}
+                                    {tx.recordType === 'INSTALLMENT_PLAN' && <span className="text-indigo-700 dark:text-indigo-400">🗓️ طرح اقساطی</span>}
                                   </td>
-                                  <td className="py-2.5 px-3 font-mono font-bold text-slate-900" dir="ltr">
+                                  <td className="py-2.5 px-3 font-mono font-bold text-slate-900 dark:text-slate-100 whitespace-nowrap" dir="ltr">
                                     {tx.referenceNumber}
                                   </td>
                                   <td className="py-2.5 px-3">
-                                    <div className="font-medium text-slate-900">{tx.titleFa}</div>
-                                    {tx.notesFa && <div className="text-[11px] text-slate-500">{tx.notesFa}</div>}
+                                    <div className="font-medium text-slate-900 dark:text-slate-100">{tx.titleFa}</div>
+                                    {tx.notesFa && <div className="text-[11px] text-slate-500 dark:text-slate-400">{tx.notesFa}</div>}
                                   </td>
-                                  <td className="py-2.5 px-3 font-mono font-bold text-blue-900 text-left" dir="ltr">
+                                  <td className="py-2.5 px-3 font-mono font-bold text-blue-900 dark:text-blue-300 text-left whitespace-nowrap tabular-nums" dir="ltr">
                                     {debitVal > 0 ? irrToDisplayAmount(debitVal, displayCurrency).toLocaleString('fa-IR') : '—'}
                                   </td>
-                                  <td className="py-2.5 px-3 font-mono font-bold text-purple-900 text-left" dir="ltr">
+                                  <td className="py-2.5 px-3 font-mono font-bold text-purple-900 dark:text-purple-300 text-left whitespace-nowrap tabular-nums" dir="ltr">
                                     {creditVal > 0 ? irrToDisplayAmount(creditVal, displayCurrency).toLocaleString('fa-IR') : '—'}
                                   </td>
-                                  <td className="py-2.5 px-3 font-mono text-slate-600 text-center" dir="ltr">
+                                  <td className="py-2.5 px-3 font-mono text-slate-600 dark:text-slate-300 text-center whitespace-nowrap tabular-nums" dir="ltr">
                                     {tx.dateJalali}
+                                  </td>
+                                  <td className="py-2.5 px-3 text-center whitespace-nowrap">
+                                    <div className="inline-flex items-center gap-1">
+                                      <button
+                                        type="button"
+                                        onClick={() => setViewingLedgerTx(tx)}
+                                        className="p-1.5 rounded-lg text-slate-600 dark:text-slate-300 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/60 transition-colors cursor-pointer"
+                                        title="نمایش جزئیات سند"
+                                      >
+                                        <Eye className="w-3.5 h-3.5" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleOpenEditLedgerTx(tx)}
+                                        className="p-1.5 rounded-lg text-slate-600 dark:text-slate-300 hover:text-amber-600 dark:hover:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/60 transition-colors cursor-pointer"
+                                        title="ویرایش سند"
+                                      >
+                                        <Edit2 className="w-3.5 h-3.5" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setDeleteLedgerError(null);
+                                          setLedgerTxToDelete(tx);
+                                        }}
+                                        className="p-1.5 rounded-lg text-slate-500 dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/60 transition-colors cursor-pointer"
+                                        title="حذف سند و اصلاح مانده حساب"
+                                      >
+                                        <Trash2 className="w-3.5 h-3.5" />
+                                      </button>
+                                    </div>
                                   </td>
                                 </tr>
                               );
@@ -1961,11 +2845,11 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
             </div>
 
             {/* Close Button */}
-            <div className="flex justify-end pt-3 border-t border-slate-200">
+            <div className="flex justify-end pt-3 border-t border-slate-200 dark:border-slate-800">
               <button
                 type="button"
                 onClick={() => setViewingPartyDetail(null)}
-                className="rounded-lg bg-slate-900 text-white px-5 py-2 text-xs font-semibold hover:bg-slate-800"
+                className="rounded-lg bg-slate-900 dark:bg-slate-700 text-white px-5 py-2 text-xs font-semibold hover:bg-slate-800 dark:hover:bg-slate-600 cursor-pointer"
               >
                 بستن پرونده
               </button>
@@ -1978,17 +2862,17 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
       {/* 3. ATTACH NEW TRANSACTION MODAL                                       */}
       {/* ===================================================================== */}
       {isAttachRecordOpen && viewingPartyDetail && (
-        <div className="fixed inset-0 z-60 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
-          <div className="relative w-full max-w-lg rounded-2xl border border-slate-200 bg-white shadow-2xl p-6 space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-              <h3 className="font-bold text-sm text-slate-900 flex items-center gap-2">
-                <Plus className="h-4 w-4 text-emerald-600" />
+        <div className="fixed inset-0 z-60 flex items-center justify-center bg-slate-900/60 dark:bg-slate-950/75 backdrop-blur-xs p-4">
+          <div className="relative w-full max-w-lg rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xl p-6 space-y-4 text-slate-900 dark:text-slate-100">
+            <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
+              <h3 className="font-bold text-sm text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                <Plus className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
                 <span>اتصال سند جدید به پرونده «{viewingPartyDetail.fullName}»</span>
               </h3>
               <button
                 type="button"
                 onClick={() => setIsAttachRecordOpen(false)}
-                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -1996,15 +2880,15 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
 
             {/* Modal Error Alert Banner */}
             {modalError && (
-              <div className="rounded-xl border border-red-300 bg-red-50 p-3 text-xs text-red-950 font-bold flex items-center justify-between shadow-xs">
+              <div className="rounded-xl border border-red-300 dark:border-red-800 bg-red-50 dark:bg-red-950/40 p-3 text-xs text-red-950 dark:text-red-200 font-bold flex items-center justify-between shadow-xs">
                 <div className="flex items-center gap-2">
-                  <AlertTriangle className="h-4 w-4 text-red-600 shrink-0" />
+                  <AlertTriangle className="h-4 w-4 text-red-600 dark:text-red-400 shrink-0" />
                   <span>{modalError}</span>
                 </div>
                 <button
                   type="button"
                   onClick={() => setModalError(null)}
-                  className="text-red-700 underline text-[11px] font-semibold hover:no-underline"
+                  className="text-red-700 dark:text-red-300 underline text-[11px] font-semibold hover:no-underline cursor-pointer"
                 >
                   بستن
                 </button>
@@ -2013,7 +2897,7 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
 
             <form onSubmit={handleAttachTransactionSubmit} className="space-y-3 text-xs">
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">نوع سند</label>
+                <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">نوع سند</label>
                 <select
                   value={newTxForm.recordType}
                   onChange={(e) =>
@@ -2022,7 +2906,7 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
                       recordType: e.target.value as any,
                     })
                   }
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900"
+                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs text-slate-900 dark:text-slate-100"
                 >
                   <option value="SALE_INVOICE">فاکتور فروش (Sale Invoice)</option>
                   <option value="PURCHASE_INVOICE">فاکتور خرید (Purchase Invoice)</option>
@@ -2033,7 +2917,7 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
               </div>
 
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">شماره مرجع یا فاکتور</label>
+                <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">شماره مرجع یا فاکتور</label>
                 <input
                   type="text"
                   required
@@ -2041,25 +2925,25 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
                   value={newTxForm.referenceNumber}
                   onChange={(e) => setNewTxForm({ ...newTxForm, referenceNumber: e.target.value })}
                   placeholder="INV-1405-1025"
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-mono text-slate-900"
+                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs font-mono text-slate-900 dark:text-slate-100"
                 />
               </div>
 
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">عنوان و شرح سند</label>
+                <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">عنوان و شرح سند</label>
                 <input
                   type="text"
                   required
                   value={newTxForm.titleFa}
                   onChange={(e) => setNewTxForm({ ...newTxForm, titleFa: e.target.value })}
                   placeholder="مثال: فروش ۸ دستگاه دوربین IP داهوا و هارد بنفش"
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900"
+                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs text-slate-900 dark:text-slate-100"
                 />
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">مبلغ سند ({currLabel})</label>
+                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">مبلغ سند ({currLabel})</label>
                   <PriceInput
                     required
                     value={irrToDisplayAmount(Number(newTxForm.amountIrr || 0), displayCurrency)}
@@ -2074,48 +2958,46 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
                     unit={currLabel}
                   />
                   {Number(newTxForm.amountIrr || 0) > 0 && (
-                    <p className="text-[10px] text-slate-500 mt-1 font-mono">
+                    <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-1 font-mono">
                       معادل {formatCounterUnitEquivalent(Number(newTxForm.amountIrr || 0), displayCurrency)}
                     </p>
                   )}
                 </div>
 
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">تاریخ جلالی</label>
-                  <input
-                    type="text"
-                    required
-                    dir="ltr"
+                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">تاریخ جلالی</label>
+                  <JalaliDatePicker
                     value={newTxForm.dateJalali}
-                    onChange={(e) => setNewTxForm({ ...newTxForm, dateJalali: e.target.value })}
+                    onChange={(val) => setNewTxForm({ ...newTxForm, dateJalali: val })}
                     placeholder="1405/01/25"
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-mono text-slate-900"
+                    required
+                    className="rounded-lg py-2"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">یادداشت سند</label>
+                <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">یادداشت سند</label>
                 <textarea
                   rows={2}
                   value={newTxForm.notesFa}
                   onChange={(e) => setNewTxForm({ ...newTxForm, notesFa: e.target.value })}
                   placeholder="جزئیات فنی یا شرایط پرداخت..."
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900"
+                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs text-slate-900 dark:text-slate-100"
                 />
               </div>
 
-              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200">
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
                 <button
                   type="button"
                   onClick={() => setIsAttachRecordOpen(false)}
-                  className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700"
+                  className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-4 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer"
                 >
                   انصراف
                 </button>
                 <button
                   type="submit"
-                  className="rounded-lg bg-emerald-700 px-5 py-2 text-xs font-bold text-white hover:bg-emerald-800"
+                  className="rounded-lg bg-emerald-700 px-5 py-2 text-xs font-bold text-white hover:bg-emerald-800 cursor-pointer"
                 >
                   ثبت و اتصال به پرونده
                 </button>
@@ -2125,8 +3007,8 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
         </div>
       )}
 
-      {/* GOLD COLLEAGUE TRADE MODAL */}
-      {viewingPartyDetail && (
+      {/* GOLD COLLEAGUE TRADE MODAL (GOLD_JEWELRY only) */}
+      {isGoldIndustry && viewingPartyDetail && (
         <GoldColleagueTradeModal
           isOpen={isGoldTradeModalOpen}
           onClose={() => setIsGoldTradeModalOpen(false)}
@@ -2144,19 +3026,19 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
 
       {/* QUICK SETTLEMENT MODAL (تسویه حساب فوری طرف تجاری: پوز، چک، سند بانکی، اقساط، نقد) */}
       {settlingParty && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 overflow-y-auto">
-          <div className="w-full max-w-xl rounded-2xl bg-white shadow-2xl border border-slate-200 overflow-hidden my-6">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 dark:bg-slate-950/75 p-4 overflow-y-auto backdrop-blur-xs">
+          <div className="w-full max-w-xl rounded-2xl bg-white dark:bg-slate-900 shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden my-6 text-slate-900 dark:text-slate-100">
             {/* Modal Header */}
-            <div className="flex items-center justify-between border-b border-slate-200 bg-linear-to-r from-emerald-50 to-teal-50 px-6 py-4">
+            <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 bg-linear-to-r from-emerald-50 to-teal-50 dark:from-emerald-950/50 dark:to-teal-950/40 px-6 py-4">
               <div className="flex items-center gap-2.5">
                 <div className="p-2 rounded-xl bg-emerald-600 text-white shadow-xs">
                   <Wallet className="h-5 w-5" />
                 </div>
                 <div>
-                  <h3 className="text-sm font-extrabold text-slate-900">
+                  <h3 className="text-sm font-extrabold text-slate-900 dark:text-slate-100">
                     تسویه حساب طرف تجاری
                   </h3>
-                  <p className="text-xs text-slate-600 mt-0.5">
+                  <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
                     {settlingParty.fullName || settlingParty.companyTitle} (کد: {settlingParty.partyCode})
                   </p>
                 </div>
@@ -2164,7 +3046,7 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
               <button
                 type="button"
                 onClick={() => setSettlingParty(null)}
-                className="rounded-lg p-1.5 text-slate-400 hover:bg-white hover:text-slate-600"
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-white dark:hover:bg-slate-800 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -2172,15 +3054,15 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
 
             {/* Modal Error Alert Banner */}
             {modalError && (
-              <div className="mx-6 mt-4 rounded-xl border border-red-300 bg-red-50 p-3 text-xs text-red-950 font-bold flex items-center justify-between shadow-xs">
+              <div className="mx-6 mt-4 rounded-xl border border-red-300 dark:border-red-800 bg-red-50 dark:bg-red-950/40 p-3 text-xs text-red-950 dark:text-red-200 font-bold flex items-center justify-between shadow-xs">
                 <div className="flex items-center gap-2">
-                  <AlertTriangle className="h-4 w-4 text-red-600 shrink-0" />
+                  <AlertTriangle className="h-4 w-4 text-red-600 dark:text-red-400 shrink-0" />
                   <span>{modalError}</span>
                 </div>
                 <button
                   type="button"
                   onClick={() => setModalError(null)}
-                  className="text-red-700 underline text-[11px] font-semibold hover:no-underline"
+                  className="text-red-700 dark:text-red-300 underline text-[11px] font-semibold hover:no-underline cursor-pointer"
                 >
                   بستن
                 </button>
@@ -2189,21 +3071,21 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
 
             {/* Current Balance Notice */}
             <div className="px-6 pt-4">
-              <div className="flex items-center justify-between p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs">
-                <span className="font-semibold text-slate-700">مانده حساب ثبت‌شده در سیستم:</span>
-                <div className="font-mono font-extrabold text-sm flex items-center gap-1.5">
+              <div className="flex items-center justify-between p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80 text-xs">
+                <span className="font-semibold text-slate-700 dark:text-slate-300">مانده حساب ثبت‌شده در سیستم:</span>
+                <div className="font-mono font-extrabold text-sm flex items-center gap-1.5 tabular-nums">
                   <span
                     className={
                       (settlingParty.transactionsSummary?.netBalanceIrr || 0) > 0
-                        ? 'text-emerald-700'
+                        ? 'text-emerald-700 dark:text-emerald-400'
                         : (settlingParty.transactionsSummary?.netBalanceIrr || 0) < 0
-                        ? 'text-red-700'
-                        : 'text-slate-600'
+                        ? 'text-red-700 dark:text-red-400'
+                        : 'text-slate-600 dark:text-slate-300'
                     }
                   >
                     {formatIrrDisplay(Math.abs(settlingParty.transactionsSummary?.netBalanceIrr || 0), displayCurrency)}
                   </span>
-                  <span className="text-[11px] font-sans font-bold px-2 py-0.5 rounded-full bg-white border border-slate-300">
+                  <span className="text-[11px] font-sans font-bold px-2 py-0.5 rounded-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200">
                     {(settlingParty.transactionsSummary?.netBalanceIrr || 0) > 0
                       ? 'بستانکار (طلبکار از ما)'
                       : (settlingParty.transactionsSummary?.netBalanceIrr || 0) < 0
@@ -2218,7 +3100,7 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
             <form onSubmit={handleSaveSettlementSubmit} className="p-6 space-y-4 text-xs">
               {/* Transaction Direction */}
               <div>
-                <label className="block font-bold text-slate-700 mb-1.5">
+                <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1.5">
                   نوع عملیات تسویه <span className="text-red-500">*</span>
                 </label>
                 <div className="grid grid-cols-2 gap-3">
@@ -2228,7 +3110,7 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
                     className={`py-2.5 px-3 rounded-xl border text-center font-bold transition-all cursor-pointer ${
                       settleForm.txType === 'RECEIPT'
                         ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm ring-2 ring-emerald-500/20'
-                        : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                        : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700'
                     }`}
                   >
                     دریافت وجه از شخص (ورودی خزانه)
@@ -2239,7 +3121,7 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
                     className={`py-2.5 px-3 rounded-xl border text-center font-bold transition-all cursor-pointer ${
                       settleForm.txType === 'PAYMENT'
                         ? 'bg-rose-600 text-white border-rose-600 shadow-sm ring-2 ring-rose-500/20'
-                        : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                        : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700'
                     }`}
                   >
                     پرداخت وجه به شخص (خروجی خزانه)
@@ -2249,7 +3131,7 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
 
               {/* Payment Method Selector */}
               <div>
-                <label className="block font-bold text-slate-700 mb-1.5">
+                <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1.5">
                   روش تسویه و پرداخت <span className="text-red-500">*</span>
                 </label>
                 <div className="grid grid-cols-5 gap-1.5">
@@ -2272,7 +3154,7 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
                       className={`py-2 px-1 rounded-lg border text-center font-bold text-[11px] transition-all cursor-pointer ${
                         settleForm.paymentMethod === m.id
                           ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
-                          : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                          : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
                       }`}
                     >
                       {m.label}
@@ -2284,7 +3166,7 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
               {/* Amount & Date */}
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">
+                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
                     مبلغ تسویه ({currLabel}) <span className="text-red-500">*</span>
                   </label>
                   <PriceInput
@@ -2297,11 +3179,11 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
                       })
                     }
                     placeholder={`مبلغ به ${currLabel}`}
-                    className="w-full font-bold text-slate-900"
+                    className="w-full font-bold text-slate-900 dark:text-slate-100"
                     unit={currLabel}
                   />
                   {Number(settleForm.amountIrr) > 0 && (
-                    <p className="text-[10px] text-slate-500 mt-1 font-sans">
+                    <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-1 font-sans">
                       معادل: {formatCounterUnitEquivalent(Number(settleForm.amountIrr), displayCurrency)}
                     </p>
                   )}
@@ -2320,14 +3202,14 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
               {/* Conditional Method Fields */}
               {/* 1. POS */}
               {settleForm.paymentMethod === 'POS' && (
-                <div className="p-3 bg-blue-50/60 rounded-xl border border-blue-200 space-y-3">
+                <div className="p-3 bg-blue-50/60 dark:bg-blue-950/30 rounded-xl border border-blue-200 dark:border-blue-900/70 space-y-3">
                   <div className="grid grid-cols-2 gap-3">
                     <div>
-                      <label className="block font-semibold text-blue-950 mb-1">حساب بانکی کارتخوان</label>
+                      <label className="block font-semibold text-blue-950 dark:text-blue-200 mb-1">حساب بانکی کارتخوان</label>
                       <select
                         value={settleForm.bankAccountId}
                         onChange={(e) => setSettleForm({ ...settleForm, bankAccountId: Number(e.target.value) })}
-                        className="w-full rounded-lg border border-blue-300 bg-white px-2.5 py-1.5 text-xs text-slate-900"
+                        className="w-full rounded-lg border border-blue-300 dark:border-blue-800 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100"
                       >
                         {(foundationData.bankAccounts || []).map((ba) => (
                           <option key={ba.id} value={ba.id}>
@@ -2337,14 +3219,14 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
                       </select>
                     </div>
                     <div>
-                      <label className="block font-semibold text-blue-950 mb-1">شماره ارجاع / پیگیری پوز</label>
+                      <label className="block font-semibold text-blue-950 dark:text-blue-200 mb-1">شماره ارجاع / پیگیری پوز</label>
                       <input
                         type="text"
                         dir="ltr"
                         value={settleForm.referenceNumber}
                         onChange={(e) => setSettleForm({ ...settleForm, referenceNumber: e.target.value })}
                         placeholder="مثال: 98124018"
-                        className="w-full rounded-lg border border-blue-300 bg-white px-2.5 py-1.5 text-xs font-mono text-slate-900"
+                        className="w-full rounded-lg border border-blue-300 dark:border-blue-800 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs font-mono text-slate-900 dark:text-slate-100"
                       />
                     </div>
                   </div>
@@ -2353,8 +3235,8 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
 
               {/* 2. CHEQUE */}
               {settleForm.paymentMethod === 'CHEQUE' && (
-                <div className="p-3 bg-amber-50/60 rounded-xl border border-amber-200 space-y-3">
-                  <div className="text-[11px] text-amber-900 font-semibold flex items-center justify-between gap-2">
+                <div className="p-3 bg-amber-50/60 dark:bg-amber-950/30 rounded-xl border border-amber-200 dark:border-amber-900/70 space-y-3">
+                  <div className="text-[11px] text-amber-900 dark:text-amber-200 font-semibold flex items-center justify-between gap-2">
                     <span>چک صیادی بدون بررسی موجودی بانک ثبت شده و مستقیماً روی مانده حساب و فاکتورها اعمال می‌شود.</span>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -2366,35 +3248,35 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
                       />
                     </div>
                     <div>
-                      <label className="block font-semibold text-amber-950 mb-1">نام بانک صادرکننده (اختیاری)</label>
+                      <label className="block font-semibold text-amber-950 dark:text-amber-200 mb-1">نام بانک صادرکننده (اختیاری)</label>
                       <input
                         type="text"
                         value={settleForm.bankNameFa}
                         onChange={(e) => setSettleForm({ ...settleForm, bankNameFa: e.target.value })}
                         placeholder="مثلاً: بانک ملت"
-                        className="w-full rounded-lg border border-amber-300 bg-white px-2.5 py-2 text-xs text-slate-900"
+                        className="w-full rounded-lg border border-amber-300 dark:border-amber-800 bg-white dark:bg-slate-950 px-2.5 py-2 text-xs text-slate-900 dark:text-slate-100"
                       />
                     </div>
                     <div>
-                      <label className="block font-semibold text-amber-950 mb-1">شماره حساب (اختیاری)</label>
+                      <label className="block font-semibold text-amber-950 dark:text-amber-200 mb-1">شماره حساب (اختیاری)</label>
                       <input
                         type="text"
                         dir="ltr"
                         value={settleForm.accountNumber}
                         onChange={(e) => setSettleForm({ ...settleForm, accountNumber: e.target.value })}
                         placeholder="مثلاً: 1234567890"
-                        className="w-full rounded-lg border border-amber-300 bg-white px-2.5 py-2 text-xs font-mono text-slate-900"
+                        className="w-full rounded-lg border border-amber-300 dark:border-amber-800 bg-white dark:bg-slate-950 px-2.5 py-2 text-xs font-mono text-slate-900 dark:text-slate-100"
                       />
                     </div>
                     <div>
-                      <label className="block font-semibold text-amber-950 mb-1">شماره صیادی ۱۶ رقمی (اختیاری)</label>
+                      <label className="block font-semibold text-amber-950 dark:text-amber-200 mb-1">شماره صیادی ۱۶ رقمی (اختیاری)</label>
                       <input
                         type="text"
                         dir="ltr"
                         value={settleForm.chequeNumber}
                         onChange={(e) => setSettleForm({ ...settleForm, chequeNumber: e.target.value })}
                         placeholder="در صورت خالی بودن خودکار ثبت می‌شود"
-                        className="w-full rounded-lg border border-amber-300 bg-white px-2.5 py-2 text-xs font-mono text-slate-900"
+                        className="w-full rounded-lg border border-amber-300 dark:border-amber-800 bg-white dark:bg-slate-950 px-2.5 py-2 text-xs font-mono text-slate-900 dark:text-slate-100"
                       />
                     </div>
                   </div>
@@ -2403,14 +3285,14 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
 
               {/* 3. BANK_TRANSFER */}
               {settleForm.paymentMethod === 'BANK_TRANSFER' && (
-                <div className="p-3 bg-purple-50/60 rounded-xl border border-purple-200 space-y-3">
+                <div className="p-3 bg-purple-50/60 dark:bg-purple-950/30 rounded-xl border border-purple-200 dark:border-purple-900/70 space-y-3">
                   <div className="grid grid-cols-2 gap-3">
                     <div>
-                      <label className="block font-semibold text-purple-950 mb-1">حساب بانکی مبدأ/مقصد</label>
+                      <label className="block font-semibold text-purple-950 dark:text-purple-200 mb-1">حساب بانکی مبدأ/مقصد</label>
                       <select
                         value={settleForm.bankAccountId}
                         onChange={(e) => setSettleForm({ ...settleForm, bankAccountId: Number(e.target.value) })}
-                        className="w-full rounded-lg border border-purple-300 bg-white px-2.5 py-1.5 text-xs text-slate-900"
+                        className="w-full rounded-lg border border-purple-300 dark:border-purple-800 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100"
                       >
                         {(foundationData.bankAccounts || []).map((ba) => (
                           <option key={ba.id} value={ba.id}>
@@ -2420,14 +3302,14 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
                       </select>
                     </div>
                     <div>
-                      <label className="block font-semibold text-purple-950 mb-1">شماره سند / پیگیری پایا-ساتنا</label>
+                      <label className="block font-semibold text-purple-950 dark:text-purple-200 mb-1">شماره سند / پیگیری پایا-ساتنا</label>
                       <input
                         type="text"
                         dir="ltr"
                         value={settleForm.referenceNumber}
                         onChange={(e) => setSettleForm({ ...settleForm, referenceNumber: e.target.value })}
                         placeholder="مثال: TRF-889104"
-                        className="w-full rounded-lg border border-purple-300 bg-white px-2.5 py-1.5 text-xs font-mono text-slate-900"
+                        className="w-full rounded-lg border border-purple-300 dark:border-purple-800 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs font-mono text-slate-900 dark:text-slate-100"
                       />
                     </div>
                   </div>
@@ -2436,14 +3318,14 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
 
               {/* 4. INSTALLMENT */}
               {settleForm.paymentMethod === 'INSTALLMENT' && (
-                <div className="p-3 bg-indigo-50/60 rounded-xl border border-indigo-200 space-y-3">
+                <div className="p-3 bg-indigo-50/60 dark:bg-indigo-950/30 rounded-xl border border-indigo-200 dark:border-indigo-900/70 space-y-3">
                   <div className="grid grid-cols-2 gap-3">
                     <div>
-                      <label className="block font-semibold text-indigo-950 mb-1">تعداد اقساط ماهانه</label>
+                      <label className="block font-semibold text-indigo-950 dark:text-indigo-200 mb-1">تعداد اقساط ماهانه</label>
                       <select
                         value={settleForm.installmentCount}
                         onChange={(e) => setSettleForm({ ...settleForm, installmentCount: Number(e.target.value) })}
-                        className="w-full rounded-lg border border-indigo-300 bg-white px-2.5 py-1.5 text-xs text-slate-900"
+                        className="w-full rounded-lg border border-indigo-300 dark:border-indigo-800 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100"
                       >
                         <option value={2}>۲ قسط ماهانه</option>
                         <option value={3}>۳ قسط ماهانه</option>
@@ -2454,8 +3336,8 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
                       </select>
                     </div>
                     <div>
-                      <label className="block font-semibold text-indigo-950 mb-1">مبلغ هر قسط تقریبی</label>
-                      <div className="p-2 rounded bg-white border border-indigo-300 font-mono font-bold text-slate-800">
+                      <label className="block font-semibold text-indigo-950 dark:text-indigo-200 mb-1">مبلغ هر قسط تقریبی</label>
+                      <div className="p-2 rounded bg-white dark:bg-slate-950 border border-indigo-300 dark:border-indigo-800 font-mono font-bold text-slate-800 dark:text-slate-100 tabular-nums">
                         {settleForm.amountIrr && Number(settleForm.amountIrr) > 0
                           ? formatIrrDisplay(
                               Math.round(Number(settleForm.amountIrr) / (settleForm.installmentCount || 1)),
@@ -2470,12 +3352,12 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
 
               {/* 5. CASH */}
               {settleForm.paymentMethod === 'CASH' && (
-                <div className="p-3 bg-emerald-50/60 rounded-xl border border-emerald-200">
-                  <label className="block font-semibold text-emerald-950 mb-1">صندوق دریافت/پرداخت نقدی</label>
+                <div className="p-3 bg-emerald-50/60 dark:bg-emerald-950/30 rounded-xl border border-emerald-200 dark:border-emerald-900/70">
+                  <label className="block font-semibold text-emerald-950 dark:text-emerald-200 mb-1">صندوق دریافت/پرداخت نقدی</label>
                   <select
                     value={settleForm.cashBoxId}
                     onChange={(e) => setSettleForm({ ...settleForm, cashBoxId: Number(e.target.value) })}
-                    className="w-full rounded-lg border border-emerald-300 bg-white px-2.5 py-1.5 text-xs text-slate-900"
+                    className="w-full rounded-lg border border-emerald-300 dark:border-emerald-800 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100"
                   >
                     {(foundationData.cashBoxes || []).map((cb) => (
                       <option key={cb.id} value={cb.id}>
@@ -2488,28 +3370,28 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
 
               {/* Description */}
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">شرح و بابت تسویه</label>
+                <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">شرح و بابت تسویه</label>
                 <input
                   type="text"
                   value={settleForm.descriptionFa}
                   onChange={(e) => setSettleForm({ ...settleForm, descriptionFa: e.target.value })}
                   placeholder="مثال: تسویه فاکتور خرید یا مانده بدهی..."
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:ring-2 focus:ring-blue-500"
+                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:ring-2 focus:ring-blue-500"
                 />
               </div>
 
               {/* Actions */}
-              <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-200">
+              <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-200 dark:border-slate-800">
                 <button
                   type="button"
                   onClick={() => setSettlingParty(null)}
-                  className="rounded-xl border border-slate-300 bg-white px-4 py-2 font-bold text-slate-700 hover:bg-slate-50 transition-colors"
+                  className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-4 py-2 font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors cursor-pointer"
                 >
                   انصراف
                 </button>
                 <button
                   type="submit"
-                  className="rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white px-6 py-2 font-bold shadow-md transition-colors flex items-center gap-2"
+                  className="rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white px-6 py-2 font-bold shadow-md transition-colors flex items-center gap-2 cursor-pointer"
                 >
                   <Wallet className="h-4 w-4" />
                   <span>ثبت و صدور سند تسویه</span>
@@ -2535,6 +3417,472 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
         onClose={() => {
           setPartyToDelete(null);
           setDeleteError(null);
+        }}
+      />
+
+      {/* VIEW LEDGER TRANSACTION & FULL LINKED SOURCE DOCUMENT MODAL */}
+      {viewingLedgerTx && (() => {
+        const linkedSource = resolveLedgerSourceDocument(viewingLedgerTx, viewingPartyDetail?.id);
+        const editButtonLabel =
+          linkedSource?.kind === 'SALES_INVOICE'
+            ? linkedSource.isWageLink
+              ? 'ویرایش فاکتور فروش و اجرت نصاب'
+              : 'ویرایش کامل فاکتور فروش'
+            : linkedSource?.kind === 'PURCHASE_INVOICE'
+            ? 'ویرایش کامل فاکتور خرید'
+            : linkedSource?.kind === 'INSTALLATION_JOB'
+            ? 'ویرایش کامل سفارش نصب و اجرت'
+            : linkedSource?.kind === 'TREASURY_CHEQUE'
+            ? 'ویرایش کامل چک صیادی'
+            : linkedSource?.kind === 'TREASURY_TX'
+            ? 'ویرایش کامل دریافت / پرداخت'
+            : 'ویرایش سند';
+
+        return (
+          <div className="fixed inset-0 z-70 flex items-center justify-center bg-slate-900/60 dark:bg-slate-950/75 backdrop-blur-xs p-4 overflow-y-auto">
+            <div className="relative w-full max-w-2xl rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xl p-6 space-y-4 my-8 max-h-[90vh] overflow-y-auto text-slate-900 dark:text-slate-100">
+              <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
+                <h3 className="font-black text-sm text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                  <Eye className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+                  <span>جزئیات کامل سند در گردش حساب</span>
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setViewingLedgerTx(null)}
+                  className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              {/* Base Transaction Info */}
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs bg-slate-50 dark:bg-slate-800/60 p-4 rounded-xl border border-slate-200 dark:border-slate-700/80">
+                <div>
+                  <span className="text-slate-500 dark:text-slate-400 block">شماره مرجع:</span>
+                  <span className="font-mono font-bold text-slate-900 dark:text-slate-100" dir="ltr">{viewingLedgerTx.referenceNumber}</span>
+                </div>
+                <div>
+                  <span className="text-slate-500 dark:text-slate-400 block">تاریخ ثبت:</span>
+                  <span className="font-mono font-bold text-slate-900 dark:text-slate-100 tabular-nums" dir="ltr">{viewingLedgerTx.dateJalali}</span>
+                </div>
+                <div>
+                  <span className="text-slate-500 dark:text-slate-400 block">مبلغ ثبت‌شده:</span>
+                  <span className="font-mono font-black text-emerald-700 dark:text-emerald-400 tabular-nums">
+                    {irrToDisplayAmount(Number(viewingLedgerTx.amountIrr || 0), displayCurrency).toLocaleString('fa-IR')}{' '}
+                    <small className="font-sans">{currLabel}</small>
+                  </span>
+                </div>
+                <div className="col-span-2 sm:col-span-3">
+                  <span className="text-slate-500 dark:text-slate-400 block">عنوان سند:</span>
+                  <span className="font-bold text-slate-900 dark:text-slate-100">{viewingLedgerTx.titleFa}</span>
+                </div>
+                {viewingLedgerTx.notesFa && (
+                  <div className="col-span-2 sm:col-span-3">
+                    <span className="text-slate-500 dark:text-slate-400 block">یادداشت / توضیحات:</span>
+                    <span className="text-slate-800 dark:text-slate-200">{viewingLedgerTx.notesFa}</span>
+                  </div>
+                )}
+              </div>
+
+              {/* Linked Full Source Document Preview */}
+              {linkedSource?.kind === 'SALES_INVOICE' && (
+                <div className="rounded-xl border border-blue-200 dark:border-blue-900/70 bg-blue-50/40 dark:bg-blue-950/30 p-4 space-y-3 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-blue-200/80 dark:border-blue-900/70 pb-2">
+                    <div className="font-black text-blue-900 dark:text-blue-200 flex items-center gap-1.5">
+                      <FileText className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+                      <span>
+                        {linkedSource.isWageLink
+                          ? `فاکتور فروش مرتبط با اجرت نصاب (${linkedSource.invoice.invoiceNumber})`
+                          : `مشخصات کامل فاکتور فروش (${linkedSource.invoice.invoiceNumber})`}
+                      </span>
+                    </div>
+                    <span className="font-mono text-[11px] bg-white dark:bg-slate-900 border border-blue-200 dark:border-blue-800 px-2 py-0.5 rounded-md font-bold text-blue-800 dark:text-blue-300 tabular-nums">
+                      {linkedSource.invoice.dateJalali}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    <div>
+                      <span className="text-slate-500 dark:text-slate-400 block">مشتری / کارفرما:</span>
+                      <span className="font-bold text-slate-900 dark:text-slate-100">{linkedSource.invoice.customerTitleFa}</span>
+                    </div>
+                    <div>
+                      <span className="text-slate-500 dark:text-slate-400 block">جمع فاکتور:</span>
+                      <span className="font-mono font-bold text-slate-900 dark:text-slate-100 tabular-nums">
+                        {irrToDisplayAmount(linkedSource.invoice.totalInvoiceAmountIrr || 0, displayCurrency).toLocaleString('fa-IR')} {currLabel}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-slate-500 dark:text-slate-400 block">پرداخت‌شده:</span>
+                      <span className="font-mono font-bold text-emerald-700 dark:text-emerald-400 tabular-nums">
+                        {irrToDisplayAmount(linkedSource.invoice.paidAmountIrr || 0, displayCurrency).toLocaleString('fa-IR')} {currLabel}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-slate-500 dark:text-slate-400 block">مانده فاکتور:</span>
+                      <span className="font-mono font-bold text-rose-700 dark:text-rose-400 tabular-nums">
+                        {irrToDisplayAmount(linkedSource.invoice.remainingBalanceIrr || 0, displayCurrency).toLocaleString('fa-IR')} {currLabel}
+                      </span>
+                    </div>
+                  </div>
+                  {linkedSource.invoice.lines && linkedSource.invoice.lines.length > 0 && (
+                    <div className="overflow-x-auto rounded-lg border border-blue-200/80 dark:border-blue-900/70 bg-white dark:bg-slate-900">
+                      <table className="w-full text-right text-[11px]">
+                        <thead className="bg-blue-100/60 dark:bg-blue-950/60 text-blue-950 dark:text-blue-200 font-bold">
+                          <tr>
+                            <th className="py-1.5 px-2.5">شرح کالا / خدمات</th>
+                            <th className="py-1.5 px-2 text-center">تعداد</th>
+                            <th className="py-1.5 px-2 text-left">قیمت واحد</th>
+                            <th className="py-1.5 px-2.5 text-left">جمع ({currLabel})</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                          {linkedSource.invoice.lines.map((line, idx) => {
+                            const isServiceLine = Boolean(line.isService) || line.itemCode === 'SVC-INST' || Boolean(line.installerId);
+                            const lineTotal = Math.max(0, (Number(line.unitPriceIrr) - Number(line.discountIrr || 0)) * Number(line.quantity || 0));
+                            return (
+                              <tr key={idx} className={isServiceLine ? 'bg-emerald-50/80 dark:bg-emerald-950/35' : ''}>
+                                <td className="py-1.5 px-2.5 font-medium text-slate-900 dark:text-slate-100">
+                                  <div>{line.itemTitleFa}</div>
+                                  {isServiceLine && (line.installerTitleFa || line.installerWageIrr) && (
+                                    <div className="text-[10px] text-emerald-700 dark:text-emerald-400 font-bold mt-0.5">
+                                      🛠️ نصاب: {line.installerTitleFa || '—'}
+                                      {Number(line.installerWageIrr || 0) > 0 &&
+                                        ` · اجرت: ${irrToDisplayAmount(Number(line.installerWageIrr || 0), displayCurrency).toLocaleString('fa-IR')} ${currLabel}`}
+                                    </div>
+                                  )}
+                                </td>
+                                <td className="py-1.5 px-2 text-center font-mono tabular-nums">{line.quantity}</td>
+                                <td className="py-1.5 px-2 text-left font-mono tabular-nums">
+                                  {irrToDisplayAmount(Number(line.unitPriceIrr || 0), displayCurrency).toLocaleString('fa-IR')}
+                                </td>
+                                <td className="py-1.5 px-2.5 text-left font-mono font-bold tabular-nums">
+                                  {irrToDisplayAmount(lineTotal, displayCurrency).toLocaleString('fa-IR')}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {linkedSource?.kind === 'PURCHASE_INVOICE' && (
+                <div className="rounded-xl border border-purple-200 dark:border-purple-900/70 bg-purple-50/40 dark:bg-purple-950/30 p-4 space-y-3 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-purple-200/80 dark:border-purple-900/70 pb-2">
+                    <div className="font-black text-purple-900 dark:text-purple-200 flex items-center gap-1.5">
+                      <FileText className="w-4 h-4 text-purple-600 dark:text-purple-400" />
+                      <span>مشخصات کامل فاکتور خرید ({linkedSource.invoice.invoiceNumber})</span>
+                    </div>
+                    <span className="font-mono text-[11px] bg-white dark:bg-slate-900 border border-purple-200 dark:border-purple-800 px-2 py-0.5 rounded-md font-bold text-purple-800 dark:text-purple-300 tabular-nums">
+                      {linkedSource.invoice.dateJalali}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                    <div>
+                      <span className="text-slate-500 dark:text-slate-400 block">جمع قابل پرداخت:</span>
+                      <span className="font-mono font-bold text-slate-900 dark:text-slate-100 tabular-nums">
+                        {irrToDisplayAmount(linkedSource.invoice.totalInvoicePayableToSupplierIrr || 0, displayCurrency).toLocaleString('fa-IR')} {currLabel}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-slate-500 dark:text-slate-400 block">پرداخت‌شده:</span>
+                      <span className="font-mono font-bold text-emerald-700 dark:text-emerald-400 tabular-nums">
+                        {irrToDisplayAmount(linkedSource.invoice.paidAmountIrr || 0, displayCurrency).toLocaleString('fa-IR')} {currLabel}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-slate-500 dark:text-slate-400 block">مانده بدهی:</span>
+                      <span className="font-mono font-bold text-rose-700 dark:text-rose-400 tabular-nums">
+                        {irrToDisplayAmount(linkedSource.invoice.remainingDebtIrr || 0, displayCurrency).toLocaleString('fa-IR')} {currLabel}
+                      </span>
+                    </div>
+                  </div>
+                  {linkedSource.invoice.lines && linkedSource.invoice.lines.length > 0 && (
+                    <div className="overflow-x-auto rounded-lg border border-purple-200/80 dark:border-purple-900/70 bg-white dark:bg-slate-900">
+                      <table className="w-full text-right text-[11px]">
+                        <thead className="bg-purple-100/60 dark:bg-purple-950/60 text-purple-950 dark:text-purple-200 font-bold">
+                          <tr>
+                            <th className="py-1.5 px-2.5">کالا</th>
+                            <th className="py-1.5 px-2 text-center">تعداد</th>
+                            <th className="py-1.5 px-2 text-left">قیمت واحد</th>
+                            <th className="py-1.5 px-2.5 text-left">جمع ({currLabel})</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                          {linkedSource.invoice.lines.map((line, idx) => {
+                            const lineItem = foundationData.items?.find((it) => it.id === line.itemId);
+                            const lineTotal = Number(line.unitPriceIrr || 0) * Number(line.quantity || 0);
+                            return (
+                              <tr key={idx}>
+                                <td className="py-1.5 px-2.5 font-medium text-slate-900 dark:text-slate-100">
+                                  {lineItem?.titleFa || `کالا ${line.itemId}`}
+                                </td>
+                                <td className="py-1.5 px-2 text-center font-mono tabular-nums">{line.quantity}</td>
+                                <td className="py-1.5 px-2 text-left font-mono tabular-nums">
+                                  {irrToDisplayAmount(Number(line.unitPriceIrr || 0), displayCurrency).toLocaleString('fa-IR')}
+                                </td>
+                                <td className="py-1.5 px-2.5 text-left font-mono font-bold tabular-nums">
+                                  {irrToDisplayAmount(lineTotal, displayCurrency).toLocaleString('fa-IR')}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {linkedSource?.kind === 'INSTALLATION_JOB' && (
+                <div className="rounded-xl border border-emerald-200 dark:border-emerald-900/70 bg-emerald-50/40 dark:bg-emerald-950/30 p-4 space-y-2.5 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-200/80 dark:border-emerald-900/70 pb-2">
+                    <div className="font-black text-emerald-900 dark:text-emerald-200 flex items-center gap-1.5">
+                      <Wrench className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                      <span>سفارش نصب و اجرت ({linkedSource.job.jobCode})</span>
+                    </div>
+                    <span className="font-mono text-[11px] bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-800 px-2 py-0.5 rounded-md font-bold text-emerald-800 dark:text-emerald-300 tabular-nums">
+                      {linkedSource.job.scheduledDateJalali}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                    <div className="col-span-2 sm:col-span-3">
+                      <span className="text-slate-500 dark:text-slate-400 block">عنوان پروژه / خدمات:</span>
+                      <span className="font-bold text-slate-900 dark:text-slate-100">{linkedSource.job.titleFa}</span>
+                    </div>
+                    <div>
+                      <span className="text-slate-500 dark:text-slate-400 block">کارفرما / مشتری:</span>
+                      <span className="font-bold text-slate-900 dark:text-slate-100">{linkedSource.job.customerTitleFa}</span>
+                    </div>
+                    <div>
+                      <span className="text-slate-500 dark:text-slate-400 block">نصاب مسئول:</span>
+                      <span className="font-bold text-slate-900 dark:text-slate-100">{linkedSource.job.installerTitleFa || '—'}</span>
+                    </div>
+                    <div>
+                      <span className="text-slate-500 dark:text-slate-400 block">اجرت نصب:</span>
+                      <span className="font-mono font-bold text-emerald-700 dark:text-emerald-400 tabular-nums">
+                        {irrToDisplayAmount(linkedSource.job.serviceFeeIrr || 0, displayCurrency).toLocaleString('fa-IR')} {currLabel}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-slate-500 dark:text-slate-400 block">هزینه‌های جانبی:</span>
+                      <span className="font-mono font-bold text-slate-900 dark:text-slate-100 tabular-nums">
+                        {irrToDisplayAmount(linkedSource.job.additionalExpensesIrr || 0, displayCurrency).toLocaleString('fa-IR')} {currLabel}
+                      </span>
+                    </div>
+                    <div className="col-span-2">
+                      <span className="text-slate-500 dark:text-slate-400 block">نشانی محل اجرا:</span>
+                      <span className="text-slate-800 dark:text-slate-200">{linkedSource.job.locationAddressFa || '—'}</span>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {linkedSource?.kind === 'TREASURY_CHEQUE' && (
+                <div className="rounded-xl border border-amber-200 dark:border-amber-900/70 bg-amber-50/40 dark:bg-amber-950/30 p-4 space-y-2 text-xs">
+                  <div className="font-black text-amber-900 dark:text-amber-200 border-b border-amber-200/80 dark:border-amber-900/70 pb-2 flex items-center gap-1.5">
+                    <CreditCard className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+                    <span>مشخصات کامل چک صیادی ({linkedSource.cheque.chequeNumber})</span>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                    <div>
+                      <span className="text-slate-500 dark:text-slate-400 block">نوع چک:</span>
+                      <span className="font-bold text-slate-900 dark:text-slate-100">
+                        {linkedSource.cheque.chequeType === 'INBOUND' ? 'دریافتی' : 'پرداختی'}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-slate-500 dark:text-slate-400 block">بانک / شعبه:</span>
+                      <span className="font-bold text-slate-900 dark:text-slate-100">
+                        {linkedSource.cheque.bankNameFa || '—'}
+                        {linkedSource.cheque.branchNameFa ? ` (${linkedSource.cheque.branchNameFa})` : ''}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-slate-500 dark:text-slate-400 block">شماره حساب:</span>
+                      <span className="font-mono font-bold text-slate-900 dark:text-slate-100" dir="ltr">
+                        {linkedSource.cheque.accountNumber || '—'}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-slate-500 dark:text-slate-400 block">تاریخ صدور:</span>
+                      <span className="font-mono font-bold text-slate-900 dark:text-slate-100 tabular-nums" dir="ltr">{linkedSource.cheque.issueDateJalali}</span>
+                    </div>
+                    <div>
+                      <span className="text-slate-500 dark:text-slate-400 block">تاریخ سررسید:</span>
+                      <span className="font-mono font-bold text-rose-700 dark:text-rose-400 tabular-nums" dir="ltr">{linkedSource.cheque.dueDateJalali}</span>
+                    </div>
+                    <div>
+                      <span className="text-slate-500 dark:text-slate-400 block">وضعیت چک:</span>
+                      <span className="font-bold text-slate-900 dark:text-slate-100">{linkedSource.cheque.status}</span>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {linkedSource?.kind === 'TREASURY_TX' && (
+                <div className="rounded-xl border border-teal-200 dark:border-teal-900/70 bg-teal-50/40 dark:bg-teal-950/30 p-4 space-y-2 text-xs">
+                  <div className="font-black text-teal-900 dark:text-teal-200 border-b border-teal-200/80 dark:border-teal-900/70 pb-2 flex items-center gap-1.5">
+                    <Wallet className="w-4 h-4 text-teal-600 dark:text-teal-400" />
+                    <span>مشخصات سند دریافت / پرداخت ({linkedSource.tx.txNumber})</span>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                    <div>
+                      <span className="text-slate-500 dark:text-slate-400 block">نوع عملیات:</span>
+                      <span className="font-bold text-slate-900 dark:text-slate-100">
+                        {linkedSource.tx.txType === 'RECEIPT' ? 'دریافت وجه' : 'پرداخت وجه'}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-slate-500 dark:text-slate-400 block">روش تسویه:</span>
+                      <span className="font-bold text-slate-900 dark:text-slate-100">
+                        {linkedSource.tx.paymentMethod === 'CASH'
+                          ? 'نقدی'
+                          : linkedSource.tx.paymentMethod === 'POS'
+                          ? 'کارتخوان (POS)'
+                          : linkedSource.tx.paymentMethod === 'BANK_TRANSFER'
+                          ? 'حواله / کارت‌به‌کارت'
+                          : 'چک صیادی'}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-slate-500 dark:text-slate-400 block">مبلغ:</span>
+                      <span className="font-mono font-bold text-teal-800 dark:text-teal-300 tabular-nums">
+                        {irrToDisplayAmount(linkedSource.tx.amountIrr || 0, displayCurrency).toLocaleString('fa-IR')} {currLabel}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center justify-end gap-2 pt-3 border-t border-slate-200 dark:border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (linkedSource && onNavigateTab) {
+                      handleOpenSourceForEdit(linkedSource);
+                    } else {
+                      const tx = viewingLedgerTx;
+                      setViewingLedgerTx(null);
+                      handleOpenEditLedgerTx(tx);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white px-4 py-2 text-xs font-bold cursor-pointer"
+                >
+                  {linkedSource ? <ExternalLink className="w-3.5 h-3.5" /> : <Edit2 className="w-3.5 h-3.5" />}
+                  <span>{editButtonLabel}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewingLedgerTx(null)}
+                  className="rounded-lg bg-slate-900 dark:bg-slate-700 hover:bg-slate-800 dark:hover:bg-slate-600 text-white px-4 py-2 text-xs font-bold cursor-pointer"
+                >
+                  بستن
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* EDIT LEDGER TRANSACTION MODAL */}
+      {editingLedgerTx && viewingPartyDetail && (
+        <div className="fixed inset-0 z-70 flex items-center justify-center bg-slate-900/60 dark:bg-slate-950/75 backdrop-blur-xs p-4">
+          <div className="relative w-full max-w-lg rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xl p-6 space-y-4 text-slate-900 dark:text-slate-100">
+            <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
+              <h3 className="font-black text-sm text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                <Edit2 className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+                <span>ویرایش سند [{editingLedgerTx.referenceNumber}]</span>
+              </h3>
+              <button
+                type="button"
+                onClick={() => setEditingLedgerTx(null)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <form onSubmit={handleSaveEditLedgerTx} className="space-y-3 text-xs">
+              <div>
+                <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">عنوان سند:</label>
+                <input
+                  type="text"
+                  required
+                  value={editLedgerForm.titleFa}
+                  onChange={(e) => setEditLedgerForm({ ...editLedgerForm, titleFa: e.target.value })}
+                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs text-slate-900 dark:text-slate-100"
+                />
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">مبلغ ({currLabel}):</label>
+                  <PriceInput
+                    value={irrToDisplayAmount(editLedgerForm.amountIrr, displayCurrency)}
+                    onChange={(val) =>
+                      setEditLedgerForm({
+                        ...editLedgerForm,
+                        amountIrr: displayAmountToIrr(val, displayCurrency),
+                      })
+                    }
+                    unit={currLabel}
+                    className="w-full p-2 text-xs font-mono font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">تاریخ سند:</label>
+                  <JalaliDatePicker
+                    value={editLedgerForm.dateJalali}
+                    onChange={(val) => setEditLedgerForm({ ...editLedgerForm, dateJalali: val })}
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">توضیحات / یادداشت:</label>
+                <textarea
+                  rows={2}
+                  value={editLedgerForm.notesFa}
+                  onChange={(e) => setEditLedgerForm({ ...editLedgerForm, notesFa: e.target.value })}
+                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs text-slate-900 dark:text-slate-100"
+                />
+              </div>
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setEditingLedgerTx(null)}
+                  className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-4 py-2 text-xs font-bold text-slate-700 dark:text-slate-200 cursor-pointer"
+                >
+                  انصراف
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSavingLedgerTx}
+                  className="rounded-lg bg-amber-600 hover:bg-amber-700 text-white px-5 py-2 text-xs font-bold cursor-pointer disabled:opacity-50"
+                >
+                  {isSavingLedgerTx ? 'در حال ذخیره...' : 'ذخیره تغییرات'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* CONFIRM DELETE LEDGER TRANSACTION MODAL */}
+      <ConfirmDeleteModal
+        isOpen={ledgerTxToDelete !== null}
+        title="تایید حذف سند از گردش حساب"
+        message={`آیا از حذف سند «${ledgerTxToDelete?.titleFa || ledgerTxToDelete?.referenceNumber}» به مبلغ ${formatIrrDisplay(Number(ledgerTxToDelete?.amountIrr || 0), displayCurrency)} اطمینان دارید؟`}
+        details={`شماره مرجع: ${ledgerTxToDelete?.referenceNumber || '-'}\nتاریخ: ${ledgerTxToDelete?.dateJalali || '-'}\nدر صورت اتصال به چک، دریافت/پرداخت خزانه یا فاکتور، سند مرتبط نیز برگشت و مانده طرف حساب اصلاح می‌شود.`}
+        errorMessage={deleteLedgerError}
+        confirmText="حذف سند و اصلاح مانده"
+        cancelText="انصراف"
+        isLoading={isDeletingLedgerTx}
+        isDestructive={true}
+        onConfirm={handleConfirmDeleteLedgerTx}
+        onClose={() => {
+          setLedgerTxToDelete(null);
+          setDeleteLedgerError(null);
         }}
       />
 

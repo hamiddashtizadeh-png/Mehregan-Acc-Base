@@ -891,6 +891,35 @@ export const InstallationManagementView: React.FC<InstallationManagementViewProp
     setEditJobTemplateName('');
   };
 
+  useEffect(() => {
+    const applyOpenEdit = (detail: any) => {
+      if (detail?.target !== 'INSTALLATION_JOB') return;
+      const sourceList = localJobs.length > 0 ? localJobs : foundationData.installationJobs || [];
+      const target = sourceList.find(
+        (j) =>
+          (detail.id && j.id === Number(detail.id)) ||
+          (detail.jobCode && j.jobCode === detail.jobCode)
+      );
+      if (target) {
+        handleOpenEditJob(target);
+      }
+    };
+    const pendingOpenEdit = (window as any).__mehreganPendingOpenEdit;
+    if (pendingOpenEdit?.target === 'INSTALLATION_JOB') {
+      delete (window as any).__mehreganPendingOpenEdit;
+      applyOpenEdit(pendingOpenEdit);
+    }
+    const openEditListener = (e: Event) => {
+      const detail = (e as CustomEvent).detail;
+      if (detail?.target === 'INSTALLATION_JOB') {
+        if ((window as any).__mehreganPendingOpenEdit) delete (window as any).__mehreganPendingOpenEdit;
+        applyOpenEdit(detail);
+      }
+    };
+    window.addEventListener('mehregan:open-edit-doc', openEditListener);
+    return () => window.removeEventListener('mehregan:open-edit-doc', openEditListener);
+  }, []);
+
   const handleSaveEditJob = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingJob) return;

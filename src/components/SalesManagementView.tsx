@@ -38,6 +38,9 @@ import {
   Wrench,
   Edit2,
   SlidersHorizontal,
+  EyeOff,
+  Flame,
+  ClipboardPaste,
 } from 'lucide-react';
 import { exportToExcel, exportToPdf } from '../utils/exportUtils';
 import {
@@ -54,7 +57,13 @@ import {
   displayAmountToIrr,
   formatIrrDisplay,
 } from '../utils/currencyUtils';
+import { getTodayJalali, diffJalaliDays } from '../utils/jalaliDate';
 import { printHtmlContent, downloadInvoiceHtml } from '../utils/printUtils';
+import {
+  buildBankInfoPrintHtml,
+  escapePrintHtml,
+  loadInvoicePrintTemplate,
+} from '../utils/printTemplateSettings';
 import { QuickMasterModal, QuickAddButton, QuickMasterType } from './QuickMasterModal';
 import { PriceInput } from './PriceInput';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
@@ -67,6 +76,7 @@ import {
   SalesReturnRecord,
   SalesReceiptRecord,
   SalesPaymentMethod,
+  SalesSplitPaymentPayload,
   ItemRecord,
   ItemSerialRecord,
   WarehouseRecord,
@@ -89,6 +99,23 @@ import {
 import { CustomerSelector } from './sales/CustomerSelector';
 import { InvoiceItemCard } from './sales/InvoiceItemCard';
 import { InvoiceSummaryPanel } from './sales/InvoiceSummaryPanel';
+import { ParkedCartsBar, ParkedPosCart } from './sales/ParkedCartsBar';
+import { SmartPasteOrderModal } from './sales/SmartPasteOrderModal';
+import { calcSplitPaymentTotalIrr } from './sales/SplitPaymentPanel';
+import { showToast } from './ui/ToastProvider';
+
+const PARKED_CARTS_STORAGE_KEY = 'mehregan_pos_parked_carts_v1';
+
+function createEmptySplitPayment(): SalesSplitPaymentPayload {
+  return {
+    cashAmountIrr: 0,
+    posAmountIrr: 0,
+    posTrackingRef: '',
+    bankTransferAmountIrr: 0,
+    bankTransferRef: '',
+    cheques: [],
+  };
+}
 
 interface SalesManagementViewProps {
   foundationData: FoundationDataResponse;
@@ -289,7 +316,24 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
   const [posTerminalName, setPosTerminalName] = useState('کارتخوان مرکزی صندوق');
   const [posTrackingRef, setPosTrackingRef] = useState('');
   const [posNotes, setPosNotes] = useState('');
+  const [posDateJalali, setPosDateJalali] = useState<string>(() => getTodayJalali());
   const [isSubmittingPos, setIsSubmittingPos] = useState(false);
+  const [splitPaymentEnabled, setSplitPaymentEnabled] = useState(false);
+  const [splitPaymentValue, setSplitPaymentValue] = useState<SalesSplitPaymentPayload>(() =>
+    createEmptySplitPayment()
+  );
+  const [showSmartPasteModal, setShowSmartPasteModal] = useState(false);
+  const [parkedCarts, setParkedCarts] = useState<ParkedPosCart[]>(() => {
+    if (typeof window === 'undefined') return [];
+    try {
+      const raw = window.localStorage.getItem(PARKED_CARTS_STORAGE_KEY);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  });
   const [editingSalesInvoice, setEditingSalesInvoice] = useState<{
     id: number;
     invoiceNumber: string;
@@ -298,6 +342,81 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
     saleType?: 'STANDARD_SALE' | 'QUICK_POS_SALE' | 'PROFORMA_CONVERTED';
   } | null>(null);
   const skipAutoPaidSyncRef = useRef(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      window.localStorage.setItem(PARKED_CARTS_STORAGE_KEY, JSON.stringify(parkedCarts));
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [parkedCarts]);
+
+  // Proforma Stock Reservation & Follow-Up Reminder States
+  const [proformaFollowUpDays, setProformaFollowUpDays] = useState<number>(3);
+  const [onlyFollowUpProformas, setOnlyFollowUpProformas] = useState<boolean>(false);
+
+  // Sales Invoices Saved Views & Live Split View States
+  const [invoiceSavedView, setInvoiceSavedView] = useState<'ALL' | 'TODAY' | 'TODAY_CREDIT' | 'UNPAID'>('ALL');
+  const [splitInvoiceId, setSplitInvoiceId] = useState<number | null>(null);
+
+  const todaySalesJalali = getTodayJalali();
+  const displayedSalesInvoices = useMemo(() => {
+    if (invoiceSavedView === 'ALL') return salesInvoices;
+    return salesInvoices.filter((inv) => {
+      if (invoiceSavedView === 'TODAY') return inv.dateJalali === todaySalesJalali;
+      if (invoiceSavedView === 'TODAY_CREDIT') {
+        return inv.dateJalali === todaySalesJalali && inv.status !== 'CANCELLED' && Number(inv.remainingBalanceIrr || 0) > 0;
+      }
+      if (invoiceSavedView === 'UNPAID') {
+        return inv.status !== 'CANCELLED' && Number(inv.remainingBalanceIrr || 0) > 0;
+      }
+      return true;
+    });
+  }, [salesInvoices, invoiceSavedView, todaySalesJalali]);
+
+  const activeSplitInvoice = useMemo(
+    () => displayedSalesInvoices.find((inv) => inv.id === splitInvoiceId) || null,
+    [displayedSalesInvoices, splitInvoiceId]
+  );
+
+  const reservedQtyByItemId = useMemo(() => {
+    const map = new Map<number, number>();
+    for (const pf of salesProformas) {
+      if (pf.status !== 'DRAFT' && pf.status !== 'APPROVED') continue;
+      for (const line of pf.lines || []) {
+        const itemId = Number(line.itemId);
+        const qty = Number(line.quantity || 0);
+        if (itemId > 0 && qty > 0) {
+          map.set(itemId, (map.get(itemId) || 0) + qty);
+        }
+      }
+    }
+    return map;
+  }, [salesProformas]);
+
+  const proformaAgeById = useMemo(() => {
+    const today = getTodayJalali();
+    const map = new Map<number, number>();
+    for (const pf of salesProformas) {
+      const days = diffJalaliDays(pf.dateJalali, today);
+      map.set(pf.id, days !== null && days >= 0 ? days : 0);
+    }
+    return map;
+  }, [salesProformas]);
+
+  const openFollowUpProformas = useMemo(() => {
+    return salesProformas
+      .filter((pf) => pf.status !== 'CONVERTED' && pf.status !== 'EXPIRED' && pf.status !== 'REJECTED')
+      .map((pf) => ({ ...pf, ageDays: proformaAgeById.get(pf.id) ?? 0 }))
+      .filter((pf) => pf.ageDays >= proformaFollowUpDays);
+  }, [salesProformas, proformaAgeById, proformaFollowUpDays]);
+
+  const displayedProformas = useMemo(() => {
+    if (!onlyFollowUpProformas) return salesProformas;
+    const ids = new Set(openFollowUpProformas.map((pf) => pf.id));
+    return salesProformas.filter((pf) => ids.has(pf.id));
+  }, [salesProformas, onlyFollowUpProformas, openFollowUpProformas]);
 
   // Service Line & Merge Service Order States
   const [mergedServiceTicketIds, setMergedServiceTicketIds] = useState<number[]>([]);
@@ -372,10 +491,33 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
   >([]);
 
   // Retail POS UX State (Phase 4: General Retail)
-  const [showCatalogShortcuts, setShowCatalogShortcuts] = useState<boolean>(true);
+  const [showCatalogShortcuts, setShowCatalogShortcuts] = useState<boolean>(false);
   const [catalogCategoryFilter, setCatalogCategoryFilter] = useState<number | 'ALL'>('ALL');
   const [catalogSearch, setCatalogSearch] = useState('');
   const [posDiscountInputToman, setPosDiscountInputToman] = useState<number>(0);
+  const [showInstantProfit, setShowInstantProfit] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return true;
+    try {
+      const saved = window.localStorage.getItem('mehregan_sales_show_profit_v1');
+      return saved === null ? true : saved === '1';
+    } catch {
+      return true;
+    }
+  });
+
+  const handleToggleInstantProfit = () => {
+    setShowInstantProfit((prev) => {
+      const next = !prev;
+      if (typeof window !== 'undefined') {
+        try {
+          window.localStorage.setItem('mehregan_sales_show_profit_v1', next ? '1' : '0');
+        } catch {
+          // ignore
+        }
+      }
+      return next;
+    });
+  };
 
   // Auto-fill default paid amount when cart total changes
   const cartGrossSubtotal = useMemo(
@@ -392,6 +534,84 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
     [cartLines]
   );
   const cartTotalPayable = Math.max(0, cartSubtotal + cartVatTotal);
+
+  // Live Instant Product Profit (EXCLUDES all installation & service lines)
+  const cartInstantProfitMeta = useMemo(() => {
+    let productRevenueIrr = 0;
+    let productCostIrr = 0;
+    let missingCostCount = 0;
+    for (const l of cartLines) {
+      const isInstallOrService =
+        Boolean(l.isService) ||
+        Boolean(l.skipInventoryMovement) ||
+        l.itemCode === 'SVC-INST' ||
+        Boolean(l.installerId) ||
+        l.itemId <= 0;
+      if (isInstallOrService) continue;
+      const lineRev = Math.max(0, (Number(l.unitPriceIrr) - Number(l.discountIrr || 0)) * Number(l.quantity || 0));
+      const matchedItem = items.find((it) => it.id === l.itemId);
+      const unitCost = Number(matchedItem?.purchasePriceIrr || 0);
+      if (unitCost <= 0) missingCostCount += 1;
+      productRevenueIrr += lineRev;
+      productCostIrr += unitCost * Number(l.quantity || 0);
+    }
+    const profitIrr = productRevenueIrr - productCostIrr;
+    const marginPct = productRevenueIrr > 0 ? Math.round((profitIrr / productRevenueIrr) * 100) : 0;
+    return {
+      productRevenueIrr,
+      productCostIrr,
+      profitIrr,
+      marginPct,
+      missingCostCount,
+    };
+  }, [cartLines, items]);
+
+  // Last recorded sale price for each item to the currently selected customer
+  const lastCustomerItemPrices = useMemo(() => {
+    const map = new Map<number, { unitPriceIrr: number; dateJalali: string; invoiceNumber: string }>();
+    if (!posCustomerId || salesInvoices.length === 0) return map;
+    const sorted = [...salesInvoices]
+      .filter((inv) => inv.customerId === posCustomerId && inv.status !== 'CANCELLED')
+      .sort((a, b) => (b.id || 0) - (a.id || 0));
+    for (const inv of sorted) {
+      for (const l of inv.lines || []) {
+        if (!l.itemId || l.itemId <= 0 || l.isService) continue;
+        const unitPrice = Number(l.unitPriceIrr || 0);
+        if (unitPrice <= 0) continue;
+        if (!map.has(l.itemId)) {
+          map.set(l.itemId, {
+            unitPriceIrr: unitPrice,
+            dateJalali: inv.dateJalali || '',
+            invoiceNumber: inv.invoiceNumber || '',
+          });
+        }
+      }
+    }
+    return map;
+  }, [salesInvoices, posCustomerId]);
+
+  const calcInvoiceProductProfit = (inv: SalesInvoiceRecord) => {
+    let productRevenueIrr = 0;
+    let productCostIrr = 0;
+    let missingCostCount = 0;
+    for (const l of inv.lines || []) {
+      const isInstallOrService =
+        Boolean(l.isService) || l.itemCode === 'SVC-INST' || Boolean(l.installationJobId) || l.itemId <= 0;
+      if (isInstallOrService) continue;
+      const lineRev = Math.max(0, (Number(l.unitPriceIrr) - Number(l.discountIrr || 0)) * Number(l.quantity || 0));
+      const matchedItem = items.find((it) => it.id === l.itemId);
+      const lineCost =
+        Number(l.totalCogsIrr) > 0
+          ? Number(l.totalCogsIrr)
+          : Number(matchedItem?.purchasePriceIrr || 0) * Number(l.quantity || 0);
+      if (lineCost <= 0) missingCostCount += 1;
+      productRevenueIrr += lineRev;
+      productCostIrr += lineCost;
+    }
+    const profitIrr = productRevenueIrr - productCostIrr;
+    const marginPct = productRevenueIrr > 0 ? Math.round((profitIrr / productRevenueIrr) * 100) : 0;
+    return { profitIrr, marginPct, missingCostCount };
+  };
 
   // Change and Customer Debt Calculations
   const posChangeToReturnIrr = Math.max(0, posPaidAmount - cartTotalPayable);
@@ -445,11 +665,13 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
       Object.prototype.hasOwnProperty.call(item.warehouseStocks, posWarehouseId);
     const warehouseStock = hasWhStock ? Number(item.warehouseStocks![posWarehouseId] ?? 0) : null;
     const activeStock = warehouseStock !== null ? warehouseStock : totalStock;
+    const reservedQty = reservedQtyByItemId.get(item.id) || 0;
+    const availableAfterReserve = Math.max(0, activeStock - reservedQty);
     const minAlert = Number(item.minStockAlert || 0);
     const unit = item.unitNameFa || 'عدد';
     const isZero = activeStock <= 0;
     const isLow = !isZero && activeStock <= minAlert;
-    return { totalStock, warehouseStock, activeStock, unit, isZero, isLow };
+    return { totalStock, warehouseStock, activeStock, reservedQty, availableAfterReserve, unit, isZero, isLow };
   };
 
   // Search Items Filter: Prioritizes exact barcode matches to the very top
@@ -538,6 +760,272 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
       (updated[index] as unknown as Record<string, number>)[field] = val;
       return updated;
     });
+  };
+
+  const handleApplyLastCustomerPrice = (rowIndex: number, unitPriceIrr: number) => {
+    if (unitPriceIrr <= 0) return;
+    handleUpdateCartLine(rowIndex, 'unitPriceIrr', unitPriceIrr);
+    showToast({
+      variant: 'info',
+      title: 'آخرین قیمت مشتری اعمال شد',
+      message: `${irrToDisplayAmount(unitPriceIrr, displayCurrency).toLocaleString('fa-IR')} ${currLabel}`,
+    });
+  };
+
+  const handleInsertSmartPasteLines = (pasted: Array<{ item: ItemRecord; quantity: number }>) => {
+    if (pasted.length === 0) return;
+    setCartLines((prev) => {
+      const next = [...prev];
+      for (const entry of pasted) {
+        const existingIdx = next.findIndex(
+          (l) => l.itemId === entry.item.id && !l.isService && !l.skipInventoryMovement
+        );
+        if (existingIdx >= 0) {
+          next[existingIdx] = {
+            ...next[existingIdx],
+            quantity: next[existingIdx].quantity + entry.quantity,
+          };
+        } else {
+          next.push({
+            itemId: entry.item.id,
+            itemCode: entry.item.itemCode,
+            itemTitleFa: entry.item.titleFa,
+            unitNameFa: entry.item.unitNameFa || 'عدد',
+            isSerialized: Boolean(entry.item.isSerialized),
+            quantity: entry.quantity,
+            unitPriceIrr: entry.item.salePriceIrr || 0,
+            discountIrr: 0,
+            vatAmountIrr: 0,
+            selectedSerials: [],
+          });
+        }
+      }
+      return next;
+    });
+    showToast({
+      variant: 'success',
+      title: 'سفارش هوشمند اضافه شد',
+      message: `${pasted.length.toLocaleString('fa-IR')} ردیف کالا به سبد فروش افزوده شد.`,
+    });
+  };
+
+  const resetActiveCartState = () => {
+    setCartLines([]);
+    setPosPaidAmount(0);
+    setMergedServiceTicketIds([]);
+    setMergedInstallationJobIds([]);
+    setPosNotes('');
+    setPosTrackingRef('');
+    setPosDateJalali(getTodayJalali());
+    setSplitPaymentEnabled(false);
+    setSplitPaymentValue(createEmptySplitPayment());
+  };
+
+  const buildCurrentParkedSnapshot = (): ParkedPosCart => {
+    const selectedCust = customers.find((c) => c.id === posCustomerId);
+    const customerNameFa = selectedCust?.fullName || 'مشتری عمومی';
+    const timeStr = new Date().toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit' });
+    return {
+      id: `park-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      label: `${customerNameFa} (${timeStr})`,
+      parkedAtIso: new Date().toISOString(),
+      customerId: posCustomerId,
+      customerNameFa,
+      warehouseId: posWarehouseId,
+      dateJalali: posDateJalali || getTodayJalali(),
+      lines: cartLines.map((l) => ({ ...l, selectedSerials: [...l.selectedSerials] })),
+      paymentMethod,
+      paidAmountIrr: posPaidAmount,
+      terminalName: posTerminalName,
+      trackingRef: posTrackingRef,
+      notes: posNotes,
+      mergedServiceTicketIds: [...mergedServiceTicketIds],
+      mergedInstallationJobIds: [...mergedInstallationJobIds],
+      totalPayableIrr: cartTotalPayable,
+    };
+  };
+
+  const handleParkCurrentCart = () => {
+    if (cartLines.length === 0) {
+      showToast({
+        variant: 'warning',
+        title: 'سبد خالی است',
+        message: 'برای نگه‌داشتن موقت، ابتدا حداقل یک کالا به سبد اضافه کنید.',
+      });
+      return;
+    }
+    const snapshot = buildCurrentParkedSnapshot();
+    setParkedCarts((prev) => [snapshot, ...prev].slice(0, 20));
+    setEditingSalesInvoice(null);
+    resetActiveCartState();
+    showToast({
+      variant: 'success',
+      title: 'سبد موقتاً پارک شد',
+      message: `سبد «${snapshot.label}» ذخیره شد و می‌توانید فاکتور بعدی را ثبت کنید.`,
+    });
+    barcodeInputRef.current?.focus();
+  };
+
+  const handleResumeParkedCart = (cartId: string) => {
+    const target = parkedCarts.find((c) => c.id === cartId);
+    if (!target) return;
+    setParkedCarts((prev) => {
+      const remaining = prev.filter((c) => c.id !== cartId);
+      if (cartLines.length > 0 && !editingSalesInvoice) {
+        return [buildCurrentParkedSnapshot(), ...remaining].slice(0, 20);
+      }
+      return remaining;
+    });
+    setEditingSalesInvoice(null);
+    skipAutoPaidSyncRef.current = true;
+    setPosCustomerId(target.customerId);
+    setPosWarehouseId(target.warehouseId);
+    setPosDateJalali(target.dateJalali || getTodayJalali());
+    setCartLines(target.lines.map((l) => ({ ...l, selectedSerials: [...l.selectedSerials] })));
+    setPaymentMethod(target.paymentMethod);
+    setPosPaidAmount(target.paidAmountIrr);
+    setPosTerminalName(target.terminalName);
+    setPosTrackingRef(target.trackingRef);
+    setPosNotes(target.notes);
+    setMergedServiceTicketIds(target.mergedServiceTicketIds || []);
+    setMergedInstallationJobIds(target.mergedInstallationJobIds || []);
+    setSplitPaymentEnabled(false);
+    setSplitPaymentValue(createEmptySplitPayment());
+    showToast({
+      variant: 'info',
+      title: 'سبد بازگردانی شد',
+      message:
+        cartLines.length > 0 && !editingSalesInvoice
+          ? `سبد قبلی پارک شد و «${target.label}» بازیابی گردید.`
+          : `سبد «${target.label}» آماده ادامه ثبت است.`,
+    });
+  };
+
+  const handleRenameParkedCart = (cartId: string, newLabel: string) => {
+    setParkedCarts((prev) => prev.map((c) => (c.id === cartId ? { ...c, label: newLabel } : c)));
+  };
+
+  const handleDeleteParkedCart = (cartId: string) => {
+    const target = parkedCarts.find((c) => c.id === cartId);
+    setParkedCarts((prev) => prev.filter((c) => c.id !== cartId));
+    if (target) {
+      showToast({
+        variant: 'info',
+        title: 'سبد پارک‌شده حذف شد',
+        message: `سبد «${target.label}» پاک شد.`,
+      });
+    }
+  };
+
+  const handleToggleSplitPayment = () => {
+    setSplitPaymentEnabled((prev) => {
+      const next = !prev;
+      if (next) {
+        const cashBoxes = foundationData.cashBoxes || [];
+        const bankAccounts = foundationData.bankAccounts || [];
+        setSplitPaymentValue({
+          cashAmountIrr: 0,
+          cashBoxId: cashBoxes[0]?.id,
+          posAmountIrr: cartTotalPayable > 0 ? cartTotalPayable : 0,
+          posBankAccountId: bankAccounts[0]?.id,
+          posTrackingRef: '',
+          bankTransferAmountIrr: 0,
+          bankTransferBankAccountId: bankAccounts[0]?.id,
+          bankTransferRef: '',
+          cheques: [],
+        });
+      }
+      return next;
+    });
+  };
+
+  const handlePosCellKeyDown = (
+    e: React.KeyboardEvent<HTMLInputElement>,
+    rowIdx: number,
+    cell: 'qty' | 'price' | 'discount'
+  ) => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    const order: Array<'qty' | 'price' | 'discount'> = cartVisibleCols.discount
+      ? ['qty', 'price', 'discount']
+      : ['qty', 'price'];
+    const pos = order.indexOf(cell);
+    let nextRow = rowIdx;
+    let nextCell: 'qty' | 'price' | 'discount' | null = null;
+
+    if (pos >= 0 && pos < order.length - 1) {
+      nextCell = order[pos + 1];
+    } else if (rowIdx + 1 < cartLines.length) {
+      nextRow = rowIdx + 1;
+      nextCell = 'qty';
+    }
+
+    if (nextCell) {
+      const el = document.querySelector<HTMLInputElement>(
+        `input[data-pos-row="${nextRow}"][data-pos-cell="${nextCell}"]`
+      );
+      if (el) {
+        el.focus();
+        el.select();
+        return;
+      }
+    }
+
+    // Reached end of last row → jump straight back to barcode/item search input
+    if (barcodeInputRef.current) {
+      barcodeInputRef.current.focus();
+      barcodeInputRef.current.select();
+    }
+  };
+
+  const handleSaveQuickProformaFromCart = async () => {
+    const validLines = cartLines.filter((l) => l.itemId && l.itemId > 0 && !l.isService);
+    if (validLines.length === 0) {
+      showToast({
+        variant: 'warning',
+        title: 'کالای قابل ثبت در پیش‌فاکتور یافت نشد',
+        message: 'حداقل یک کالای انباری در سبد داشته باشید.',
+      });
+      return;
+    }
+    setIsSubmittingPos(true);
+    try {
+      const res = await fetch('/api/sales/proformas', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          customerId: customers.find((c) => c.id === posCustomerId)?.id || walkInCustomer?.id || customers[0]?.id || 1,
+          dateJalali: posDateJalali || getTodayJalali(),
+          lines: validLines.map((l) => ({
+            itemId: l.itemId,
+            quantity: l.quantity,
+            unitPriceIrr: l.unitPriceIrr,
+            discountIrr: l.discountIrr,
+            vatAmountIrr: l.vatAmountIrr,
+          })),
+          notesFa: posNotes || 'ثبت سریع پیش‌فاکتور از صندوق فروش',
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        throw new Error(data.messageFa || 'خطا در ذخیره پیش‌فاکتور.');
+      }
+      resetActiveCartState();
+      onRefresh();
+      showToast({
+        variant: 'success',
+        title: 'پیش‌فاکتور ذخیره شد',
+        message: `پیش‌فاکتور ${data.proforma?.proformaNumber || ''} ثبت گردید.`,
+      });
+    } catch (err: unknown) {
+      showToast({
+        variant: 'error',
+        title: 'خطا در ذخیره پیش‌فاکتور',
+        message: err instanceof Error ? err.message : 'عملیات ناموفق بود.',
+      });
+    } finally {
+      setIsSubmittingPos(false);
+    }
   };
 
   // Quick increment/decrement
@@ -671,13 +1159,53 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
     }
   };
 
-  // Catalog shortcuts
+  // Best-selling statistics computed from actual sales invoices
+  const salesStatsByItemId = useMemo(() => {
+    const stats = new Map<number, { qtySold: number; invoiceCount: number }>();
+    for (const inv of salesInvoices) {
+      if (inv.status === 'CANCELLED') continue;
+      const seenInInvoice = new Set<number>();
+      for (const l of inv.lines || []) {
+        if (l.isService || !l.itemId || l.itemId <= 0) continue;
+        const prev = stats.get(l.itemId) || { qtySold: 0, invoiceCount: 0 };
+        prev.qtySold += Number(l.quantity || 0);
+        if (!seenInInvoice.has(l.itemId)) {
+          seenInInvoice.add(l.itemId);
+          prev.invoiceCount += 1;
+        }
+        stats.set(l.itemId, prev);
+      }
+    }
+    return stats;
+  }, [salesInvoices]);
+
+  const sortedActiveItemsByBestSeller = useMemo(() => {
+    return items
+      .filter((i) => i.status === 'ACTIVE')
+      .slice()
+      .sort((a, b) => {
+        const sa = salesStatsByItemId.get(a.id) || { qtySold: 0, invoiceCount: 0 };
+        const sb = salesStatsByItemId.get(b.id) || { qtySold: 0, invoiceCount: 0 };
+        if (sb.qtySold !== sa.qtySold) return sb.qtySold - sa.qtySold;
+        if (sb.invoiceCount !== sa.invoiceCount) return sb.invoiceCount - sa.invoiceCount;
+        const stockA = getSalesItemStockMeta(a).activeStock > 0 ? 1 : 0;
+        const stockB = getSalesItemStockMeta(b).activeStock > 0 ? 1 : 0;
+        if (stockB !== stockA) return stockB - stockA;
+        return b.id - a.id;
+      });
+  }, [items, salesStatsByItemId, posWarehouseId]);
+
+  const bestSellerQuickItems = useMemo(() => {
+    return sortedActiveItemsByBestSeller.slice(0, 6);
+  }, [sortedActiveItemsByBestSeller]);
+
+  // Catalog shortcuts (sorted by best-sellers first)
   const catalogCategories = useMemo(() => {
     return foundationData.itemCategories || [];
   }, [foundationData.itemCategories]);
 
   const catalogItems = useMemo(() => {
-    let list = items.filter((i) => i.status === 'ACTIVE');
+    let list = sortedActiveItemsByBestSeller;
     if (catalogCategoryFilter !== 'ALL') {
       list = list.filter((i) => i.categoryId === catalogCategoryFilter);
     }
@@ -691,8 +1219,8 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
           (i.model && i.model.toLowerCase().includes(q))
       );
     }
-    return list.slice(0, 12);
-  }, [items, catalogCategoryFilter, catalogSearch]);
+    return list.slice(0, 20);
+  }, [sortedActiveItemsByBestSeller, catalogCategoryFilter, catalogSearch]);
 
   const handleStartEditSalesInvoice = (inv: SalesInvoiceRecord) => {
     skipAutoPaidSyncRef.current = true;
@@ -713,6 +1241,7 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
     setPosTerminalName(inv.paymentDetails?.posTerminalOrBank || 'کارتخوان مرکزی صندوق');
     setPosTrackingRef(inv.paymentDetails?.trackingReference || '');
     setPosNotes(inv.notesFa || '');
+    setPosDateJalali(inv.dateJalali || getTodayJalali());
     setMergedServiceTicketIds([]);
     setMergedInstallationJobIds([]);
     setCartLines(
@@ -747,12 +1276,7 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
 
   const handleCancelEditSalesInvoice = () => {
     setEditingSalesInvoice(null);
-    setCartLines([]);
-    setPosPaidAmount(0);
-    setMergedServiceTicketIds([]);
-    setMergedInstallationJobIds([]);
-    setPosNotes('');
-    setPosTrackingRef('');
+    resetActiveCartState();
   };
 
   // Submit Quick POS Sale (Create or Update)
@@ -773,11 +1297,23 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
       }
     }
 
+    const isEditMode = Boolean(editingSalesInvoice);
+    const useSplitPayment = !isEditMode && splitPaymentEnabled;
+    const splitTotalIrr = useSplitPayment ? calcSplitPaymentTotalIrr(splitPaymentValue) : 0;
+
+    if (useSplitPayment && cartTotalPayable > 0 && splitTotalIrr > cartTotalPayable) {
+      showToast({
+        variant: 'error',
+        title: 'مبلغ پرداخت ترکیبی بیشتر از فاکتور است',
+        message: 'جمع مبالغ نقد، کارتخوان، حواله و چک نباید از مبلغ قابل پرداخت بیشتر باشد.',
+      });
+      return;
+    }
+
     setIsSubmittingPos(true);
     setFeedback(null);
 
     try {
-      const isEditMode = Boolean(editingSalesInvoice);
       const url = isEditMode
         ? `/api/sales/invoices/${editingSalesInvoice!.id}`
         : '/api/sales/invoices';
@@ -789,8 +1325,8 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
           saleType: editingSalesInvoice?.saleType || 'QUICK_POS_SALE',
           customerId: customers.find((c) => c.id === posCustomerId)?.id || walkInCustomer?.id || customers[0]?.id || 1,
           sourceWarehouseId: posWarehouseId,
-          dateJalali: editingSalesInvoice?.dateJalali,
-          dueDateJalali: editingSalesInvoice?.dueDateJalali,
+          dateJalali: posDateJalali || getTodayJalali(),
+          dueDateJalali: editingSalesInvoice?.dueDateJalali || posDateJalali || getTodayJalali(),
           lines: cartLines.map((l) => ({
             itemId: l.itemId,
             itemTitleFa: l.itemTitleFa,
@@ -807,13 +1343,33 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
             installerWageIrr: l.installerWageIrr || 0,
             additionalExpensesIrr: l.additionalExpensesIrr || 0,
           })),
-          paidAmountIrr: posPaidAmount,
-          paymentDetails: {
-            paymentMethod,
-            posTerminalOrBank: posTerminalName,
-            trackingReference: posTrackingRef || `POS-${Date.now().toString().slice(-6)}`,
-          },
-          notesFa: posNotes || 'فروش سریع صندوق',
+          paidAmountIrr: useSplitPayment ? splitTotalIrr : posPaidAmount,
+          paymentDetails: useSplitPayment
+            ? {
+                paymentMethod:
+                  (splitPaymentValue.posAmountIrr || 0) > 0
+                    ? 'POS'
+                    : (splitPaymentValue.cashAmountIrr || 0) > 0
+                    ? 'CASH'
+                    : (splitPaymentValue.bankTransferAmountIrr || 0) > 0
+                    ? 'BANK_TRANSFER'
+                    : (splitPaymentValue.cheques || []).length > 0
+                    ? 'CHEQUE'
+                    : 'CREDIT',
+                posTerminalOrBank: 'پرداخت ترکیبی پیشرفته',
+                trackingReference:
+                  splitPaymentValue.posTrackingRef ||
+                  splitPaymentValue.bankTransferRef ||
+                  `SPLIT-${Date.now().toString().slice(-6)}`,
+                splitPayments: splitPaymentValue,
+              }
+            : {
+                paymentMethod,
+                posTerminalOrBank: posTerminalName,
+                trackingReference: posTrackingRef || `POS-${Date.now().toString().slice(-6)}`,
+              },
+          splitPayments: useSplitPayment ? splitPaymentValue : undefined,
+          notesFa: posNotes || (useSplitPayment ? 'فروش سریع (پرداخت ترکیبی)' : 'فروش سریع صندوق'),
           mergedServiceTicketIds,
           mergedInstallationJobIds,
         }),
@@ -824,25 +1380,23 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
         throw new Error(data.messageFa || 'خطا در ثبت فروش سریع.');
       }
 
-      setFeedback({
-        type: 'success',
-        message: isEditMode
-          ? `فاکتور فروش [${data.invoice.invoiceNumber}] با موفقیت ویرایش و به‌روزرسانی شد.`
-          : `فاکتور فروش [${data.invoice.invoiceNumber}] با موفقیت ثبت شد.${
-              data.invoice.inventoryDocNumber
-                ? ` خروج انبار [${data.invoice.inventoryDocNumber}] صادر گردید.`
-                : ' (فاکتور خدمات / بدون خروج انبار)'
-            }`,
+      const successMsg = isEditMode
+        ? `فاکتور فروش [${data.invoice.invoiceNumber}] با موفقیت ویرایش و به‌روزرسانی شد.`
+        : `فاکتور فروش [${data.invoice.invoiceNumber}] با موفقیت ثبت شد.${
+            data.invoice.inventoryDocNumber
+              ? ` خروج انبار [${data.invoice.inventoryDocNumber}] صادر گردید.`
+              : ' (فاکتور خدمات / بدون خروج انبار)'
+          }`;
+
+      showToast({
+        variant: 'success',
+        title: isEditMode ? 'فاکتور ویرایش شد' : 'فاکتور صادر شد',
+        message: successMsg,
       });
 
       // Clear cart & edit state
       setEditingSalesInvoice(null);
-      setCartLines([]);
-      setPosPaidAmount(0);
-      setMergedServiceTicketIds([]);
-      setMergedInstallationJobIds([]);
-      setPosNotes('');
-      setPosTrackingRef('');
+      resetActiveCartState();
 
       // Refresh foundation data
       onRefresh();
@@ -1098,13 +1652,39 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
       }
     }
 
+    const applyOpenEdit = (detail: any) => {
+      if (detail?.target !== 'SALES_INVOICE') return;
+      const target = salesInvoices.find(
+        (inv) =>
+          (detail.id && inv.id === Number(detail.id)) ||
+          (detail.invoiceNumber && inv.invoiceNumber === detail.invoiceNumber)
+      );
+      if (target) {
+        handleStartEditSalesInvoice(target);
+      }
+    };
+    const pendingOpenEdit = (window as any).__mehreganPendingOpenEdit;
+    if (pendingOpenEdit?.target === 'SALES_INVOICE') {
+      delete (window as any).__mehreganPendingOpenEdit;
+      applyOpenEdit(pendingOpenEdit);
+    }
+    const openEditListener = (e: Event) => {
+      const detail = (e as CustomEvent).detail;
+      if (detail?.target === 'SALES_INVOICE') {
+        if ((window as any).__mehreganPendingOpenEdit) delete (window as any).__mehreganPendingOpenEdit;
+        applyOpenEdit(detail);
+      }
+    };
+
     window.addEventListener('mehregan:voice-sales-invoice', salesListener);
     window.addEventListener('mehregan:voice-subtab', subTabListener);
     window.addEventListener('mehregan:document-committed', docCommitListener);
+    window.addEventListener('mehregan:open-edit-doc', openEditListener);
     return () => {
       window.removeEventListener('mehregan:voice-sales-invoice', salesListener);
       window.removeEventListener('mehregan:voice-subtab', subTabListener);
       window.removeEventListener('mehregan:document-committed', docCommitListener);
+      window.removeEventListener('mehregan:open-edit-doc', openEditListener);
     };
   }, []);
 
@@ -1225,11 +1805,40 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
     };
   }, []);
 
-  // F2 shortcut: only refocus barcode input when in QUICK_POS and NO blocking modal is active
+  // Keep latest POS handlers accessible inside the keyboard shortcut listener without stale closures
+  const posShortcutActionsRef = useRef({
+    submitInvoice: () => {},
+    saveProforma: () => {},
+    parkCart: () => {},
+    clearCart: () => {},
+  });
+  posShortcutActionsRef.current = {
+    submitInvoice: () => {
+      if (!isSubmittingPos && cartLines.length > 0) {
+        void handleCheckoutQuickPos();
+      }
+    },
+    saveProforma: () => {
+      if (!isSubmittingPos && cartLines.length > 0) {
+        void handleSaveQuickProformaFromCart();
+      }
+    },
+    parkCart: () => handleParkCurrentCart(),
+    clearCart: () => {
+      if (cartLines.length > 0) {
+        resetActiveCartState();
+        showToast({
+          variant: 'info',
+          title: 'سبد فروش پاک شد',
+          message: 'همه ردیف‌ها از سبد حذف شدند.',
+        });
+      }
+    },
+  };
+
+  // POS keyboard shortcuts: F2 (search), F4/Alt+S (submit), F6/Alt+P (proforma), F8/Alt+M (paid input), F9/Alt+K (park), Shift+Del/Alt+Backspace (clear)
   useEffect(() => {
     const handleGlobalKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'F2') return;
-
       const hasBlockingModal = Boolean(
         quickMasterType ||
         serialPickerLineIndex !== null ||
@@ -1237,20 +1846,58 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
         showPaymentModal ||
         showReturnModal ||
         showProformaModal ||
+        showSmartPasteModal ||
         selectedInvoiceForView ||
         deleteConfirmState.isOpen ||
         cancelInvoiceId !== null
       );
 
-      // In invalid conditions, do NOT move focus AND do NOT call preventDefault()
       if (activeSubTab !== 'QUICK_POS' || hasBlockingModal) {
         return;
       }
 
-      e.preventDefault();
-      if (barcodeInputRef.current) {
-        barcodeInputRef.current.focus();
-        barcodeInputRef.current.select();
+      const keyLower = (e.key || '').toLowerCase();
+
+      if (e.key === 'F2') {
+        e.preventDefault();
+        if (barcodeInputRef.current) {
+          barcodeInputRef.current.focus();
+          barcodeInputRef.current.select();
+        }
+        return;
+      }
+
+      if (e.key === 'F4' || (e.altKey && keyLower === 's')) {
+        e.preventDefault();
+        posShortcutActionsRef.current.submitInvoice();
+        return;
+      }
+
+      if (e.key === 'F6' || (e.altKey && keyLower === 'p')) {
+        e.preventDefault();
+        posShortcutActionsRef.current.saveProforma();
+        return;
+      }
+
+      if (e.key === 'F8' || (e.altKey && keyLower === 'm')) {
+        e.preventDefault();
+        const paidEl = document.getElementById('pos-paid-amount-input') as HTMLInputElement | null;
+        if (paidEl) {
+          paidEl.focus();
+          paidEl.select();
+        }
+        return;
+      }
+
+      if (e.key === 'F9' || (e.altKey && keyLower === 'k')) {
+        e.preventDefault();
+        posShortcutActionsRef.current.parkCart();
+        return;
+      }
+
+      if ((e.shiftKey && e.key === 'Delete') || (e.altKey && e.key === 'Backspace')) {
+        e.preventDefault();
+        posShortcutActionsRef.current.clearCart();
       }
     };
 
@@ -1264,8 +1911,10 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
     showPaymentModal,
     showReturnModal,
     showProformaModal,
+    showSmartPasteModal,
     selectedInvoiceForView,
     deleteConfirmState.isOpen,
+    cancelInvoiceId,
   ]);
 
   // Delete Invoice Permanently
@@ -1477,7 +2126,18 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
             leftIcon={<FileCheck className="w-3.5 h-3.5" />}
             className="text-xs h-8.5 px-3.5 rounded-xl font-black transition-all"
           >
-            پیش‌فاکتورها ({salesProformas.length.toLocaleString('fa-IR')})
+            <span className="inline-flex items-center gap-1.5">
+              <span>پیش‌فاکتورها ({salesProformas.length.toLocaleString('fa-IR')})</span>
+              {openFollowUpProformas.length > 0 && (
+                <span
+                  className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[10px] font-black tabular-nums bg-amber-100 dark:bg-amber-900/60 text-amber-800 dark:text-amber-200 border border-amber-300/80 dark:border-amber-700/80"
+                  title={`${openFollowUpProformas.length.toLocaleString('fa-IR')} پیش‌فاکتور باز نیازمند پیگیری`}
+                >
+                  <Clock className="w-2.5 h-2.5" />
+                  {openFollowUpProformas.length.toLocaleString('fa-IR')}
+                </span>
+              )}
+            </span>
           </Button>
           <Button
             type="button"
@@ -1585,11 +2245,11 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
               </Button>
             </div>
           )}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          {/* Left Column: Item Search & Cart Items (7 cols) */}
-          <div className="lg:col-span-7 space-y-4">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+          {/* Left Column: Item Search, Best-Sellers Strip, Cart Items & Expandable Touch Catalog (8 cols) */}
+          <div className="lg:col-span-8 space-y-3 min-w-0">
             {/* Search Bar */}
-            <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-2xs space-y-3">
+            <div className="bg-white dark:bg-slate-900 p-3 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-2xs space-y-2">
               <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center justify-between">
                 <span className="flex items-center gap-1.5">
                   <Barcode className="w-4 h-4" style={{ color: 'var(--theme-primary)' }} />
@@ -1597,9 +2257,31 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                     ? 'اسکن بارکد کالا / کد کالا / نام محصول'
                     : 'جستجوی سریع کالا / اسکن بارکد / کد کالا / مدل / نام'}
                 </span>
-                <span className="flex items-center gap-2 text-slate-500 dark:text-slate-400 font-normal text-[11px]">
+                <div className="hidden xl:flex items-center gap-2 text-slate-500 dark:text-slate-400 font-normal text-[10px]">
+                  <span className="inline-flex items-center gap-1">
+                    <kbd className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 font-mono text-[10px]">F2</kbd>
+                    جستجو
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <kbd className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 font-mono text-[10px]">F4</kbd>
+                    ثبت فاکتور
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <kbd className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 font-mono text-[10px]">F6</kbd>
+                    پیش‌فاکتور
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <kbd className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 font-mono text-[10px]">F8</kbd>
+                    پرداخت
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <kbd className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 font-mono text-[10px]">F9</kbd>
+                    پارک
+                  </span>
+                </div>
+                <span className="flex xl:hidden items-center gap-1.5 text-slate-500 dark:text-slate-400 font-normal text-[11px]">
                   <kbd className="px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 font-mono text-[10px] shadow-2xs">F2</kbd>
-                  <span>فوکوس سریع بارکدخوان</span>
+                  <span>بارکدخوان</span>
                 </span>
               </label>
 
@@ -1755,6 +2437,14 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                                 </span>
                               )}
                           </span>
+                          {stockMeta.reservedQty > 0 && (
+                            <span
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-bold tabular-nums bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-200 border border-amber-300/80 dark:border-amber-700/80"
+                              title={`موجودی آزاد پس از کسر رزرو پیش‌فاکتور: ${stockMeta.availableAfterReserve.toLocaleString('fa-IR')} ${stockMeta.unit}`}
+                            >
+                              رزرو پیش‌فاکتور: {stockMeta.reservedQty.toLocaleString('fa-IR')}
+                            </span>
+                          )}
                           <p className="text-xs font-black font-mono" style={{ color: 'var(--theme-primary)' }}>
                             {formatIrrDisplay(item.salePriceIrr || 0, displayCurrency)}
                           </p>
@@ -1774,19 +2464,61 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                 </div>
               )}
 
-              {/* Quick Item Shortcuts & Touch Catalog + Service Order Merge Actions */}
-              <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2.5">
+              {/* Compact Best-Seller Quick Items Strip + Actions */}
+              <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2">
+                {bestSellerQuickItems.length > 0 && (
+                  <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 scrollbar-none">
+                    <span className="inline-flex items-center gap-1 text-[10px] font-black text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/40 border border-amber-200/80 dark:border-amber-800/60 px-2 py-1 rounded-lg shrink-0">
+                      <Flame className="w-3 h-3" />
+                      پرفروش سریع:
+                    </span>
+                    {bestSellerQuickItems.map((item) => {
+                      const sold = salesStatsByItemId.get(item.id)?.qtySold || 0;
+                      const stockMeta = getSalesItemStockMeta(item);
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => handleAddItemToCart(item)}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-slate-50 hover:bg-blue-50 dark:bg-slate-800/80 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:border-blue-400 text-[11px] font-bold text-slate-800 dark:text-slate-100 shrink-0 transition-all cursor-pointer active:scale-95"
+                          title={`${item.titleFa} — ${formatIrrDisplay(item.salePriceIrr || 0, displayCurrency)}`}
+                        >
+                          <span className="max-w-[140px] truncate">{item.titleFa}</span>
+                          {sold > 0 && (
+                            <span className="text-[9px] font-mono px-1 rounded bg-amber-100 dark:bg-amber-900/50 text-amber-800 dark:text-amber-300">
+                              {sold.toLocaleString('fa-IR')}×
+                            </span>
+                          )}
+                          <span
+                            className={`text-[9px] font-mono px-1 rounded ${
+                              stockMeta.isZero
+                                ? 'bg-rose-100 text-rose-700'
+                                : 'bg-emerald-100 text-emerald-700'
+                            }`}
+                          >
+                            {stockMeta.isZero ? '۰' : stockMeta.activeStock.toLocaleString('fa-IR')}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     <button
                       type="button"
-                      onClick={() => setShowCatalogShortcuts(!showCatalogShortcuts)}
-                      className="text-xs font-bold text-slate-700 dark:text-slate-300 hover:text-[var(--theme-primary)] flex items-center gap-1.5 cursor-pointer"
+                      onClick={() => setShowCatalogShortcuts((prev) => !prev)}
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-[11px] font-bold border transition-colors cursor-pointer ${
+                        showCatalogShortcuts
+                          ? 'bg-slate-900 text-white border-slate-900 dark:bg-slate-100 dark:text-slate-900'
+                          : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:border-[var(--theme-primary)]'
+                      }`}
                     >
-                      <LayoutGrid className="w-4 h-4" style={{ color: 'var(--theme-primary)' }} />
+                      <LayoutGrid className="w-3.5 h-3.5" />
                       <span>ویترین لمسی کالاها</span>
-                      <span className="text-[10px] text-slate-400 font-normal">
-                        ({showCatalogShortcuts ? 'بستن' : 'نمایش'})
+                      <span className="text-[10px] opacity-75">
+                        ({showCatalogShortcuts ? 'بستن' : 'باز کردن'})
                       </span>
                     </button>
 
@@ -1817,7 +2549,7 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                       className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-[11px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100 transition-colors cursor-pointer"
                     >
                       <Layers className="w-3.5 h-3.5 text-emerald-600" />
-                      <span>ادغام سفارش خدمات در فاکتور</span>
+                      <span>ادغام سفارش خدمات</span>
                       {openServiceOrdersCount > 0 && (
                         <span className="px-1.5 py-0.2 rounded-md bg-emerald-600 text-white text-[10px] font-mono">
                           {openServiceOrdersCount.toLocaleString('fa-IR')}
@@ -1826,86 +2558,20 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                     </button>
                   </div>
 
-                  {showCatalogShortcuts && (
-                    <div className="flex items-center gap-1 text-[11px] overflow-x-auto pb-1 max-w-[65%] scrollbar-none">
-                      <button
-                        type="button"
-                        onClick={() => setCatalogCategoryFilter('ALL')}
-                        className={`px-2.5 py-1 rounded-xl text-[10px] font-bold shrink-0 transition-colors cursor-pointer ${
-                          catalogCategoryFilter === 'ALL'
-                            ? 'btn-primary-theme shadow-xs'
-                            : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
-                        }`}
-                      >
-                        همه دسته‌ها
-                      </button>
-                      {catalogCategories.map((cat) => (
-                        <button
-                          key={cat.id}
-                          type="button"
-                          onClick={() => setCatalogCategoryFilter(cat.id)}
-                          className={`px-2.5 py-1 rounded-xl text-[10px] font-bold shrink-0 transition-colors cursor-pointer ${
-                            catalogCategoryFilter === cat.id
-                              ? 'btn-primary-theme shadow-xs'
-                              : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
-                          }`}
-                        >
-                          {cat.titleFa}
-                        </button>
-                      ))}
-                    </div>
-                  )}
+                  <button
+                    type="button"
+                    onClick={handleToggleInstantProfit}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-[11px] font-bold border transition-colors cursor-pointer ${
+                      showInstantProfit
+                        ? 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
+                        : 'bg-slate-100 text-slate-600 border-slate-200 hover:bg-slate-200'
+                    }`}
+                    title={showInstantProfit ? 'مخفی کردن سود آنی' : 'نمایش سود آنی کالا (بدون نصب)'}
+                  >
+                    {showInstantProfit ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                    <span>{showInstantProfit ? 'نمایش سود: روشن' : 'نمایش سود: خاموش'}</span>
+                  </button>
                 </div>
-
-                {showCatalogShortcuts && (
-                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2 pt-1 max-h-56 overflow-y-auto">
-                    {catalogItems.map((item) => {
-                      const stockMeta = getSalesItemStockMeta(item);
-                      return (
-                        <button
-                          key={item.id}
-                          type="button"
-                          onClick={() => handleAddItemToCart(item)}
-                          className="p-2 bg-slate-50 hover:bg-blue-50/70 border border-slate-200 hover:border-blue-400 rounded-xl text-right transition-all group flex flex-col justify-between cursor-pointer active:scale-98"
-                        >
-                          <div>
-                            <div className="flex items-start justify-between gap-1">
-                              <p
-                                className="text-xs font-bold text-slate-900 group-hover:text-blue-700 truncate flex-1"
-                                title={item.titleFa}
-                              >
-                                {item.titleFa}
-                              </p>
-                              <span
-                                className={`text-[9px] font-bold px-1 py-0.2 rounded shrink-0 ${
-                                  stockMeta.isZero
-                                    ? 'bg-rose-100 text-rose-700'
-                                    : stockMeta.isLow
-                                    ? 'bg-amber-100 text-amber-700'
-                                    : 'bg-emerald-100 text-emerald-700'
-                                }`}
-                              >
-                                {stockMeta.isZero ? '۰' : stockMeta.activeStock.toLocaleString('fa-IR')}
-                              </span>
-                            </div>
-                            <p className="text-[10px] text-slate-500 font-mono mt-0.5 truncate">
-                              {item.itemCode} {item.barcode ? `· ${item.barcode}` : ''}
-                            </p>
-                          </div>
-                          <div className="mt-2 pt-1.5 border-t border-slate-200/60 flex items-center justify-between">
-                            <span className="text-[11px] font-black text-blue-700 font-mono">
-                              {irrToDisplayAmount(item.salePriceIrr || 0, displayCurrency).toLocaleString('fa-IR')}{' '}
-                              <span className="text-[9px] font-normal text-slate-500">{currLabel}</span>
-                            </span>
-                            <span className="text-[9px] px-1.5 py-0.5 rounded bg-white text-emerald-700 font-bold border border-slate-200">
-                              + افزودن
-                            </span>
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
               </div>
             </div>
 
@@ -1923,6 +2589,17 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                 displayCurrency={displayCurrency}
               />
             </div>
+
+            {/* Parked Open Carts Bar */}
+            <ParkedCartsBar
+              parkedCarts={parkedCarts}
+              canParkCurrent={cartLines.length > 0 && !editingSalesInvoice}
+              displayCurrency={displayCurrency}
+              onParkCurrent={handleParkCurrentCart}
+              onResumeCart={handleResumeParkedCart}
+              onRenameCart={handleRenameParkedCart}
+              onDeleteCart={handleDeleteParkedCart}
+            />
 
             {/* Cart Items Container (Responsive: Mobile Cards + Desktop Table) */}
             <Card variant="default" padding="none" className="border-slate-200/90 dark:border-slate-800 shadow-2xs overflow-hidden">
@@ -1966,6 +2643,29 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
 
                   <button
                     type="button"
+                    onClick={() => setShowSmartPasteModal(true)}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-[11px] font-bold bg-indigo-50 dark:bg-indigo-950/50 text-indigo-800 dark:text-indigo-200 border border-indigo-200 dark:border-indigo-800 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 transition-colors cursor-pointer"
+                    title="چسباندن متن سفارش از واتساپ یا تلگرام و تبدیل خودکار به ردیف فاکتور"
+                  >
+                    <ClipboardPaste className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
+                    <span>چسباندن سفارش</span>
+                  </button>
+
+                  {cartLines.length > 0 && !editingSalesInvoice && (
+                    <button
+                      type="button"
+                      disabled={isSubmittingPos}
+                      onClick={() => void handleSaveQuickProformaFromCart()}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-[11px] font-bold bg-sky-50 dark:bg-sky-950/50 text-sky-800 dark:text-sky-200 border border-sky-200 dark:border-sky-800 hover:bg-sky-100 dark:hover:bg-sky-900/60 transition-colors cursor-pointer disabled:opacity-50"
+                      title="ذخیره اقلام فعلی به عنوان پیش‌فاکتور (F6)"
+                    >
+                      <FileText className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
+                      <span>پیش‌فاکتور</span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
                     onClick={() => setShowCartColumnSettings((prev) => !prev)}
                     className={`hidden lg:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-[11px] font-bold border transition-colors cursor-pointer ${
                       showCartColumnSettings
@@ -1984,9 +2684,12 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                       variant="ghost"
                       size="sm"
                       onClick={() => {
-                        setCartLines([]);
-                        setMergedServiceTicketIds([]);
-                        setMergedInstallationJobIds([]);
+                        resetActiveCartState();
+                        showToast({
+                          variant: 'info',
+                          title: 'سبد فروش پاک شد',
+                          message: 'همه ردیف‌ها از سبد حذف شدند.',
+                        });
                       }}
                       leftIcon={<Trash2 className="w-3.5 h-3.5 text-rose-600" />}
                       className="text-[11px] text-rose-600 hover:text-rose-700 hover:bg-rose-50 dark:hover:bg-rose-950/40 font-bold h-7 px-2.5"
@@ -2228,6 +2931,8 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                           }
                           onRemove={handleRemoveFromCart}
                           onOpenSerialPicker={(i) => setSerialPickerLineIndex(i)}
+                          lastCustomerPrice={lastCustomerItemPrices.get(line.itemId) || null}
+                          onApplyLastCustomerPrice={handleApplyLastCustomerPrice}
                         />
                       );
                     })}
@@ -2356,6 +3061,14 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                                         {isOverStock ? ' (بیش از موجودی!)' : ''}
                                       </span>
                                     )}
+                                    {stockMeta && stockMeta.reservedQty > 0 && !line.skipInventoryMovement && !line.isService && (
+                                      <span
+                                        className="font-sans tabular-nums px-1.5 py-0.2 rounded font-bold border bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-200 border-amber-300/80 dark:border-amber-700/80"
+                                        title={`موجودی قابل فروش پس از کسر رزرو: ${stockMeta.availableAfterReserve.toLocaleString('fa-IR')} ${stockMeta.unit}`}
+                                      >
+                                        رزرو: {stockMeta.reservedQty.toLocaleString('fa-IR')} | آزاد: {stockMeta.availableAfterReserve.toLocaleString('fa-IR')}
+                                      </span>
+                                    )}
                                     {line.isService && (
                                       <span className="font-sans px-1.5 py-0.2 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 font-bold">
                                         خدمات / بدون خروج انبار
@@ -2413,18 +3126,45 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                                     unit={cartVisibleCols.unit ? undefined : line.unitNameFa}
                                     size="sm"
                                     className="max-w-full"
+                                    dataPosCell="qty"
+                                    dataPosRow={idx}
+                                    onInputKeyDown={(e) => handlePosCellKeyDown(e, idx, 'qty')}
                                   />
                                 </div>
                               </td>
 
                               <td className="px-1.5 py-2.5 align-middle border-l border-slate-200/60 dark:border-slate-800/70">
-                                <PriceInput
-                                  value={irrToDisplayAmount(line.unitPriceIrr, displayCurrency)}
-                                  onChange={(val) =>
-                                    handleUpdateCartLine(idx, 'unitPriceIrr', displayAmountToIrr(val, displayCurrency))
-                                  }
-                                  className="w-full min-w-0 px-1.5 py-1 text-[11px] font-mono font-bold tabular-nums"
-                                />
+                                <div className="space-y-1">
+                                  <PriceInput
+                                    value={irrToDisplayAmount(line.unitPriceIrr, displayCurrency)}
+                                    onChange={(val) =>
+                                      handleUpdateCartLine(idx, 'unitPriceIrr', displayAmountToIrr(val, displayCurrency))
+                                    }
+                                    dataPosCell="price"
+                                    dataPosRow={idx}
+                                    onKeyDown={(e) => handlePosCellKeyDown(e, idx, 'price')}
+                                    className="w-full min-w-0 px-1.5 py-1 text-[11px] font-mono font-bold tabular-nums"
+                                  />
+                                  {(() => {
+                                    const lastInfo = lastCustomerItemPrices.get(line.itemId);
+                                    if (!lastInfo || lastInfo.unitPriceIrr <= 0) return null;
+                                    const isSame = lastInfo.unitPriceIrr === line.unitPriceIrr;
+                                    return (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleApplyLastCustomerPrice(idx, lastInfo.unitPriceIrr)}
+                                        className={`w-full text-[9.5px] font-bold rounded px-1 py-0.5 text-right truncate transition-colors cursor-pointer tabular-nums border ${
+                                          isSame
+                                            ? 'bg-emerald-50/70 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800/70'
+                                            : 'bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800/70 hover:bg-indigo-100 dark:hover:bg-indigo-900/50'
+                                        }`}
+                                        title={`آخرین فروش به این مشتری — فاکتور ${lastInfo.invoiceNumber} (${lastInfo.dateJalali}) — کلیک برای اعمال`}
+                                      >
+                                        قبلی: {irrToDisplayAmount(lastInfo.unitPriceIrr, displayCurrency).toLocaleString('fa-IR')}
+                                      </button>
+                                    );
+                                  })()}
+                                </div>
                               </td>
 
                               {cartVisibleCols.discount && (
@@ -2434,6 +3174,9 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                                     onChange={(val) =>
                                       handleUpdateCartLine(idx, 'discountIrr', displayAmountToIrr(val, displayCurrency))
                                     }
+                                    dataPosCell="discount"
+                                    dataPosRow={idx}
+                                    onKeyDown={(e) => handlePosCellKeyDown(e, idx, 'discount')}
                                     className="w-full min-w-0 px-1.5 py-1 text-[11px] font-mono tabular-nums"
                                     placeholder="۰"
                                   />
@@ -2466,10 +3209,156 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                 </>
               )}
             </Card>
+
+            {/* Relocated & Redesigned Touch Catalog Panel (BELOW Cart Items so Invoice Body stays tall & wide) */}
+            {showCatalogShortcuts && (
+              <div className="bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-2xl p-3.5 shadow-2xs space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100 dark:border-slate-800">
+                  <div className="flex items-center gap-2">
+                    <LayoutGrid className="w-4 h-4" style={{ color: 'var(--theme-primary)' }} />
+                    <h4 className="text-xs font-black text-slate-900 dark:text-slate-100">
+                      ویترین لمسی کالاها
+                    </h4>
+                    <span className="text-[10px] font-bold text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-lg inline-flex items-center gap-1">
+                      <Flame className="w-3 h-3" />
+                      مرتب‌شده بر اساس پرفروش‌ترین
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <div className="relative">
+                      <Search className="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <input
+                        type="text"
+                        value={catalogSearch}
+                        onChange={(e) => setCatalogSearch(e.target.value)}
+                        placeholder="فیلتر در ویترین..."
+                        className="h-8 pr-8 pl-6 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-[11px] font-medium text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/20 w-44"
+                      />
+                      {catalogSearch && (
+                        <button
+                          type="button"
+                          onClick={() => setCatalogSearch('')}
+                          className="absolute left-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowCatalogShortcuts(false)}
+                      className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                      title="بستن ویترین لمسی"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Category Filter Tabs */}
+                <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none">
+                  <button
+                    type="button"
+                    onClick={() => setCatalogCategoryFilter('ALL')}
+                    className={`px-3 py-1 rounded-xl text-[11px] font-bold shrink-0 transition-colors cursor-pointer ${
+                      catalogCategoryFilter === 'ALL'
+                        ? 'btn-primary-theme shadow-xs'
+                        : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+                    }`}
+                  >
+                    همه دسته‌ها
+                  </button>
+                  {catalogCategories.map((cat) => (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      onClick={() => setCatalogCategoryFilter(cat.id)}
+                      className={`px-3 py-1 rounded-xl text-[11px] font-bold shrink-0 transition-colors cursor-pointer ${
+                        catalogCategoryFilter === cat.id
+                          ? 'btn-primary-theme shadow-xs'
+                          : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+                      }`}
+                    >
+                      {cat.titleFa}
+                    </button>
+                  ))}
+                </div>
+
+                {/* Spacious Responsive Touch Grid */}
+                {catalogItems.length === 0 ? (
+                  <div className="py-8 text-center text-xs text-slate-400">
+                    کالایی با فیلتر انتخابی در ویترین یافت نشد.
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 gap-2.5 max-h-80 overflow-y-auto pl-1">
+                    {catalogItems.map((item) => {
+                      const stockMeta = getSalesItemStockMeta(item);
+                      const sold = salesStatsByItemId.get(item.id)?.qtySold || 0;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => handleAddItemToCart(item)}
+                          className="p-2.5 bg-slate-50/90 hover:bg-blue-50/70 dark:bg-slate-800/60 dark:hover:bg-slate-800 border border-slate-200/90 dark:border-slate-700 hover:border-blue-400 rounded-2xl text-right transition-all group flex flex-col justify-between min-h-[112px] cursor-pointer active:scale-[0.98]"
+                        >
+                          <div className="space-y-1">
+                            <div className="flex items-center justify-between gap-1">
+                              <span
+                                className={`text-[9px] font-bold px-1.5 py-0.5 rounded-md ${
+                                  stockMeta.isZero
+                                    ? 'bg-rose-100 text-rose-700'
+                                    : stockMeta.isLow
+                                    ? 'bg-amber-100 text-amber-700'
+                                    : 'bg-emerald-100 text-emerald-700'
+                                }`}
+                              >
+                                {stockMeta.isZero
+                                  ? 'ناموجود'
+                                  : `موجودی: ${stockMeta.activeStock.toLocaleString('fa-IR')}`}
+                              </span>
+                              {stockMeta.reservedQty > 0 && (
+                                <span
+                                  className="text-[9px] font-bold tabular-nums px-1.5 py-0.5 rounded-md bg-amber-100/90 dark:bg-amber-950/70 text-amber-800 dark:text-amber-200 border border-amber-300/60 dark:border-amber-700/60"
+                                  title={`رزروشده در پیش‌فاکتورهای باز — آزاد: ${stockMeta.availableAfterReserve.toLocaleString('fa-IR')}`}
+                                >
+                                  رزرو: {stockMeta.reservedQty.toLocaleString('fa-IR')}
+                                </span>
+                              )}
+                              {sold > 0 && (
+                                <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-md bg-amber-100 text-amber-800 inline-flex items-center gap-0.5">
+                                  <Flame className="w-2.5 h-2.5" />
+                                  {sold.toLocaleString('fa-IR')}
+                                </span>
+                              )}
+                            </div>
+                            <p
+                              className="text-[11px] font-extrabold text-slate-900 dark:text-slate-100 group-hover:text-blue-700 leading-snug line-clamp-2"
+                              title={item.titleFa}
+                            >
+                              {item.titleFa}
+                            </p>
+                          </div>
+                          <div className="mt-2 pt-1.5 border-t border-slate-200/70 dark:border-slate-700/70 flex items-center justify-between gap-1">
+                            <span className="text-[11px] font-black text-blue-700 dark:text-blue-400 font-mono truncate">
+                              {irrToDisplayAmount(item.salePriceIrr || 0, displayCurrency).toLocaleString('fa-IR')}{' '}
+                              <span className="text-[9px] font-normal text-slate-500 font-sans">{currShort}</span>
+                            </span>
+                            <span className="text-[10px] px-1.5 py-0.5 rounded-lg bg-white dark:bg-slate-900 text-emerald-700 font-bold border border-slate-200 dark:border-slate-700 shrink-0 group-hover:bg-emerald-600 group-hover:text-white group-hover:border-emerald-600 transition-colors">
+                              +
+                            </span>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
-          {/* Right Column: Customer Selection & Checkout Summary Panel (5 cols) */}
-          <div className="hidden lg:block lg:col-span-5 space-y-4 min-w-0 max-w-full sticky top-24 max-h-[calc(100vh-7rem)] overflow-y-auto pr-1">
+          {/* Right Column: Compact Customer Selection & Checkout Summary Panel (4 cols) */}
+          <div className="hidden lg:block lg:col-span-4 space-y-2.5 min-w-0 max-w-full sticky top-20 max-h-[calc(100vh-5.5rem)] overflow-y-auto pl-1">
             {/* Customer Selector Card */}
             <CustomerSelector
               customers={customers}
@@ -2481,6 +3370,8 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                 setQuickMasterType('PARTY');
               }}
               displayCurrency={displayCurrency}
+              showGoldBalance={profileCode === 'GOLD_JEWELRY'}
+              compact={true}
             />
 
             {/* Financial Summary & Checkout Panel */}
@@ -2516,6 +3407,19 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
               displayCurrency={displayCurrency}
               isEditing={Boolean(editingSalesInvoice)}
               onCancelEdit={handleCancelEditSalesInvoice}
+              invoiceDateJalali={posDateJalali}
+              onChangeInvoiceDateJalali={setPosDateJalali}
+              compact={true}
+              instantProfitIrr={cartInstantProfitMeta.profitIrr}
+              instantProfitMarginPct={cartInstantProfitMeta.marginPct}
+              missingCostCount={cartInstantProfitMeta.missingCostCount}
+              showInstantProfit={showInstantProfit}
+              onToggleInstantProfit={handleToggleInstantProfit}
+              splitPaymentEnabled={splitPaymentEnabled}
+              onToggleSplitPayment={handleToggleSplitPayment}
+              splitPaymentValue={splitPaymentValue}
+              onChangeSplitPayment={setSplitPaymentValue}
+              paidInputId="pos-paid-amount-input"
             />
           </div>
           </div>
@@ -2576,6 +3480,7 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                 setQuickMasterType('PARTY');
               }}
               displayCurrency={displayCurrency}
+              showGoldBalance={profileCode === 'GOLD_JEWELRY'}
             />
 
             <InvoiceSummaryPanel
@@ -2613,6 +3518,18 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
               displayCurrency={displayCurrency}
               isEditing={Boolean(editingSalesInvoice)}
               onCancelEdit={handleCancelEditSalesInvoice}
+              invoiceDateJalali={posDateJalali}
+              onChangeInvoiceDateJalali={setPosDateJalali}
+              instantProfitIrr={cartInstantProfitMeta.profitIrr}
+              instantProfitMarginPct={cartInstantProfitMeta.marginPct}
+              missingCostCount={cartInstantProfitMeta.missingCostCount}
+              showInstantProfit={showInstantProfit}
+              onToggleInstantProfit={handleToggleInstantProfit}
+              splitPaymentEnabled={splitPaymentEnabled}
+              onToggleSplitPayment={handleToggleSplitPayment}
+              splitPaymentValue={splitPaymentValue}
+              onChangeSplitPayment={setSplitPaymentValue}
+              paidInputId="pos-paid-amount-input-mobile"
             />
           </div>
         </Modal>
@@ -2628,6 +3545,20 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
             </h3>
 
             <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleToggleInstantProfit}
+                className={`px-3 py-1.5 text-xs font-bold rounded-xl border flex items-center gap-1.5 cursor-pointer transition-colors shadow-2xs ${
+                  showInstantProfit
+                    ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800'
+                    : 'bg-slate-100 hover:bg-slate-200 text-slate-600 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700'
+                }`}
+                title="نمایش یا مخفی‌سازی ستون سود کالا (بدون هزینه نصب)"
+              >
+                {showInstantProfit ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                <span>{showInstantProfit ? 'مخفی کردن سود' : 'نمایش سود کالا'}</span>
+              </button>
+
               <input
                 ref={salesExcelInputRef}
                 type="file"
@@ -2757,7 +3688,32 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
             </div>
           </div>
 
-          <div className="overflow-x-auto">
+          {/* Saved Views Quick Filters */}
+          <div className="px-4 py-2.5 bg-white dark:bg-slate-900 border-b border-slate-100 dark:border-slate-800 flex flex-wrap items-center gap-1.5 text-[11px]">
+            <span className="font-bold text-slate-500 dark:text-slate-400 pl-1">فیلترهای آماده:</span>
+            {[
+              { id: 'ALL' as const, label: `همه (${salesInvoices.length.toLocaleString('fa-IR')})` },
+              { id: 'TODAY' as const, label: 'فاکتورهای امروز' },
+              { id: 'TODAY_CREDIT' as const, label: 'فاکتورهای نسیه امروز' },
+              { id: 'UNPAID' as const, label: 'تسویه‌نشده‌ها' },
+            ].map((preset) => (
+              <button
+                key={preset.id}
+                type="button"
+                onClick={() => setInvoiceSavedView(preset.id)}
+                className={`h-7 px-2.5 rounded-lg font-bold border transition-colors cursor-pointer tabular-nums ${
+                  invoiceSavedView === preset.id
+                    ? 'bg-sky-600 text-white border-sky-600 shadow-2xs'
+                    : 'bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
+                }`}
+              >
+                {preset.label}
+              </button>
+            ))}
+          </div>
+
+          <div className={`grid gap-0 items-start ${activeSplitInvoice ? 'lg:grid-cols-[1fr_340px]' : 'grid-cols-1'}`}>
+          <div className="overflow-x-auto min-w-0">
             <table className="w-full text-right text-xs">
               <thead className="bg-slate-100/90 dark:bg-slate-800/90 text-slate-600 dark:text-slate-300 font-semibold border-b border-slate-200 dark:border-slate-800">
                 <tr>
@@ -2767,6 +3723,11 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                   <ResizableTh colKey="date" width={invColWidths.date} onStartResize={startInvResize}>تاریخ</ResizableTh>
                   <ResizableTh colKey="total" width={invColWidths.total} onStartResize={startInvResize}>مبلغ کل ({currLabel})</ResizableTh>
                   <ResizableTh colKey="cogs" width={invColWidths.cogs} onStartResize={startInvResize}>بهای تمام‌شده COGS</ResizableTh>
+                  {showInstantProfit && (
+                    <th className="px-3.5 py-2.5 text-right whitespace-nowrap text-emerald-700 dark:text-emerald-400">
+                      سود کالا (بدون نصب)
+                    </th>
+                  )}
                   <ResizableTh colKey="paid" width={invColWidths.paid} onStartResize={startInvResize}>دریافتی</ResizableTh>
                   <ResizableTh colKey="debt" width={invColWidths.debt} onStartResize={startInvResize}>مانده بدهی</ResizableTh>
                   <ResizableTh colKey="docNum" width={invColWidths.docNum} onStartResize={startInvResize}>رسید انبار</ResizableTh>
@@ -2775,15 +3736,23 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {salesInvoices.length === 0 ? (
+                {displayedSalesInvoices.length === 0 ? (
                   <tr>
-                    <td colSpan={11} className="p-8 text-center text-slate-400">
-                      هیچ فاکتور فروشی یافت نشد.
+                    <td colSpan={showInstantProfit ? 12 : 11} className="p-8 text-center text-slate-400">
+                      هیچ فاکتور فروشی منطبق با فیلتر انتخابی یافت نشد.
                     </td>
                   </tr>
                 ) : (
-                  salesInvoices.map((inv) => (
-                    <tr key={inv.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors">
+                  displayedSalesInvoices.map((inv) => {
+                    const invProfit = calcInvoiceProductProfit(inv);
+                    return (
+                    <tr
+                      key={inv.id}
+                      onClick={() => setSplitInvoiceId(inv.id)}
+                      className={`hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors cursor-pointer ${
+                        splitInvoiceId === inv.id ? 'bg-sky-50/70 dark:bg-sky-950/35' : ''
+                      }`}
+                    >
                       <td className="px-3.5 py-3 font-bold font-mono" style={{ color: 'var(--theme-primary)' }}>{inv.invoiceNumber}</td>
                       <td className="px-3.5 py-3">
                         <span
@@ -2810,6 +3779,16 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                       <td className="px-3.5 py-3 font-medium text-slate-600">
                         {irrToDisplayAmount(inv.totalCogsIrr, displayCurrency).toLocaleString('fa-IR')}
                       </td>
+                      {showInstantProfit && (
+                        <td className="px-3.5 py-3 font-mono font-bold whitespace-nowrap">
+                          <span className={invProfit.profitIrr >= 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'} dir="ltr">
+                            {irrToDisplayAmount(invProfit.profitIrr, displayCurrency).toLocaleString('fa-IR')}
+                          </span>
+                          <span className="text-[10px] text-slate-400 mr-1 font-sans">
+                            ({invProfit.marginPct.toLocaleString('fa-IR')}٪)
+                          </span>
+                        </td>
+                      )}
                       <td className="px-3.5 py-3 text-emerald-700 font-bold">
                         {irrToDisplayAmount(inv.paidAmountIrr, displayCurrency).toLocaleString('fa-IR')}
                       </td>
@@ -2843,7 +3822,7 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                         </Badge>
                       </td>
                       <td className="px-3.5 py-3 text-center">
-                        <div className="flex items-center justify-center gap-1.5">
+                        <div className="flex items-center justify-center gap-1.5" onClick={(e) => e.stopPropagation()}>
                           <Button
                             type="button"
                             variant="ghost"
@@ -2944,10 +3923,122 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                         </div>
                       </td>
                     </tr>
-                  ))
+                    );
+                  })
                 )}
               </tbody>
             </table>
+          </div>
+
+          {activeSplitInvoice && (
+            <aside className="hidden lg:flex flex-col gap-3 p-4 border-r border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-800/50 text-xs">
+              <div className="flex items-start justify-between gap-2 border-b border-slate-200 dark:border-slate-700 pb-2.5">
+                <div>
+                  <div className="text-[10px] font-bold text-sky-600 dark:text-sky-400">جزئیات سریع فاکتور</div>
+                  <div className="font-mono font-black text-sm tabular-nums text-slate-900 dark:text-slate-100 mt-0.5">
+                    {activeSplitInvoice.invoiceNumber}
+                  </div>
+                  <div className="text-[11px] font-bold text-slate-700 dark:text-slate-300 mt-0.5">
+                    {activeSplitInvoice.customerTitleFa}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSplitInvoiceId(null)}
+                  className="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+                  aria-label="بستن پنل کنار"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="space-y-1.5 text-[11px] tabular-nums">
+                <div className="flex justify-between">
+                  <span className="text-slate-500">تاریخ صدور:</span>
+                  <span className="font-bold">{activeSplitInvoice.dateJalali}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-500">جمع کل:</span>
+                  <span className="font-black text-slate-900 dark:text-slate-100">
+                    {irrToDisplayAmount(activeSplitInvoice.totalInvoiceAmountIrr, displayCurrency).toLocaleString('fa-IR')} {currLabel}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-500">پرداخت‌شده:</span>
+                  <span className="font-bold text-emerald-700 dark:text-emerald-400">
+                    {irrToDisplayAmount(activeSplitInvoice.paidAmountIrr, displayCurrency).toLocaleString('fa-IR')} {currLabel}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-500">مانده بدهی:</span>
+                  <span className="font-bold text-rose-600 dark:text-rose-400">
+                    {irrToDisplayAmount(activeSplitInvoice.remainingBalanceIrr, displayCurrency).toLocaleString('fa-IR')} {currLabel}
+                  </span>
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-2.5 space-y-1.5 max-h-56 overflow-y-auto">
+                <div className="text-[10px] font-bold text-slate-500">اقلام فاکتور ({(activeSplitInvoice.lines || []).length.toLocaleString('fa-IR')})</div>
+                {(activeSplitInvoice.lines || []).map((ln, idx) => (
+                  <div key={idx} className="flex items-start justify-between gap-2 text-[11px] border-t border-slate-100 dark:border-slate-800 pt-1.5 first:border-t-0 first:pt-0">
+                    <div className="min-w-0">
+                      <div className="font-bold text-slate-800 dark:text-slate-100 truncate">{ln.itemTitleFa}</div>
+                      <div className="text-[10px] text-slate-400 tabular-nums">
+                        {ln.quantity.toLocaleString('fa-IR')} × {irrToDisplayAmount(ln.unitPriceIrr, displayCurrency).toLocaleString('fa-IR')}
+                      </div>
+                    </div>
+                    <div className="font-bold tabular-nums shrink-0 text-slate-900 dark:text-slate-100">
+                      {irrToDisplayAmount(ln.netPriceIrr, displayCurrency).toLocaleString('fa-IR')}
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="flex flex-wrap gap-1.5 pt-1 border-t border-slate-200 dark:border-slate-700">
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="sm"
+                  className="flex-1 h-8 text-[11px]"
+                  onClick={() => {
+                    setSelectedInvoiceForView(activeSplitInvoice);
+                    setPrintMode('A4');
+                    setShowPrintModal(true);
+                  }}
+                  leftIcon={<Printer className="w-3.5 h-3.5" />}
+                >
+                  چاپ
+                </Button>
+                {activeSplitInvoice.status !== 'CANCELLED' && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="flex-1 h-8 text-[11px]"
+                    onClick={() => handleStartEditSalesInvoice(activeSplitInvoice)}
+                    leftIcon={<Edit2 className="w-3.5 h-3.5" />}
+                  >
+                    ویرایش
+                  </Button>
+                )}
+                {activeSplitInvoice.status !== 'CANCELLED' && activeSplitInvoice.remainingBalanceIrr > 0 && (
+                  <Button
+                    type="button"
+                    variant="success"
+                    size="sm"
+                    className="w-full h-8 text-[11px]"
+                    onClick={() => {
+                      setShowPaymentModal(activeSplitInvoice);
+                      setReceiptAmount(activeSplitInvoice.remainingBalanceIrr);
+                    }}
+                    leftIcon={<CreditCard className="w-3.5 h-3.5" />}
+                  >
+                    ثبت دریافت وجه
+                  </Button>
+                )}
+              </div>
+            </aside>
+          )}
           </div>
         </div>
       )}
@@ -2955,14 +4046,62 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
       {/* SUBTAB 3: PROFORMAS LIST (پیش‌فاکتورها) */}
       {activeSubTab === 'PROFORMAS' && (
         <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-2xs overflow-hidden">
-          <div className="p-4 bg-slate-50/80 dark:bg-slate-800/50 border-b border-slate-200/80 dark:border-slate-800 flex items-center justify-between">
+          <div className="p-4 bg-slate-50/80 dark:bg-slate-800/50 border-b border-slate-200/80 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
             <h3 className="text-xs font-bold text-slate-800 dark:text-slate-200 flex items-center gap-2">
               <FileCheck className="w-4 h-4" style={{ color: 'var(--theme-primary)' }} />
               <span>پیش‌فاکتورهای رسمی فروش ({salesProformas.length.toLocaleString('fa-IR')} پیش‌فاکتور)</span>
             </h3>
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                <span>یادآور پیگیری پس از:</span>
+                <select
+                  value={proformaFollowUpDays}
+                  onChange={(e) => setProformaFollowUpDays(Number(e.target.value) || 3)}
+                  className="h-8 px-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 text-[11px] font-bold tabular-nums focus:outline-none focus:ring-2 focus:ring-amber-400/50"
+                >
+                  <option value={1}>۱ روز</option>
+                  <option value={3}>۳ روز</option>
+                  <option value={7}>۷ روز</option>
+                  <option value={14}>۱۴ روز</option>
+                </select>
+              </label>
+              <button
+                type="button"
+                onClick={() => setOnlyFollowUpProformas((prev) => !prev)}
+                className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-[11px] font-bold border transition-colors tabular-nums ${
+                  onlyFollowUpProformas
+                    ? 'bg-amber-500 text-white border-amber-600 shadow-xs'
+                    : openFollowUpProformas.length > 0
+                    ? 'bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-200 border-amber-300 dark:border-amber-700 hover:bg-amber-100 dark:hover:bg-amber-900/50'
+                    : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
+                }`}
+              >
+                <Clock className="w-3.5 h-3.5" />
+                <span>نیازمند پیگیری ({openFollowUpProformas.length.toLocaleString('fa-IR')})</span>
+              </button>
+            </div>
           </div>
 
-          <div className="overflow-x-auto">
+          {openFollowUpProformas.length > 0 && (
+            <div className="mx-4 mt-3 px-3.5 py-2.5 rounded-xl bg-amber-50/90 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/80 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-900 dark:text-amber-100">
+              <div className="flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                <span className="font-bold">
+                  <span className="tabular-nums">{openFollowUpProformas.length.toLocaleString('fa-IR')}</span> پیش‌فاکتور باز بیش از{' '}
+                  <span className="tabular-nums">{proformaFollowUpDays.toLocaleString('fa-IR')}</span> روز از صدور آن‌ها گذشته و هنوز تبدیل به فاکتور نشده‌اند.
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setOnlyFollowUpProformas((prev) => !prev)}
+                className="text-[11px] font-black text-amber-800 dark:text-amber-200 underline underline-offset-4 hover:text-amber-950 dark:hover:text-white"
+              >
+                {onlyFollowUpProformas ? 'نمایش همه پیش‌فاکتورها' : 'فقط موارد نیازمند پیگیری'}
+              </button>
+            </div>
+          )}
+
+          <div className="overflow-x-auto mt-2">
             <table className="w-full text-right text-xs">
               <thead className="bg-slate-100/90 dark:bg-slate-800/90 text-slate-600 dark:text-slate-300 font-semibold border-b border-slate-200 dark:border-slate-800">
                 <tr>
@@ -2976,38 +4115,66 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {salesProformas.length === 0 ? (
+                {displayedProformas.length === 0 ? (
                   <tr>
                     <td colSpan={7} className="p-8 text-center text-slate-400">
-                      هیچ پیش‌فاکتور فروشی ثبت نشده است.
+                      {onlyFollowUpProformas
+                        ? 'هیچ پیش‌فاکتور باز نیازمند پیگیری در این بازه زمانی یافت نشد.'
+                        : 'هیچ پیش‌فاکتور فروشی ثبت نشده است.'}
                     </td>
                   </tr>
                 ) : (
-                  salesProformas.map((pf) => (
-                    <tr key={pf.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors">
-                      <td className="px-3.5 py-3 font-bold font-mono" style={{ color: 'var(--theme-primary)' }}>{pf.proformaNumber}</td>
+                  displayedProformas.map((pf) => {
+                    const isOpen = pf.status !== 'CONVERTED' && pf.status !== 'EXPIRED' && pf.status !== 'REJECTED';
+                    const ageDays = proformaAgeById.get(pf.id) ?? 0;
+                    const needsFollowUp = isOpen && ageDays >= proformaFollowUpDays;
+                    return (
+                    <tr
+                      key={pf.id}
+                      className={`hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors ${
+                        needsFollowUp ? 'bg-amber-50/40 dark:bg-amber-950/15' : ''
+                      }`}
+                    >
+                      <td className="px-3.5 py-3 font-bold font-mono tabular-nums" style={{ color: 'var(--theme-primary)' }}>{pf.proformaNumber}</td>
                       <td className="px-3.5 py-3 font-semibold text-slate-800 dark:text-slate-200">{pf.customerTitleFa}</td>
-                      <td className="px-3.5 py-3 text-slate-500 dark:text-slate-400">{pf.dateJalali}</td>
-                      <td className="px-3.5 py-3 text-slate-500 dark:text-slate-400">{pf.validUntilJalali}</td>
-                      <td className="px-3.5 py-3 font-extrabold text-slate-900 dark:text-slate-100">
+                      <td className="px-3.5 py-3 text-slate-500 dark:text-slate-400 tabular-nums">{pf.dateJalali}</td>
+                      <td className="px-3.5 py-3 text-slate-500 dark:text-slate-400 tabular-nums">{pf.validUntilJalali}</td>
+                      <td className="px-3.5 py-3 font-extrabold text-slate-900 dark:text-slate-100 tabular-nums">
                         {irrToDisplayAmount(pf.totalPayableIrr, displayCurrency).toLocaleString('fa-IR')}
                       </td>
                       <td className="px-3.5 py-3">
-                        <span
-                          className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${
-                            pf.status === 'CONVERTED'
-                              ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300'
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span
+                            className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${
+                              pf.status === 'CONVERTED'
+                                ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300'
+                                : pf.status === 'APPROVED'
+                                ? 'badge-primary-theme'
+                                : pf.status === 'EXPIRED' || pf.status === 'REJECTED'
+                                ? 'bg-rose-100 dark:bg-rose-950/60 text-rose-800 dark:text-rose-300'
+                                : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
+                            }`}
+                          >
+                            {pf.status === 'CONVERTED'
+                              ? 'تبدیل‌شده به فاکتور'
                               : pf.status === 'APPROVED'
-                              ? 'badge-primary-theme'
-                              : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
-                          }`}
-                        >
-                          {pf.status === 'CONVERTED'
-                            ? 'تبدیل‌شده به فاکتور'
-                            : pf.status === 'APPROVED'
-                            ? 'تایید شده'
-                            : 'پیش‌نویس'}
-                        </span>
+                              ? 'تایید شده'
+                              : pf.status === 'EXPIRED'
+                              ? 'منقضی شده'
+                              : pf.status === 'REJECTED'
+                              ? 'رد شده'
+                              : 'پیش‌نویس'}
+                          </span>
+                          {needsFollowUp && (
+                            <span
+                              className="inline-flex items-center gap-1 text-[10px] font-bold tabular-nums px-2 py-0.5 rounded-md bg-amber-100 dark:bg-amber-900/60 text-amber-800 dark:text-amber-200 border border-amber-300/70 dark:border-amber-700/70"
+                              title="پیش‌فاکتور باز نیازمند پیگیری مشتری"
+                            >
+                              <Clock className="w-2.5 h-2.5" />
+                              {ageDays.toLocaleString('fa-IR')} روز گذشته
+                            </span>
+                          )}
+                        </div>
                       </td>
                       <td className="px-3.5 py-3 text-center">
                         <div className="flex items-center justify-center gap-1.5">
@@ -3036,7 +4203,8 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                         </div>
                       </td>
                     </tr>
-                  ))
+                    );
+                  })
                 )}
               </tbody>
             </table>
@@ -3550,13 +4718,14 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                       const isA4 = printMode === 'A4';
                       const isSimple = printMode === 'FAST_SIMPLE';
                       const isThermal = printMode === 'POS_RECEIPT';
+                      const printTpl = loadInvoicePrintTemplate();
                       const invHtml = `
                         <div class="header" style="display:flex; justify-content:space-between; align-items:center; gap:10px; border-bottom:2px solid ${isSimple ? '#059669' : '#0284c7'}; padding-bottom:10px; margin-bottom:12px;">
                           <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-                            ${getMehreganTiandyLogoHtml({ compact: isThermal })}
+                            ${printTpl.showLogo ? getMehreganTiandyLogoHtml({ compact: isThermal }) : ''}
                             <div>
                               <div style="font-size: ${isA4 || isSimple ? '15px' : '12px'}; font-weight:800; color:${isSimple ? '#065f46' : '#0369a1'};">
-                                ${isSimple ? 'فاکتور فروش کالا و خدمات (ساده و سریع)' : 'فروشگاه سیستم‌های امنیتی و دوربین مداربسته مهرگان'}
+                                ${escapePrintHtml(foundationData.settings?.companyName || (isSimple ? 'فاکتور فروش کالا و خدمات (ساده و سریع)' : 'فروشگاه و مجموعه تجاری'))}
                               </div>
                               <div style="font-size: 9px; color: #64748b">کد اقتصادی: 411-8920-3314 | شناسه ملی: 14009871230 | تلفن: 021-66748920</div>
                             </div>
@@ -3611,17 +4780,17 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                           <div style="color:#e11d48">مانده بدهی: ${irrToDisplayAmount(selectedInvoiceForView.remainingBalanceIrr, displayCurrency).toLocaleString()} ${currLabel}</div>
                         </div>
 
-                        <div style="display:flex; justify-content:space-between; margin-top:35px; padding-top:10px; border-top:1px solid #cbd5e1; text-align:center;">
-                          <div style="width:45%; border:1px dashed #94a3b8; padding:12px; border-radius:6px; font-size:11px;">
-                            امضا و اثر انگشت خریدار<br/><br/><br/>
+                        ${buildBankInfoPrintHtml(printTpl)}
+
+                        ${(printTpl.showBuyerSignature || printTpl.showStampAndSignature) ? `
+                          <div style="display:flex; justify-content:space-between; margin-top:30px; padding-top:10px; border-top:1px solid #cbd5e1; text-align:center;">
+                            ${printTpl.showBuyerSignature ? `<div style="width:45%; border:1px dashed #94a3b8; padding:12px; border-radius:6px; font-size:11px;">امضا و اثر انگشت خریدار<br/><br/><br/></div>` : '<div style="width:45%;"></div>'}
+                            ${printTpl.showStampAndSignature ? `<div style="width:45%; border:1px dashed #94a3b8; padding:12px; border-radius:6px; font-size:11px;">امضا و مهر فروشنده<br/><br/><br/></div>` : '<div style="width:45%;"></div>'}
                           </div>
-                          <div style="width:45%; border:1px dashed #94a3b8; padding:12px; border-radius:6px; font-size:11px;">
-                            امضا و مهر فروشنده<br/><br/><br/>
-                          </div>
-                        </div>
+                        ` : ''}
 
                         <div style="margin-top:16px; text-align:center; font-size:9px; color:#64748b; border-top:1px dashed #cbd5e1; padding-top:8px;">
-                          با تشکر از خرید شما - سیستم جامع حسابداری و فروش مهرگان
+                          ${escapePrintHtml(printTpl.footerNote.trim() || 'با تشکر از خرید شما')}
                         </div>
                       `;
 
@@ -4605,6 +5774,14 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
           </div>
         </div>
       </Modal>
+
+      <SmartPasteOrderModal
+        isOpen={showSmartPasteModal}
+        onClose={() => setShowSmartPasteModal(false)}
+        items={items}
+        displayCurrency={displayCurrency}
+        onInsertLines={handleInsertSmartPasteLines}
+      />
     </div>
   );
 };

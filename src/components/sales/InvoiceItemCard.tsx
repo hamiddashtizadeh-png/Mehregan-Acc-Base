@@ -34,6 +34,8 @@ export interface InvoiceItemCardProps {
   onUpdateDiscount: (index: number, discountDisplay: number) => void;
   onRemove: (index: number) => void;
   onOpenSerialPicker?: (index: number) => void;
+  lastCustomerPrice?: { unitPriceIrr: number; dateJalali: string; invoiceNumber: string } | null;
+  onApplyLastCustomerPrice?: (index: number, unitPriceIrr: number) => void;
 }
 
 export const InvoiceItemCard: React.FC<InvoiceItemCardProps> = ({
@@ -46,6 +48,8 @@ export const InvoiceItemCard: React.FC<InvoiceItemCardProps> = ({
   onUpdateDiscount,
   onRemove,
   onOpenSerialPicker,
+  lastCustomerPrice = null,
+  onApplyLastCustomerPrice,
 }) => {
   const currLabel = getCurrencyLabel(displayCurrency);
   const lineNetIrr = (line.unitPriceIrr - line.discountIrr) * line.quantity + line.vatAmountIrr;
@@ -156,11 +160,23 @@ export const InvoiceItemCard: React.FC<InvoiceItemCardProps> = ({
         {/* Unit Price Input */}
         <div className="flex sm:flex-col items-center sm:items-start justify-between gap-1.5 bg-slate-50/80 dark:bg-slate-850 p-2 sm:p-2.5 rounded-xl border border-slate-200/70 dark:border-slate-800">
           <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">قیمت واحد ({currLabel}):</span>
-          <PriceInput
-            value={unitPriceDisplay}
-            onChange={(val) => onUpdatePrice(index, val)}
-            className="w-40 sm:w-full text-[11px] font-mono font-bold tabular-nums py-1.5 px-2 bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
-          />
+          <div className="flex flex-col items-end sm:items-stretch gap-1 w-40 sm:w-full">
+            <PriceInput
+              value={unitPriceDisplay}
+              onChange={(val) => onUpdatePrice(index, val)}
+              className="w-full text-[11px] font-mono font-bold tabular-nums py-1.5 px-2 bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
+            />
+            {lastCustomerPrice && lastCustomerPrice.unitPriceIrr > 0 && (
+              <button
+                type="button"
+                onClick={() => onApplyLastCustomerPrice?.(index, lastCustomerPrice.unitPriceIrr)}
+                className="text-[10px] font-bold text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/50 border border-indigo-200 dark:border-indigo-800 rounded-md px-1.5 py-0.5 text-right hover:bg-indigo-100 dark:hover:bg-indigo-900/50 transition-colors cursor-pointer truncate tabular-nums"
+                title={`آخرین فروش به این مشتری در فاکتور ${lastCustomerPrice.invoiceNumber} (${lastCustomerPrice.dateJalali}) — کلیک برای اعمال`}
+              >
+                آخرین فروش: {irrToDisplayAmount(lastCustomerPrice.unitPriceIrr, displayCurrency).toLocaleString('fa-IR')}
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Unit Discount Input */}

@@ -17,6 +17,8 @@ export interface CustomerSelectorProps {
   walkInCustomer: PartyRecord | null;
   onQuickAddCustomer: () => void;
   displayCurrency?: DisplayCurrencyMode;
+  showGoldBalance?: boolean;
+  compact?: boolean;
   className?: string;
 }
 
@@ -27,6 +29,8 @@ export const CustomerSelector: React.FC<CustomerSelectorProps> = ({
   walkInCustomer,
   onQuickAddCustomer,
   displayCurrency = 'IRT',
+  showGoldBalance = false,
+  compact = false,
   className = '',
 }) => {
   const [isOpen, setIsOpen] = useState(false);
@@ -54,7 +58,7 @@ export const CustomerSelector: React.FC<CustomerSelectorProps> = ({
   const goldBalanceGrams = currentCustomer?.goldBalanceGrams ?? currentCustomer?.transactionsSummary?.netGoldBalanceGrams;
 
   return (
-    <div className={`space-y-2 select-none ${className}`}>
+    <div className={`${compact ? 'space-y-1.5' : 'space-y-2'} select-none ${className}`}>
       {/* Label and Actions */}
       <div className="flex items-center justify-between text-xs">
         <label className="font-extrabold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
@@ -92,11 +96,11 @@ export const CustomerSelector: React.FC<CustomerSelectorProps> = ({
         <button
           type="button"
           onClick={() => setIsOpen(!isOpen)}
-          className="w-full p-3 rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-slate-50/70 hover:bg-white dark:bg-slate-800/60 dark:hover:bg-slate-800 transition-all text-right flex items-center justify-between gap-3 cursor-pointer shadow-2xs focus-ring"
+          className={`w-full ${compact ? 'p-2 rounded-xl gap-2' : 'p-3 rounded-2xl gap-3'} border border-slate-200/90 dark:border-slate-800 bg-slate-50/70 hover:bg-white dark:bg-slate-800/60 dark:hover:bg-slate-800 transition-all text-right flex items-center justify-between cursor-pointer shadow-2xs focus-ring`}
         >
-          <div className="flex items-center gap-2.5 min-w-0">
+          <div className={`flex items-center ${compact ? 'gap-2' : 'gap-2.5'} min-w-0`}>
             <div
-              className="w-10 h-10 rounded-xl flex items-center justify-center font-black text-sm shrink-0 shadow-2xs"
+              className={`${compact ? 'w-8 h-8 rounded-lg text-xs' : 'w-10 h-10 rounded-xl text-sm'} flex items-center justify-center font-black shrink-0 shadow-2xs`}
               style={{
                 background: 'color-mix(in srgb, var(--theme-primary) 15%, transparent)',
                 color: 'var(--theme-primary)',
@@ -105,8 +109,8 @@ export const CustomerSelector: React.FC<CustomerSelectorProps> = ({
               {currentCustomer?.fullName ? currentCustomer.fullName.charAt(0) : 'م'}
             </div>
             <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="font-black text-xs sm:text-sm text-slate-900 dark:text-slate-100 truncate">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <span className={`font-black ${compact ? 'text-xs' : 'text-xs sm:text-sm'} text-slate-900 dark:text-slate-100 truncate`}>
                   {currentCustomer?.fullName || 'انتخاب مشتری'}
                 </span>
                 <span className="text-[10px] text-slate-400 font-mono">
@@ -115,8 +119,8 @@ export const CustomerSelector: React.FC<CustomerSelectorProps> = ({
               </div>
 
               {/* Customer Financial & Contact Badges */}
-              <div className="flex items-center gap-1.5 flex-wrap text-[11px] mt-1">
-                {currentCustomer?.mobile && (
+              <div className={`flex items-center gap-1 flex-wrap text-[11px] ${compact ? 'mt-0.5' : 'mt-1'}`}>
+                {!compact && currentCustomer?.mobile && (
                   <span className="inline-flex items-center gap-1 font-mono text-[10px] text-slate-500 dark:text-slate-400 bg-slate-200/70 dark:bg-slate-700/60 px-1.5 py-0.5 rounded-md">
                     <Phone className="w-2.5 h-2.5 text-slate-400" />
                     {currentCustomer.mobile}
@@ -153,8 +157,8 @@ export const CustomerSelector: React.FC<CustomerSelectorProps> = ({
                   </span>
                 )}
 
-                {/* Gold Balance (for gold/jewelry profile) */}
-                {goldBalanceGrams !== undefined && goldBalanceGrams !== 0 && (
+                {/* Gold Balance (for gold/jewelry profile only) */}
+                {showGoldBalance && goldBalanceGrams !== undefined && goldBalanceGrams !== 0 && (
                   <span className="text-[10px] font-mono font-bold text-amber-600 dark:text-amber-300 bg-amber-100/70 dark:bg-amber-900/40 px-1.5 py-0.5 rounded-md">
                     طلا: {Number(goldBalanceGrams).toLocaleString('fa-IR')} گرم
                   </span>

@@ -11,7 +11,9 @@ import { ERPLayout, WorkspaceTab } from './components/layout';
 import { LoginModal } from './components/LoginModal';
 import { LoginScreen } from './components/LoginScreen';
 import { ChangePasswordModal } from './components/ChangePasswordModal';
-import { GlobalSearchModal } from './components/GlobalSearchModal';
+import { GlobalSearchModal, CommandPaletteActionPayload } from './components/GlobalSearchModal';
+import { getAuthToken, setAuthToken, setCsrfToken, clearAllAuthTokens } from './utils/authToken';
+import { showToast } from './components/ui/ToastProvider';
 import { NaturalLanguageActionModal } from './components/NaturalLanguageActionModal';
 import { ActionInboxView } from './components/ActionInboxView';
 import { BusinessFeaturesHubView } from './components/BusinessFeaturesHubView';
@@ -43,6 +45,10 @@ import {
 } from './addons/mehregan-invoice/utils/factoraStorageSync';
 import { ReportsHubView, ReportCategoryKey } from './components/ReportsHubView';
 import { AutoBackupScheduler } from './components/AutoBackupScheduler';
+import { AutoBackupOverdueBanner, downloadQuickBackupSnapshot } from './components/layout/AutoBackupOverdueBanner';
+import { WorkspaceTabsBar } from './components/layout/WorkspaceTabsBar';
+import { FloatingQuickActionBar } from './components/layout/FloatingQuickActionBar';
+import { PrintTemplateSettingsModal } from './components/settings/PrintTemplateSettingsModal';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { Button, Card } from './components/ui';
 import {
@@ -77,7 +83,56 @@ export default function App() {
   const [isGlobalSearchOpen, setIsGlobalSearchOpen] = useState(false);
   const [isNlActionModalOpen, setIsNlActionModalOpen] = useState(false);
   const [isActionInboxOpen, setIsActionInboxOpen] = useState(false);
+  const [isPrintTemplateModalOpen, setIsPrintTemplateModalOpen] = useState(false);
   const [nlInitialPrompt, setNlInitialPrompt] = useState('');
+
+  // Multi-Tab Workspace: keeps visited modules mounted in DOM so active carts/forms stay intact
+  const [openTabs, setOpenTabs] = useState<WorkspaceTab[]>(() => {
+    try {
+      const raw = sessionStorage.getItem('mehregan_open_workspace_tabs_v1');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          return parsed.includes('DASHBOARD') ? parsed.slice(0, 8) : ['DASHBOARD', ...parsed.slice(0, 7)];
+        }
+      }
+    } catch {
+      // ignore
+    }
+    return ['DASHBOARD'];
+  });
+
+  useEffect(() => {
+    setOpenTabs((prev) => {
+      if (prev.includes(activeTab)) return prev;
+      const next = [...prev, activeTab];
+      return next.length > 8 ? ['DASHBOARD', ...next.slice(next.length - 7)] : next;
+    });
+  }, [activeTab]);
+
+  useEffect(() => {
+    try {
+      sessionStorage.setItem('mehregan_open_workspace_tabs_v1', JSON.stringify(openTabs));
+    } catch {
+      // ignore
+    }
+  }, [openTabs]);
+
+  const handleCloseWorkspaceTab = useCallback(
+    (tabToClose: WorkspaceTab) => {
+      if (tabToClose === 'DASHBOARD') return;
+      setOpenTabs((prev) => {
+        const idx = prev.indexOf(tabToClose);
+        const next = prev.filter((t) => t !== tabToClose);
+        if (activeTab === tabToClose) {
+          const fallback = next[Math.max(0, idx - 1)] || 'DASHBOARD';
+          setActiveTab(fallback);
+        }
+        return next.length > 0 ? next : ['DASHBOARD'];
+      });
+    },
+    [activeTab]
+  );
 
   // Global Keyboard Shortcuts: Ctrl+K (Global Search) and Ctrl+P (Print Active Tab)
   useEffect(() => {
@@ -179,7 +234,7 @@ export default function App() {
         }
       }
 
-      const token = localStorage.getItem('mehregan_session_token');
+      const token = getAuthToken();
       const headers: Record<string, string> = {};
       if (token) {
         headers['Authorization'] = `Bearer ${token}`;
@@ -299,25 +354,27 @@ export default function App() {
       const data = await res.json();
       if (data.ok) {
         if (data.token) {
-          localStorage.setItem('mehregan_session_token', data.token);
+          setAuthToken(data.token);
         }
         if (data.csrfToken) {
-          localStorage.setItem('mehregan_csrf_token', data.csrfToken);
+          setCsrfToken(data.csrfToken);
         }
         await fetchFoundationData();
+        showToast('نشست کاربری با موفقیت تغییر یافت.', 'info');
       }
     } catch {
       // transient
     }
   };
 
-  const handleLoginSuccess = async (_user: PublicUser) => {
+  const handleLoginSuccess = async (user: PublicUser) => {
     await fetchFoundationData();
+    showToast(`خوش‌آمدید ${user.fullName}`, 'success');
   };
 
   const handleLogout = async () => {
     try {
-      const token = localStorage.getItem('mehregan_session_token');
+      const token = getAuthToken();
       const headers: Record<string, string> = {};
       if (token) {
         headers['Authorization'] = `Bearer ${token}`;
@@ -326,8 +383,7 @@ export default function App() {
     } catch {
       // transient
     }
-    localStorage.removeItem('mehregan_session_token');
-    localStorage.removeItem('mehregan_csrf_token');
+    clearAllAuthTokens();
     if (typeof document !== 'undefined') {
       document.documentElement.classList.remove('dark');
       document.documentElement.setAttribute('data-theme-mode', 'light');
@@ -335,6 +391,7 @@ export default function App() {
       document.documentElement.setAttribute('data-theme-accent', 'cyan');
     }
     setFoundationData(null);
+    showToast('با موفقیت از حساب کاربری خارج شدید.', 'info');
     await fetchFoundationData();
   };
 
@@ -604,7 +661,64 @@ export default function App() {
         onOpenLoginModal={() => setIsLoginModalOpen(true)}
         onLogout={handleLogout}
       >
-        {/* Render Active Module View (All 17 Workspace Modules Maintained With Precision) */}
+        {/* Overdue Backup Reminder Banner */}
+        <AutoBackupOverdueBanner
+          foundationData={foundationData}
+          onOpenBackupSettings={() => setActiveTab('SETTINGS_HEALTH')}
+        />
+
+        {/* Multi-Tab Workspace Strip */}
+        <WorkspaceTabsBar
+          openTabs={openTabs}
+          activeTab={activeTab}
+          onSelectTab={(tab) => setActiveTab(tab)}
+          onCloseTab={handleCloseWorkspaceTab}
+        />
+
+        {/* Persistent Core Operational Tabs (State Preserved When Switching Tabs) */}
+        {openTabs.includes('SALES') && (
+          <div className={activeTab === 'SALES' ? '' : 'hidden'}>
+            <SalesManagementView
+              foundationData={foundationData}
+              onRefresh={fetchFoundationData}
+            />
+          </div>
+        )}
+        {openTabs.includes('PURCHASES') && (
+          <div className={activeTab === 'PURCHASES' ? '' : 'hidden'}>
+            <PurchasesManagementView
+              foundationData={foundationData}
+              onRefresh={fetchFoundationData}
+            />
+          </div>
+        )}
+        {openTabs.includes('PARTIES') && (
+          <div className={activeTab === 'PARTIES' ? '' : 'hidden'}>
+            <PartiesManagementView
+              foundationData={foundationData}
+              onRefresh={fetchFoundationData}
+              onNavigateTab={(tab) => setActiveTab(tab as WorkspaceTab)}
+            />
+          </div>
+        )}
+        {openTabs.includes('INVENTORY') && (
+          <div className={activeTab === 'INVENTORY' ? '' : 'hidden'}>
+            <InventoryManagementView
+              foundationData={foundationData}
+              onRefresh={fetchFoundationData}
+            />
+          </div>
+        )}
+        {openTabs.includes('TREASURY') && (
+          <div className={activeTab === 'TREASURY' ? '' : 'hidden'}>
+            <TreasuryManagementView
+              foundationData={foundationData}
+              onRefresh={fetchFoundationData}
+            />
+          </div>
+        )}
+
+        {/* Render Active Module View (All Other Workspace Modules) */}
         {activeTab === 'DASHBOARD' && (
           <DashboardView
             foundationData={foundationData}
@@ -631,12 +745,6 @@ export default function App() {
             }}
           />
         )}
-        {activeTab === 'SALES' && (
-          <SalesManagementView
-            foundationData={foundationData}
-            onRefresh={fetchFoundationData}
-          />
-        )}
         {activeTab === 'MEHREGAN_DEDICATED_INVOICE' && enableMehreganDedicatedInvoice && (
           <MehreganInvoiceAddonView
             serverState={foundationData.mehreganInvoiceData}
@@ -645,24 +753,6 @@ export default function App() {
                 prev ? { ...prev, mehreganInvoiceData: next } : prev
               )
             }
-          />
-        )}
-        {activeTab === 'PURCHASES' && (
-          <PurchasesManagementView
-            foundationData={foundationData}
-            onRefresh={fetchFoundationData}
-          />
-        )}
-        {activeTab === 'PARTIES' && (
-          <PartiesManagementView
-            foundationData={foundationData}
-            onRefresh={fetchFoundationData}
-          />
-        )}
-        {activeTab === 'INVENTORY' && (
-          <InventoryManagementView
-            foundationData={foundationData}
-            onRefresh={fetchFoundationData}
           />
         )}
         {activeTab === 'ACCOUNTING' && (
@@ -705,12 +795,6 @@ export default function App() {
               </Card>
             </div>
           )
-        )}
-        {activeTab === 'TREASURY' && (
-          <TreasuryManagementView
-            foundationData={foundationData}
-            onRefresh={fetchFoundationData}
-          />
         )}
         {activeTab === 'INSTALLATION' && features.enableInstallationServices && (
           <InstallationManagementView
@@ -841,7 +925,7 @@ export default function App() {
           />
         )}
 
-        {/* Global Search Modal (Ctrl+K) */}
+        {/* Global Command Palette Modal (Ctrl+K) */}
         <GlobalSearchModal
           isOpen={isGlobalSearchOpen}
           onClose={() => setIsGlobalSearchOpen(false)}
@@ -857,6 +941,33 @@ export default function App() {
             } else {
               setActiveTab(tab as WorkspaceTab);
             }
+          }}
+          onExecuteCommand={(payload: CommandPaletteActionPayload) => {
+            const win = window as any;
+            if (payload.subTab) {
+              const subDetail = { tab: payload.tab, subTab: payload.subTab };
+              win.__mehreganPendingVoiceSubTab = subDetail;
+              window.dispatchEvent(new CustomEvent('mehregan:voice-subtab', { detail: subDetail }));
+            }
+            if (payload.partyAction) {
+              win.__mehreganPendingVoicePartyAction = payload.partyAction;
+              window.dispatchEvent(
+                new CustomEvent('mehregan:voice-party-action', { detail: payload.partyAction })
+              );
+            }
+            if (payload.salesCommand) {
+              win.__mehreganPendingVoiceSalesCmd = payload.salesCommand;
+              window.dispatchEvent(
+                new CustomEvent('mehregan:voice-sales-invoice', { detail: payload.salesCommand })
+              );
+            }
+            if (payload.openEdit) {
+              win.__mehreganPendingOpenEdit = payload.openEdit;
+              window.dispatchEvent(
+                new CustomEvent('mehregan:open-edit-doc', { detail: payload.openEdit })
+              );
+            }
+            setActiveTab(payload.tab as WorkspaceTab);
           }}
           foundationData={foundationData}
         />
@@ -893,6 +1004,23 @@ export default function App() {
             onClose={() => setIsActionInboxOpen(false)}
           />
         )}
+        {/* Floating Quick Action Bar (Desktop) */}
+        <FloatingQuickActionBar
+          onNavigateTab={(tab) => setActiveTab(tab)}
+          onOpenGlobalSearch={() => setIsGlobalSearchOpen(true)}
+          onOpenPrintTemplates={() => setIsPrintTemplateModalOpen(true)}
+          onRunQuickBackup={() => {
+            void downloadQuickBackupSnapshot(foundationData);
+          }}
+        />
+
+        {/* Customizable Invoice & Cheque Print Template Modal */}
+        <PrintTemplateSettingsModal
+          isOpen={isPrintTemplateModalOpen}
+          onClose={() => setIsPrintTemplateModalOpen(false)}
+          companyName={foundationData.settings?.companyName || 'مجموعه تجاری'}
+        />
+
         <OfflineIndicator />
       </ERPLayout>
     </ThemeProvider>

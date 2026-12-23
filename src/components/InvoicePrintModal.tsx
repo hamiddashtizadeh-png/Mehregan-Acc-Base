@@ -1,8 +1,13 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { Printer, X, FileText, CheckCircle2, ShieldCheck, QrCode, Download, Monitor } from 'lucide-react';
 import { numberToWordsPersian } from '../utils/numberToWords';
 import { printHtmlContent, downloadInvoiceHtml } from '../utils/printUtils';
 import { MehreganTiandyPrintLogo } from './MehreganTiandyPrintLogo';
+import {
+  InvoicePrintTemplateConfig,
+  PRINT_TEMPLATE_CHANGED_EVENT,
+  loadInvoicePrintTemplate,
+} from '../utils/printTemplateSettings';
 
 export interface InvoicePrintLine {
   itemCode?: string;
@@ -68,8 +73,27 @@ export function InvoicePrintModal({
   const [printFormat, setPrintFormat] = useState<'A4_FORMAL' | 'POS_80MM'>('A4_FORMAL');
   const printableAreaRef = useRef<HTMLDivElement>(null);
   const [isPrinting, setIsPrinting] = useState(false);
+  const [printTpl, setPrintTpl] = useState<InvoicePrintTemplateConfig>(() => loadInvoicePrintTemplate());
+
+  useEffect(() => {
+    const onTplChanged = (e: Event) => {
+      const detail = (e as CustomEvent<InvoicePrintTemplateConfig>).detail;
+      setPrintTpl(detail || loadInvoicePrintTemplate());
+    };
+    window.addEventListener(PRINT_TEMPLATE_CHANGED_EVENT, onTplChanged);
+    return () => window.removeEventListener(PRINT_TEMPLATE_CHANGED_EVENT, onTplChanged);
+  }, []);
 
   if (!isOpen) return null;
+
+  const hasBankInfo =
+    printTpl.showBankInfo &&
+    Boolean(
+      printTpl.bankName.trim() ||
+        printTpl.accountHolder.trim() ||
+        printTpl.cardNumber.trim() ||
+        printTpl.iban.trim()
+    );
 
   const payableInWords = numberToWordsPersian(totalPayableIrr);
 
@@ -189,7 +213,7 @@ export function InvoicePrintModal({
               {/* Header */}
               <div className="border-b-2 border-slate-900 pb-4 flex items-center justify-between">
                 <div className="flex items-center gap-3">
-                  <MehreganTiandyPrintLogo variant="emblem" />
+                  {printTpl.showLogo && <MehreganTiandyPrintLogo variant="emblem" />}
                   <div>
                     <h1 className="text-base font-black text-slate-900">{companyInfo.name}</h1>
                     <p className="text-[11px] text-slate-500 font-semibold mt-0.5">
@@ -296,9 +320,9 @@ export function InvoicePrintModal({
                       <strong>توضیحات فاکتور:</strong> {notesFa}
                     </div>
                   )}
-                  {receiptFooterMessageFa && (
+                  {(printTpl.footerNote.trim() || receiptFooterMessageFa) && (
                     <div className="text-[10px] text-emerald-800 font-semibold">
-                      ✓ {receiptFooterMessageFa}
+                      ✓ {printTpl.footerNote.trim() || receiptFooterMessageFa}
                     </div>
                   )}
                 </div>
@@ -339,27 +363,47 @@ export function InvoicePrintModal({
                 </div>
               </div>
 
+              {hasBankInfo && (
+                <div className="p-3 rounded-xl border border-slate-300 bg-slate-50 text-[10px] text-slate-800 flex flex-wrap items-center justify-center gap-x-5 gap-y-1">
+                  <strong className="text-slate-900">اطلاعات واریز وجه:</strong>
+                  {printTpl.bankName.trim() && <span>بانک: <strong>{printTpl.bankName.trim()}</strong></span>}
+                  {printTpl.accountHolder.trim() && <span>به نام: <strong>{printTpl.accountHolder.trim()}</strong></span>}
+                  {printTpl.cardNumber.trim() && (
+                    <span dir="ltr" className="font-mono font-bold tabular-nums">کارت: {printTpl.cardNumber.trim()}</span>
+                  )}
+                  {printTpl.iban.trim() && (
+                    <span dir="ltr" className="font-mono font-bold tabular-nums">شبا: {printTpl.iban.trim()}</span>
+                  )}
+                </div>
+              )}
+
               {/* Signatures & Stamps */}
-              <div className="grid grid-cols-2 gap-8 pt-6 border-t border-slate-300 text-center text-[11px] font-bold text-slate-700">
-                <div>
-                  <span>مهر و امضای صادرکننده / فروشگاه</span>
-                  <div className="h-16 mt-2 border border-dashed border-slate-300 rounded-xl flex items-center justify-center text-slate-300 text-[10px]">
-                    محل امضاء و مهر
-                  </div>
+              {(printTpl.showStampAndSignature || printTpl.showBuyerSignature) && (
+                <div className="grid grid-cols-2 gap-8 pt-6 border-t border-slate-300 text-center text-[11px] font-bold text-slate-700">
+                  {printTpl.showStampAndSignature ? (
+                    <div>
+                      <span>مهر و امضای صادرکننده / فروشگاه</span>
+                      <div className="h-16 mt-2 border border-dashed border-slate-300 rounded-xl flex items-center justify-center text-slate-300 text-[10px]">
+                        محل امضاء و مهر
+                      </div>
+                    </div>
+                  ) : <div />}
+                  {printTpl.showBuyerSignature ? (
+                    <div>
+                      <span>امضاء و تأیید تحویل‌گیرنده</span>
+                      <div className="h-16 mt-2 border border-dashed border-slate-300 rounded-xl flex items-center justify-center text-slate-300 text-[10px]">
+                        محل امضاء خریدار
+                      </div>
+                    </div>
+                  ) : <div />}
                 </div>
-                <div>
-                  <span>امضاء و تأیید تحویل‌گیرنده</span>
-                  <div className="h-16 mt-2 border border-dashed border-slate-300 rounded-xl flex items-center justify-center text-slate-300 text-[10px]">
-                    محل امضاء خریدار
-                  </div>
-                </div>
-              </div>
+              )}
             </div>
           ) : (
             /* 🖨️ Thermal 80mm POS Thermal Print Layout */
             <div className="bg-white p-4 rounded-xl border border-slate-300 shadow-md w-[80mm] text-slate-900 text-[10px] leading-tight space-y-3 print:shadow-none print:border-none print:w-[80mm] print:p-0">
               <div className="text-center space-y-1 border-b border-dashed border-slate-400 pb-3">
-                <MehreganTiandyPrintLogo variant="thermal" className="mb-1" />
+                {printTpl.showLogo && <MehreganTiandyPrintLogo variant="thermal" className="mb-1" />}
                 <div className="font-black text-sm text-slate-900">{companyInfo.name}</div>
                 <div className="font-extrabold text-xs text-emerald-800">{titleFa}</div>
                 <div className="font-mono text-[9px] text-slate-600">

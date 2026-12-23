@@ -107,8 +107,6 @@ const DEFAULT_WIDGETS: WidgetVisibility = {
   quickShortcuts: true,
 };
 
-type DashboardPerspective = 'ALL' | 'TREASURY' | 'SALES' | 'PROJECTS' | 'INVENTORY' | 'PURCHASES';
-
 export const DashboardView: React.FC<DashboardViewProps> = ({
   foundationData,
   onNavigateTab,
@@ -128,14 +126,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const displayCurrency = getDisplayCurrencyMode(foundationData.settings);
   const currLabel = getCurrencyLabel(displayCurrency);
   const currShort = getCurrencyShortLabel(displayCurrency);
-
-  const [activePerspective, setActivePerspective] = useState<DashboardPerspective>('ALL');
-
-  useEffect(() => {
-    if (!features.enableInstallationServices && activePerspective === 'PROJECTS') {
-      setActivePerspective('ALL');
-    }
-  }, [features.enableInstallationServices, activePerspective]);
 
   const [invoiceSearchQuery, setInvoiceSearchQuery] = useState('');
   const [invoiceStatusFilter, setInvoiceStatusFilter] = useState<'ALL' | 'PAID' | 'PENDING'>('ALL');
@@ -918,240 +908,51 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       {/* ========================================================================= */}
       {/* 2. DESKTOP EXECUTIVE DASHBOARD (نسخه دسکتاپ کامل و دست‌نخورده) */}
       {/* ========================================================================= */}
-      <div className="hidden md:block space-y-6">
-        {/* 1. EXECUTIVE HERO COMMAND HEADER */}
-        <Card
-          variant="default"
-          padding="lg"
-          className="relative overflow-hidden bg-slate-900 border-slate-800 text-white shadow-sm"
-        >
-          <div className="relative z-10 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-6">
-          {/* Brand & Greeting */}
-          <div className="space-y-2 max-w-2xl">
-            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-300">
-              <span className="inline-flex items-center gap-1.5 font-extrabold text-emerald-400">
-                <ShieldCheck className="w-4 h-4 text-emerald-400" />
-                {foundationData.settings?.companyName || 'حسابداری یکپارچه مهرگان'}
-              </span>
-              <span aria-hidden="true">·</span>
-              <span className="text-slate-400 flex items-center gap-1 font-mono tabular-nums">
-                <Clock className="w-3.5 h-3.5 text-slate-400" />
+      <div className="hidden md:block space-y-4">
+        {/* 1. COMPACT DASHBOARD HEADER BAR (Consolidated Hero + Widget Controls) */}
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 px-4 py-2.5 shadow-2xs">
+            <div className="flex flex-wrap items-center gap-2.5 min-w-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                <h1 className="text-sm font-black text-slate-900 dark:text-slate-100 truncate">
+                  {foundationData.settings?.companyName || 'داشبورد مدیریت مهرگان'}
+                </h1>
+              </div>
+              <span className="text-slate-300 dark:text-slate-700" aria-hidden="true">|</span>
+              <span className="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-1 font-mono tabular-nums whitespace-nowrap">
+                <Clock className="w-3.5 h-3.5 shrink-0" />
                 {currentTimeStr}
               </span>
-              <span aria-hidden="true">·</span>
-              <span className="text-slate-300 font-medium">
-                {foundationData.activeUser?.jobTitle || 'مدیریت ارشد'}
+              <span className="text-slate-300 dark:text-slate-700 hidden sm:inline" aria-hidden="true">|</span>
+              <span className="text-xs text-slate-500 dark:text-slate-400 hidden sm:inline whitespace-nowrap">
+                سال مالی:{' '}
+                <strong className="text-slate-800 dark:text-slate-200 font-mono tabular-nums">
+                  {foundationData.settings?.activeFiscalYearCode || '1405'}
+                </strong>
               </span>
             </div>
 
-            <h1 className="text-xl sm:text-2xl font-black tracking-tight text-white">
-              خوش آمدید، {foundationData.activeUser?.fullName || 'مدیر سیستم'}
-            </h1>
-
-            <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-              {industryProfile?.descriptionFa || 'مرکز پایش هوشمند شاخص‌های مالی، جریان نقدینگی، فروشگاه POS، انبارداری و پروژه‌های کاری در یک نگاه.'}
-            </p>
-          </div>
-
-          {/* Quick Actions & Sync */}
-          <div className="flex flex-wrap items-center gap-2.5 w-full lg:w-auto">
-            <Button
-              variant="primary"
-              size="md"
-              onClick={() => onNavigateTab('SALES')}
-              leftIcon={<ShoppingCart className="w-4 h-4" />}
-              className="bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800"
-            >
-              {uiLabels.quickPosButtonLabelFa}
-            </Button>
-
-            <Button
-              variant="secondary"
-              size="md"
-              onClick={() => onNavigateTab('TREASURY')}
-              leftIcon={<ArrowDownLeft className="w-4 h-4 text-teal-400" />}
-              className="bg-slate-800 hover:bg-slate-700 border border-slate-700"
-            >
-              دریافت / پرداخت
-            </Button>
-
-            {features.enableInstallationServices ? (
+            <div className="flex items-center gap-2 shrink-0">
               <Button
-                variant="secondary"
-                size="md"
-                onClick={() => onNavigateTab('INSTALLATION')}
-                leftIcon={<Wrench className="w-4 h-4 text-cyan-400" />}
-                className="bg-slate-800 hover:bg-slate-700 border border-slate-700"
+                variant="outline"
+                size="sm"
+                onClick={handleManualRefresh}
+                title="بروزرسانی داده‌های داشبورد"
+                leftIcon={<RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin text-emerald-600' : ''}`} />}
               >
-                {uiLabels.installationTabTitleFa}
+                تازه‌سازی
               </Button>
-            ) : (
               <Button
-                variant="secondary"
-                size="md"
-                onClick={() => onNavigateTab('PURCHASES')}
-                leftIcon={<ShoppingBag className="w-4 h-4 text-amber-400" />}
-                className="bg-slate-800 hover:bg-slate-700 border border-slate-700"
+                variant={isWidgetManagerOpen ? 'primary' : 'outline'}
+                size="sm"
+                onClick={() => setIsWidgetManagerOpen(!isWidgetManagerOpen)}
+                leftIcon={<Settings className="w-3.5 h-3.5" />}
               >
-                {uiLabels.purchasesTabTitleFa}
+                مدیریت ویجت‌ها ({Object.values(widgets).filter(Boolean).length}/{Object.keys(widgets).length})
               </Button>
-            )}
-
-            <Button
-              variant="secondary"
-              size="md"
-              onClick={handleManualRefresh}
-              title="بروزرسانی داده‌های داشبورد"
-              className="bg-slate-800 hover:bg-slate-700 border border-slate-700 px-3"
-              leftIcon={<RefreshCw className={`w-4 h-4 ${isRefreshing ? 'animate-spin text-emerald-400' : ''}`} />}
-            />
-          </div>
-        </div>
-
-        {/* Summary Metrics Strip inside Hero */}
-        <div className="mt-6 pt-5 border-t border-slate-800 grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs">
-          <div className="space-y-1">
-            <span className="text-slate-400 block text-[11px]">موجودی نقد و بانک در دسترس</span>
-            <span className="font-mono font-black text-white text-sm sm:text-base tabular-nums block">
-              {irrToDisplayAmount(totalLiquidityIrr, displayCurrency).toLocaleString('fa-IR')}
-              <span className="text-[11px] text-slate-400 font-normal mr-1.5">{currLabel}</span>
-            </span>
-          </div>
-
-          <div className="space-y-1">
-            <span className="text-slate-400 block text-[11px]">فاکتورهای فروش ثبت‌شده</span>
-            <span className="font-mono font-black text-white text-sm sm:text-base tabular-nums block">
-              {salesInvoices.length.toLocaleString('fa-IR')}{' '}
-              <span className="text-[11px] text-slate-400 font-normal">سند</span>
-            </span>
-          </div>
-
-          <div className="space-y-1">
-            <span className="text-slate-400 block text-[11px]">
-              {features.enableInstallationServices ? 'پروژه‌ها و سفارشات نصب فعال' : 'فاکتورهای خرید دوره'}
-            </span>
-            <span className="font-mono font-black text-white text-sm sm:text-base tabular-nums block">
-              {features.enableInstallationServices
-                ? (activeProjects.length + activeJobs.length).toLocaleString('fa-IR')
-                : purchaseInvoices.length.toLocaleString('fa-IR')}{' '}
-              <span className="text-[11px] text-slate-400 font-normal">
-                {features.enableInstallationServices ? 'پروژه' : 'سند خرید'}
-              </span>
-            </span>
-          </div>
-
-          <div className="space-y-1">
-            <span className="text-slate-400 block text-[11px]">وضعیت موجودی بحرانی انبار</span>
-            <span
-              className={`font-mono font-black text-sm sm:text-base tabular-nums block ${
-                lowStockItems.length > 0 ? 'text-amber-300' : 'text-emerald-300'
-              }`}
-            >
-              {lowStockItems.length.toLocaleString('fa-IR')}{' '}
-              <span className="text-[11px] text-slate-400 font-normal">قلم کالا</span>
-            </span>
-          </div>
-        </div>
-      </Card>
-
-
-
-      {/* 2. INTERACTIVE PERSPECTIVE / VIEW FILTER TABS & WIDGET TOGGLES */}
-      <div className="space-y-3">
-        <Card variant="default" padding="sm" className="flex items-center justify-between flex-wrap gap-3">
-          <div className="flex items-center gap-1 overflow-x-auto py-0.5">
-            <span className="text-xs font-bold text-slate-500 px-2 flex items-center gap-1.5 shrink-0">
-              <SlidersHorizontal className="w-3.5 h-3.5" />
-              دیدگاه تحلیلی:
-            </span>
-            <button
-              type="button"
-              onClick={() => setActivePerspective('ALL')}
-              className={`px-3 py-1.5 rounded-xl text-xs font-extrabold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                activePerspective === 'ALL'
-                  ? 'bg-slate-900 text-white shadow-xs'
-                  : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-              }`}
-            >
-              نمای جامع فرماندهی
-            </button>
-            <button
-              type="button"
-              onClick={() => setActivePerspective('TREASURY')}
-              className={`px-3 py-1.5 rounded-xl text-xs font-extrabold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                activePerspective === 'TREASURY'
-                  ? 'bg-teal-700 text-white shadow-xs'
-                  : 'text-slate-600 hover:bg-teal-50 hover:text-teal-900'
-              }`}
-            >
-              نقدینگی و بانک‌ها
-            </button>
-            <button
-              type="button"
-              onClick={() => setActivePerspective('SALES')}
-              className={`px-3 py-1.5 rounded-xl text-xs font-extrabold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                activePerspective === 'SALES'
-                  ? 'bg-emerald-700 text-white shadow-xs'
-                  : 'text-slate-600 hover:bg-emerald-50 hover:text-emerald-900'
-              }`}
-            >
-              فروش و مطالبات
-            </button>
-            {features.enableInstallationServices ? (
-              <button
-                type="button"
-                onClick={() => setActivePerspective('PROJECTS')}
-                className={`px-3 py-1.5 rounded-xl text-xs font-extrabold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                  activePerspective === 'PROJECTS'
-                    ? 'bg-cyan-700 text-white shadow-xs'
-                    : 'text-slate-600 hover:bg-cyan-50 hover:text-cyan-900'
-                }`}
-              >
-                پروژه‌ها و نصب CCTV
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setActivePerspective('PURCHASES')}
-                className={`px-3 py-1.5 rounded-xl text-xs font-extrabold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                  activePerspective === 'PURCHASES'
-                    ? 'bg-amber-600 text-white shadow-xs'
-                    : 'text-slate-600 hover:bg-amber-50 hover:text-amber-900'
-                }`}
-              >
-                {profileCode === 'SUPERMARKET_GROCERY' ? 'خرید و تأمین کالا' : 'خرید و تدارکات'}
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => setActivePerspective('INVENTORY')}
-              className={`px-3 py-1.5 rounded-xl text-xs font-extrabold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                activePerspective === 'INVENTORY'
-                  ? 'bg-amber-600 text-white shadow-xs'
-                  : 'text-slate-600 hover:bg-amber-50 hover:text-amber-900'
-              }`}
-            >
-              انبار و تدارکات
-            </button>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setIsWidgetManagerOpen(!isWidgetManagerOpen)}
-              leftIcon={<Settings className="w-3.5 h-3.5 text-indigo-600" />}
-            >
-              مدیریت ویجت‌ها ({Object.values(widgets).filter(Boolean).length}/{Object.keys(widgets).length})
-            </Button>
-            <div className="text-[11px] text-slate-500 font-normal px-2 hidden sm:block">
-              سال مالی:{' '}
-              <strong className="text-slate-800 font-mono tabular-nums">
-                {foundationData.settings?.activeFiscalYearCode || '1405'}
-              </strong>
             </div>
           </div>
-        </Card>
 
         {/* WIDGET VISIBILITY CONTROL PANEL */}
         {isWidgetManagerOpen && (
@@ -1703,7 +1504,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   ]}
                   actionLabel="مدیریت حساب‌ها"
                   onClick={() => onNavigateTab('TREASURY')}
-                  className={activePerspective === 'TREASURY' || activePerspective === 'ALL' ? '' : 'opacity-60'}
                 />
 
                 {/* Card 2: Total Sales */}
@@ -1716,7 +1516,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   subtitle={`${salesInvoices.length.toLocaleString('fa-IR')} فاکتور فروش ثبت‌شده`}
                   actionLabel={uiLabels.quickPosButtonLabelFa}
                   onClick={() => onNavigateTab('SALES')}
-                  className={activePerspective === 'SALES' || activePerspective === 'ALL' ? '' : 'opacity-60'}
                 />
 
                 {/* Card 3: Receivables */}
@@ -1729,7 +1528,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   subtitle={`بدهی تأمین‌کننده: ${formatIrrDisplay(totalSupplierPayablesIrr, displayCurrency)}`}
                   actionLabel="صورت‌حساب اشخاص"
                   onClick={() => onNavigateTab('PARTIES')}
-                  className={activePerspective === 'SALES' || activePerspective === 'ALL' ? '' : 'opacity-60'}
                 />
 
                 {/* Card 4: Installation & Projects OR Purchases & Supply */}
@@ -1743,7 +1541,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     subtitle="کارتابل نصابان و پیشرفت میدانی"
                     actionLabel="مدیریت پروژه‌ها"
                     onClick={() => onNavigateTab('INSTALLATION')}
-                    className={activePerspective === 'PROJECTS' || activePerspective === 'ALL' ? '' : 'opacity-60'}
                   />
                 ) : (
                   <StatCard
@@ -1755,7 +1552,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     subtitle={`${purchaseInvoices.length.toLocaleString('fa-IR')} فاکتور خرید دوره`}
                     actionLabel="مدیریت خرید و ورود انبار"
                     onClick={() => onNavigateTab('PURCHASES')}
-                    className={activePerspective === 'PURCHASES' || activePerspective === 'ALL' ? '' : 'opacity-60'}
                   />
                 )}
 
@@ -1769,7 +1565,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   subtitle={`${inHandCheques.length.toLocaleString('fa-IR')} فقره چک دریافتنی`}
                   actionLabel="دفتر چک و سررسید"
                   onClick={() => onNavigateTab('TREASURY')}
-                  className={activePerspective === 'TREASURY' || activePerspective === 'ALL' ? '' : 'opacity-60'}
                 />
 
                 {/* Card 6: Low Stock Alert */}
@@ -1782,7 +1577,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   subtitle={lowStockItems.length > 0 ? 'کمتر از نقطه سفارش انبار' : 'موجودی انبار در حد مطلوب'}
                   actionLabel="کاردکس و انبارداری"
                   onClick={() => onNavigateTab('INVENTORY')}
-                  className={activePerspective === 'INVENTORY' || activePerspective === 'ALL' ? '' : 'opacity-60'}
                 />
               </div>
             </CollapsibleReportSummary>

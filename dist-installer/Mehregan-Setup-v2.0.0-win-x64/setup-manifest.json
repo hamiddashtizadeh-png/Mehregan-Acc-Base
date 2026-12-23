@@ -2,15 +2,15 @@
   "product": "Mehregan Business Accounting Suite",
   "version": "2.0.0",
   "stage": "Stage 2: Setup & Deployment System",
-  "builtAt": "2026-12-20T15:01:39.629Z",
+  "builtAt": "2026-12-23T16:52:40.407Z",
   "targetPlatform": "Windows x64 / Linux x64 Standalone",
   "launcherExecutable": "MehreganLauncher.bat / MehreganLauncher.sh",
   "zeroNodeDependency": true,
   "pathResolutionStrategy": "INSTALL_DIR_RELATIVE (path.dirname(import.meta.url))",
-  "totalFilesCount": 113,
-  "totalSizeBytes": 19471542,
-  "totalSizeFormatted": "18.57 MB",
-  "manifestSignature": "2a8ae44fe9f09caaf422e31665b52f0cc8d0dbf0f64806e7efc087140fcacb90",
+  "totalFilesCount": 116,
+  "totalSizeBytes": 20075116,
+  "totalSizeFormatted": "19.15 MB",
+  "manifestSignature": "af5733d259e1a9572ba386e7ffc4052d13d8fc7a87509c3db0c33a1bae052cd6",
   "criticalDirectories": {
     "frontendBuild": "dist/",
     "backendServer": "server.ts",
@@ -151,6 +151,21 @@
       "sha256": "d374230e150edd79323008c38d84c89beb36bc8de47465189459af25547a9a99"
     },
     {
+      "path": "dist/assets/aistudio/Screenshot_2026-12-20_201250_02f68c7b.png",
+      "size": 31098,
+      "sha256": "02f68c7bfd22d677b033b52c162332c68a41c906a8dc90db942d2ba549c33d5f"
+    },
+    {
+      "path": "dist/assets/aistudio/Screenshot_2026-12-20_202933_6be0f53c.png",
+      "size": 111215,
+      "sha256": "6be0f53c6b5ce4da988f6c91935c209f3a0186d864a6d3fbe5ac56e30e2e6407"
+    },
+    {
+      "path": "dist/assets/aistudio/Screenshot_2026-12-23_123036_11f5ee4a.png",
+      "size": 114716,
+      "sha256": "11f5ee4a5a681245b59dee79593f750b25ee7800939f4b2ea71d8655f7fa509d"
+    },
+    {
       "path": "dist/assets/aistudio/Tiandy-Price-List-Azar-1405_a31be9a5.pdf",
       "size": 3324976,
       "sha256": "a31be9a50f18e880f5234cb71c32a7e85cb75a12dfc409ecd0d7b27f09a648c7"
@@ -286,14 +301,14 @@
       "sha256": "e593cc01586f3fb22e30ac9c4be8f1071a879ac195ab3a71813d717eee3b2eaf"
     },
     {
-      "path": "dist/assets/index-BIgwLx-y.js",
-      "size": 4942163,
-      "sha256": "aff61ff2e23a4dc31cc328b18a5f6d812b5e349c945bd80cc45498e880f82561"
+      "path": "dist/assets/index-C0Vgwkw7.css",
+      "size": 314508,
+      "sha256": "61ba85ee326e1c7c3300075d09a0304df62ccf0acad927fcadef503e142f0664"
     },
     {
-      "path": "dist/assets/index-CBqlxS2M.css",
-      "size": 292211,
-      "sha256": "bb4d0739194584c716269deb54b858e5aa7d02e8d30288ea79ff3bbee33263b6"
+      "path": "dist/assets/index-CSG_6j21.js",
+      "size": 5240793,
+      "sha256": "7158b9dbebef9917f0508314842e98194e864ad768bb1677b1184a0893d128a3"
     },
     {
       "path": "dist/assets/jetbrains-mono-latin-ext-wght-normal-DBQx-q_a.woff2",
@@ -383,7 +398,7 @@
     {
       "path": "dist/index.html",
       "size": 5261,
-      "sha256": "17c67c706966afeb53665e1739ffac183cb52e5dddf750704584971b43a8c398"
+      "sha256": "bdf723df3fb81724db031d219c73614cd7e26d983462c8a8357c3a50612daa3b"
     },
     {
       "path": "dist/manifest.webmanifest",
@@ -412,8 +427,8 @@
     },
     {
       "path": "dist/sw.js",
-      "size": 9631,
-      "sha256": "10481812f8e8f5e9fb6e6f2383635e9a2f14870ba5fa1b254bae7bde5425179b"
+      "size": 9931,
+      "sha256": "5717ae56823eff64ed9dbc9c814ff8bcd9aa0f2edd9fe9b74e98f266b58242b5"
     },
     {
       "path": "dist/workbox-43e44e5a.js",
@@ -422,8 +437,8 @@
     },
     {
       "path": "electron/main.cjs",
-      "size": 11296,
-      "sha256": "51cc17b0f8ef69f04e2fc51a1b2176a095c6c5b2fefef5c689513726ce478b2f"
+      "size": 11544,
+      "sha256": "02b54468fc9ff0e0a1f65677b68a988e09cecd22559af40b9512cace823c8ca8"
     },
     {
       "path": "electron/preload.cjs",
@@ -437,8 +452,8 @@
     },
     {
       "path": "electron-main.cjs",
-      "size": 13664,
-      "sha256": "3a682b94de4c4f94170a81f02275bbbb92f65b71fb51ec006b69dcaa3f0c7256"
+      "size": 13854,
+      "sha256": "3ea2e2e6678338dc5c0f5af4139103b129ed77b27c2e1cb2bb5cb121bb977b18"
     },
     {
       "path": "launcher/create-shortcut.cjs",
@@ -462,8 +477,8 @@
     },
     {
       "path": "launcher/win-launcher.cjs",
-      "size": 16903,
-      "sha256": "005a40ebe2c0a00a554ed2c94c84971e85e755747ad6cd90ca55cd82058d0431"
+      "size": 17913,
+      "sha256": "27772f9707afd18ef88c8348e39018c4df4aa599924122d786fad5344c3229a7"
     },
     {
       "path": "mehregan.ico",
@@ -507,8 +522,8 @@
     },
     {
       "path": "server.ts",
-      "size": 264303,
-      "sha256": "df53d1a458d08115ac1cda1440fc623ecee9f73c458deb6031eefcc9d291a93a"
+      "size": 266369,
+      "sha256": "8a140d7ff7dd06f2c05cb2938c594ef288615acb984a75e7f4b20373367c9842"
     },
     {
       "path": "src/db/migrations/0001_foundation_core.sql",
@@ -562,8 +577,8 @@
     },
     {
       "path": "src/server/foundationStore.ts",
-      "size": 936221,
-      "sha256": "a3d7db2c229ed9a4d2bda44014ad471e73a96e020a39eb5267da8976a2eecbf7"
+      "size": 958025,
+      "sha256": "d6ecb1da1fe7f3e843b345631facba48fe718226e4bb2525d7ea7b54e01a4184"
     },
     {
       "path": "src/server/geminiService.ts",

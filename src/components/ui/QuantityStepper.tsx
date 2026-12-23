@@ -11,6 +11,9 @@ export interface QuantityStepperProps {
   size?: 'sm' | 'md' | 'lg';
   disabled?: boolean;
   className?: string;
+  onInputKeyDown?: React.KeyboardEventHandler<HTMLInputElement>;
+  dataPosCell?: string;
+  dataPosRow?: number;
 }
 
 export const QuantityStepper: React.FC<QuantityStepperProps> = ({
@@ -23,6 +26,9 @@ export const QuantityStepper: React.FC<QuantityStepperProps> = ({
   size = 'md',
   disabled = false,
   className = '',
+  onInputKeyDown,
+  dataPosCell,
+  dataPosRow,
 }) => {
   const handleDecrement = (e: React.MouseEvent) => {
     e.preventDefault();
@@ -104,6 +110,9 @@ export const QuantityStepper: React.FC<QuantityStepperProps> = ({
           value={value}
           disabled={disabled}
           onChange={handleInputChange}
+          onKeyDown={onInputKeyDown}
+          data-pos-cell={dataPosCell}
+          data-pos-row={dataPosRow}
           className={`${sizeClasses.input} text-center font-bold font-mono text-slate-900 dark:text-slate-100 bg-transparent focus:outline-hidden tabular-nums`}
         />
         {unit && (

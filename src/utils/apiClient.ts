@@ -1,3 +1,5 @@
+import { getAuthToken, getCsrfToken, clearAuthToken } from './authToken';
+
 const DESKTOP_SERVER_URL_KEY = 'mehregan_desktop_server_url';
 const DEFAULT_DESKTOP_SERVER_URL = 'http://127.0.0.1:47831';
 
@@ -135,7 +137,7 @@ export async function apiFetch(input: RequestInfo | URL, init?: RequestInit): Pr
   const headers = new Headers(init.headers || {});
 
   try {
-    const token = localStorage.getItem('mehregan_session_token');
+    const token = getAuthToken();
     if (token && /^[\x20-\x7E]+$/.test(token)) {
       if (!headers.has('Authorization')) {
         headers.set('Authorization', `Bearer ${token}`);
@@ -145,7 +147,7 @@ export async function apiFetch(input: RequestInfo | URL, init?: RequestInit): Pr
       }
     }
 
-    const csrfToken = localStorage.getItem('mehregan_csrf_token');
+    const csrfToken = getCsrfToken();
     if (csrfToken && /^[\x20-\x7E]+$/.test(csrfToken) && !headers.has('X-CSRF-Token')) {
       headers.set('X-CSRF-Token', csrfToken);
     }
@@ -179,7 +181,7 @@ export async function apiFetch(input: RequestInfo | URL, init?: RequestInit): Pr
     !rawUrl.includes('/api/auth/login') &&
     !rawUrl.includes('/api/foundation/overview')
   ) {
-    localStorage.removeItem('mehregan_session_token');
+    clearAuthToken();
     window.dispatchEvent(new CustomEvent('mehregan:unauthenticated'));
   }
 
@@ -229,7 +231,7 @@ export function setupFetchInterceptor(): void {
         const headers = new Headers(init.headers || {});
 
         try {
-          const token = localStorage.getItem('mehregan_session_token');
+          const token = getAuthToken();
           if (token && /^[\x20-\x7E]+$/.test(token)) {
             if (!headers.has('Authorization')) {
               headers.set('Authorization', `Bearer ${token}`);
@@ -239,7 +241,7 @@ export function setupFetchInterceptor(): void {
             }
           }
 
-          const csrfToken = localStorage.getItem('mehregan_csrf_token');
+          const csrfToken = getCsrfToken();
           if (csrfToken && /^[\x20-\x7E]+$/.test(csrfToken) && !headers.has('X-CSRF-Token')) {
             headers.set('X-CSRF-Token', csrfToken);
           }
@@ -276,7 +278,7 @@ export function setupFetchInterceptor(): void {
         !rawUrl.includes('/api/auth/login') &&
         !rawUrl.includes('/api/foundation/overview')
       ) {
-        localStorage.removeItem('mehregan_session_token');
+        clearAuthToken();
         window.dispatchEvent(new CustomEvent('mehregan:unauthenticated'));
       }
 

@@ -264,6 +264,7 @@ async function startServer() {
       ok: true,
       app: 'mehregan-erp-suite',
       version: '2.0.0',
+      serverRev: '2026-12-20-r2',
       pid: process.pid,
       port: activeBoundPort,
       standalone: process.env.MEHREGAN_STANDALONE === '1',
@@ -485,13 +486,15 @@ async function startServer() {
       (req as any).userSession = session;
 
       // Issue HttpOnly Cookie with SameSite=None in HTTPS (for iframe/cloud preview compatibility) or Lax in HTTP
+      // In standalone desktop (Electron) mode, emit a session-only cookie (no maxAge) so closing the app requires re-login.
       const isHttps = req.secure || req.headers['x-forwarded-proto'] === 'https';
+      const isStandaloneDesktop = process.env.MEHREGAN_STANDALONE === '1';
       res.cookie('mehregan_session', session.sessionId, {
         httpOnly: true,
         sameSite: isHttps ? 'none' : 'lax',
         secure: isHttps,
         path: '/',
-        maxAge: 24 * 60 * 60 * 1000,
+        ...(isStandaloneDesktop ? {} : { maxAge: 24 * 60 * 60 * 1000 }),
       });
 
       res.json({
@@ -616,12 +619,13 @@ async function startServer() {
       );
 
       const isHttps = req.secure || req.headers['x-forwarded-proto'] === 'https';
+      const isStandaloneDesktop = process.env.MEHREGAN_STANDALONE === '1';
       res.cookie('mehregan_session', session.sessionId, {
         httpOnly: true,
         sameSite: isHttps ? 'none' : 'lax',
         secure: isHttps,
         path: '/',
-        maxAge: 24 * 60 * 60 * 1000,
+        ...(isStandaloneDesktop ? {} : { maxAge: 24 * 60 * 60 * 1000 }),
       });
 
       res.json({
@@ -1166,6 +1170,50 @@ async function startServer() {
         res.status(400).json({
           ok: false,
           messageFa: err instanceof Error ? err.message : 'خطا در ثبت سند برای طرف تجاری.',
+        });
+      }
+    }
+  );
+
+  // 9b. Update party transaction (syncs linked cheques, treasury txs, purchase payments, and invoices)
+  app.put(
+    '/api/parties/:id/transactions/:txId',
+    requirePermission('parties.edit'),
+    (req: Request, res: Response) => {
+      try {
+        const activeUser = foundationStore.getActiveUser();
+        const partyId = Number(req.params.id);
+        const txId = Number(req.params.txId);
+        const updated = foundationStore.updatePartyTransaction(partyId, txId, req.body || {}, activeUser.id);
+        res.json({
+          ok: true,
+          messageFa: `سند «${updated.titleFa}» با موفقیت ویرایش و به‌روزرسانی شد.`,
+          transaction: updated,
+        });
+      } catch (err: unknown) {
+        res.status(400).json({
+          ok: false,
+          messageFa: err instanceof Error ? err.message : 'خطا در ویرایش سند طرف تجاری.',
+        });
+      }
+    }
+  );
+
+  // 9c. Delete party transaction (also cleans linked cheques/treasury/invoices and legacy orphaned rows)
+  app.delete(
+    '/api/parties/:id/transactions/:txId',
+    requirePermission('parties.edit'),
+    (req: Request, res: Response) => {
+      try {
+        const activeUser = foundationStore.getActiveUser();
+        const partyId = Number(req.params.id);
+        const txId = Number(req.params.txId);
+        const result = foundationStore.deletePartyTransaction(partyId, txId, activeUser.id);
+        res.json(result);
+      } catch (err: unknown) {
+        res.status(400).json({
+          ok: false,
+          messageFa: err instanceof Error ? err.message : 'خطا در حذف سند طرف تجاری.',
         });
       }
     }

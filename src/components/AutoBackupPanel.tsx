@@ -32,6 +32,12 @@ import { buildOfflineDatabaseBackup } from '../utils/offlineBackupRestore';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 import { ensureLocalFactoraSyncedBeforeBackup } from '../addons/mehregan-invoice/utils/factoraStorageSync';
 import {
+  getBackupOnCloseEnabled,
+  getBackupOverdueThresholdDays,
+  setBackupOnCloseEnabled,
+  setBackupOverdueThresholdDays,
+} from '../utils/printTemplateSettings';
+import {
   GoogleDriveBackupFile,
   deleteGoogleDriveBackup,
   downloadGoogleDriveBackup,
@@ -103,6 +109,8 @@ export const AutoBackupPanel: React.FC<AutoBackupPanelProps> = ({
   const [isRunningBackupNow, setIsRunningBackupNow] = useState(false);
   const [isLoadingLocalFiles, setIsLoadingLocalFiles] = useState(false);
   const [isLoadingDriveFiles, setIsLoadingDriveFiles] = useState(false);
+  const [overdueDays, setOverdueDays] = useState<number>(() => getBackupOverdueThresholdDays());
+  const [warnOnClose, setWarnOnClose] = useState<boolean>(() => getBackupOnCloseEnabled());
   const [restoringFileName, setRestoringFileName] = useState<string | null>(null);
 
   // Google Drive Auth State (Access token kept strictly in memory)
@@ -785,6 +793,42 @@ export const AutoBackupPanel: React.FC<AutoBackupPanelProps> = ({
             )}
           </div>
         )}
+
+        {/* Overdue Warning & Close Reminder Preferences */}
+        <div className="p-3.5 rounded-xl bg-amber-50/60 dark:bg-amber-950/25 border border-amber-200/80 dark:border-amber-800/60 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <label className="inline-flex items-center gap-2 font-bold text-amber-950 dark:text-amber-100">
+            <span>نمایش هشدار تأخیر اگر بیش از</span>
+            <select
+              value={overdueDays}
+              onChange={(e) => {
+                const v = Number(e.target.value) || 3;
+                setOverdueDays(v);
+                setBackupOverdueThresholdDays(v);
+              }}
+              className="h-8 px-2 rounded-lg border border-amber-300 dark:border-amber-700 bg-white dark:bg-slate-900 text-xs font-black tabular-nums"
+            >
+              <option value={1}>۱ روز</option>
+              <option value={2}>۲ روز</option>
+              <option value={3}>۳ روز</option>
+              <option value={7}>۷ روز</option>
+              <option value={14}>۱۴ روز</option>
+            </select>
+            <span>از آخرین بکاپ گذشته باشد</span>
+          </label>
+          <label className="inline-flex items-center gap-2 font-bold text-amber-950 dark:text-amber-100 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={warnOnClose}
+              onChange={(e) => {
+                const next = e.target.checked;
+                setWarnOnClose(next);
+                setBackupOnCloseEnabled(next);
+              }}
+              className="w-4 h-4 accent-amber-600"
+            />
+            <span>یادآوری پشتیبان‌گیری هنگام بستن برنامه</span>
+          </label>
+        </div>
 
         {/* Last Backup Status & Action Buttons */}
         <div className="flex flex-wrap items-center justify-between gap-4 pt-2 border-t border-slate-100 dark:border-slate-800">

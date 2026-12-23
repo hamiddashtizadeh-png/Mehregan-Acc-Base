@@ -5,6 +5,7 @@ import './index.css';
 import { setupFetchInterceptor } from './utils/apiClient';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { NotificationDialogProvider } from './contexts/NotificationDialogContext';
+import { ToastProvider } from './components/ui/ToastProvider';
 
 // Initialize global fetch interceptor safely (handles read-only / getter-only window.fetch and file:// base URL)
 setupFetchInterceptor();
@@ -31,7 +32,9 @@ if (container) {
   createRoot(container).render(
     <ErrorBoundary>
       <NotificationDialogProvider>
-        <App />
+        <ToastProvider>
+          <App />
+        </ToastProvider>
       </NotificationDialogProvider>
     </ErrorBoundary>
   );

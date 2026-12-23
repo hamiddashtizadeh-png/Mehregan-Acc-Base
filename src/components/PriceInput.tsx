@@ -20,6 +20,9 @@ export interface PriceInputProps {
   autoFocus?: boolean;
   step?: number | string;
   readOnly?: boolean;
+  onKeyDown?: React.KeyboardEventHandler<HTMLInputElement>;
+  dataPosCell?: string;
+  dataPosRow?: number;
 }
 
 /**
@@ -45,6 +48,9 @@ export const PriceInput: React.FC<PriceInputProps> = ({
   error,
   autoFocus = false,
   readOnly = false,
+  onKeyDown,
+  dataPosCell,
+  dataPosRow,
 }) => {
   const generatedId = useId();
   const inputId = id || (label ? `price-input-${label.replace(/\s+/g, '-').toLowerCase()}` : generatedId);
@@ -145,6 +151,9 @@ export const PriceInput: React.FC<PriceInputProps> = ({
           inputMode="numeric"
           value={displayValue}
           onChange={handleChange}
+          onKeyDown={onKeyDown}
+          data-pos-cell={dataPosCell}
+          data-pos-row={dataPosRow}
           placeholder={placeholder}
           disabled={disabled}
           readOnly={readOnly}

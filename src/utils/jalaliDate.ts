@@ -74,3 +74,34 @@ export function addJalaliMonths(dateStr: string, monthsToAdd: number): string {
   return `${y}/${String(m).padStart(2, '0')}/${String(d).padStart(2, '0')}`;
 }
 
+export function jalaliToDayNumber(dateStr: string | null | undefined): number | null {
+  if (!dateStr) return null;
+  const normalized = String(dateStr)
+    .trim()
+    .replace(/[۰-۹]/g, (c) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(c)))
+    .replace(/[٠-٩]/g, (c) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(c)));
+  const parts = normalized.split(/[/-]/).map((p) => Number(p));
+  if (parts.length !== 3 || parts.some((n) => !Number.isFinite(n) || n <= 0)) return null;
+  const [y, m, d] = parts;
+  if (m < 1 || m > 12 || d < 1 || d > 31) return null;
+
+  // Approximate continuous day counter anchored on Jalali year + exact month/leap days
+  let days = (y - 1400) * 365;
+  for (let yr = Math.min(1400, y); yr < Math.max(1400, y); yr++) {
+    if (isJalaliLeapYear(yr)) {
+      days += y >= 1400 ? 1 : -1;
+    }
+  }
+  for (let mo = 1; mo < m; mo++) {
+    days += getJalaliMonthDays(y, mo);
+  }
+  days += d;
+  return days;
+}
+
+export function diffJalaliDays(fromJalali: string | null | undefined, toJalali?: string): number | null {
+  const fromDay = jalaliToDayNumber(fromJalali);
+  const toDay = jalaliToDayNumber(toJalali || getTodayJalali());
+  if (fromDay === null || toDay === null) return null;
+  return toDay - fromDay;
+}

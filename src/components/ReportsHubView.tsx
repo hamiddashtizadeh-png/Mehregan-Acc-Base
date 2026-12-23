@@ -25,6 +25,8 @@ import {
   irrToDisplayAmount,
 } from '../utils/currencyUtils';
 import { exportToExcel, exportToPdf, ExportColumn } from '../utils/exportUtils';
+import { DeadStockProfitabilityReport } from './reports/DeadStockProfitabilityReport';
+import { diffJalaliDays, getTodayJalali } from '../utils/jalaliDate';
 
 export type ReportCategoryKey =
   | 'PROFIT_LOSS'
@@ -34,7 +36,8 @@ export type ReportCategoryKey =
   | 'PARTIES'
   | 'TREASURY'
   | 'EXPENSES_INCOMES'
-  | 'PROJECTS_ACCOUNTING';
+  | 'PROJECTS_ACCOUNTING'
+  | 'DEAD_STOCK_PROFIT';
 
 export interface ReportCategoryMeta {
   key: ReportCategoryKey;
@@ -118,6 +121,15 @@ export const REPORT_CATEGORIES: ReportCategoryMeta[] = [
     icon: BookOpen,
     sourceTab: 'ACCOUNTING',
     sourceTabLabelFa: 'رفتن به حسابداری',
+  },
+  {
+    key: 'DEAD_STOCK_PROFIT',
+    titleFa: 'تحلیل کالاهای راکد و سودآوری واقعی (برند / دسته‌بندی)',
+    shortTitleFa: 'کالاهای راکد و سودآوری',
+    descriptionFa: 'شناسایی اقلام بدون فروش و سرمایه بلوکه‌شده در کنار سود واقعی هر کالا، برند و دسته‌بندی',
+    icon: BarChart3,
+    sourceTab: 'INVENTORY',
+    sourceTabLabelFa: 'رفتن به انبار و کالاها',
   },
 ];
 
@@ -317,6 +329,7 @@ export const ReportsHubView: React.FC<ReportsHubViewProps> = ({
     TREASURY: bankAccounts.length + cashBoxes.length + cheques.length,
     EXPENSES_INCOMES: operationalExpenses.length + operationalIncomes.length,
     PROJECTS_ACCOUNTING: projects.length + accountingDocuments.length + fixedAssets.length,
+    DEAD_STOCK_PROFIT: items.filter((it) => Number(it.totalStock ?? it.inventoryOnHand ?? 0) > 0).length,
   };
 
   // Build structured export dataset for current report
@@ -565,6 +578,52 @@ export const ReportsHubView: React.FC<ReportsHubViewProps> = ({
           summaryFa: `تعداد اسناد حسابداری: ${accountingDocuments.length} | پروژه‌ها: ${projects.length}`,
         };
       }
+      case 'DEAD_STOCK_PROFIT': {
+        const today = getTodayJalali();
+        const lastSale = new Map<number, string>();
+        for (const inv of salesInvoices) {
+          if (inv.status === 'CANCELLED') continue;
+          for (const l of inv.lines || []) {
+            if (!l.itemId || l.itemId <= 0 || l.isService) continue;
+            const prev = lastSale.get(l.itemId);
+            if (!prev || (inv.dateJalali && inv.dateJalali > prev)) {
+              lastSale.set(l.itemId, inv.dateJalali || '');
+            }
+          }
+        }
+        const rows = items
+          .filter((it) => Number(it.totalStock ?? it.inventoryOnHand ?? 0) > 0)
+          .map((it) => {
+            const stock = Number(it.totalStock ?? it.inventoryOnHand ?? 0);
+            const lastDate = lastSale.get(it.id) || null;
+            const idleDays = lastDate ? diffJalaliDays(lastDate, today) : null;
+            return {
+              code: it.itemCode,
+              title: it.titleFa,
+              brand: it.brandName || '—',
+              category: it.categoryNameFa || '—',
+              stock,
+              lastSale: lastDate || 'فروش نداشته',
+              idleDays: idleDays !== null ? `${idleDays} روز` : 'بدون گردش',
+              capital: fmt(stock * Number(it.purchasePriceIrr || 0)),
+            };
+          });
+        return {
+          title: currentMeta.titleFa,
+          columns: [
+            { header: 'کد کالا', key: 'code', width: 14 },
+            { header: 'نام کالا', key: 'title', width: 28 },
+            { header: 'برند', key: 'brand', width: 16 },
+            { header: 'دسته‌بندی', key: 'category', width: 18 },
+            { header: 'موجودی', key: 'stock', width: 10 },
+            { header: 'آخرین فروش', key: 'lastSale', width: 14 },
+            { header: 'مدت رکود', key: 'idleDays', width: 14 },
+            { header: `سرمایه بلوکه (${currLabel})`, key: 'capital', width: 20 },
+          ],
+          rows,
+          summaryFa: `تعداد اقلام دارای موجودی بررسی‌شده: ${rows.length}`,
+        };
+      }
     }
   };
 
@@ -711,6 +770,7 @@ export const ReportsHubView: React.FC<ReportsHubViewProps> = ({
               </div>
             </div>
 
+            {activeCategory !== 'DEAD_STOCK_PROFIT' && (
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-slate-100 dark:border-slate-800 text-xs">
               <div className="relative">
                 <Search className="w-4 h-4 text-slate-400 absolute right-3 top-2.5 pointer-events-none" />
@@ -759,6 +819,7 @@ export const ReportsHubView: React.FC<ReportsHubViewProps> = ({
                 )}
               </div>
             </div>
+            )}
           </Card>
 
           {/* Optional Collapsible KPI Summary Cards (Hidden by default) */}
@@ -1565,6 +1626,16 @@ export const ReportsHubView: React.FC<ReportsHubViewProps> = ({
                     )}
                   </tbody>
                 </table>
+              </div>
+            )}
+
+            {activeCategory === 'DEAD_STOCK_PROFIT' && (
+              <div className="p-4">
+                <DeadStockProfitabilityReport
+                  items={items}
+                  salesInvoices={salesInvoices}
+                  displayCurrency={displayCurrency}
+                />
               </div>
             )}
           </Card>

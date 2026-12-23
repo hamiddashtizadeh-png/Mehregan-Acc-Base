@@ -263,9 +263,12 @@ export const AccountingManagementView: React.FC<AccountingManagementViewProps> =
           notesFa: l.descriptionFa || '',
         };
       }
-      if (acc === '10301' || acc === '20101') {
+      const isPartyCreditorLine =
+        (acc === '30101' && !l.detailTitleFa?.includes('CAP-')) ||
+        (acc === '20101' && (l.detailTitleFa?.includes('PRT-') || l.detailType === 'PARTY'));
+      if (acc === '10301' || isPartyCreditorLine) {
         const idMatch = l.detailTitleFa?.match(/\[کد:\s*PRT-(\d+)\]/i);
-        const parsedId = idMatch ? Number(idMatch[1]) : 0;
+        const parsedId = idMatch ? Number(idMatch[1]) : l.detailId || 0;
         const matchedParty =
           (foundationData.parties || []).find((p) => p.id === parsedId) ||
           (foundationData.parties || []).find((p) => l.accountTitleFa && p.fullName === l.accountTitleFa);
@@ -274,7 +277,7 @@ export const AccountingManagementView: React.FC<AccountingManagementViewProps> =
           refId: matchedParty?.id,
           code: matchedParty ? `PRT-${matchedParty.id}` : `ROW-${idx + 1}`,
           titleFa: matchedParty?.fullName || l.accountTitleFa || l.detailTitleFa || 'شخص افتتاحیه',
-          accountCode: acc,
+          accountCode: acc === '10301' ? '10301' : '30101',
           debitIrr: Number(l.debitIrr) || 0,
           creditIrr: Number(l.creditIrr) || 0,
           notesFa: l.descriptionFa || '',
@@ -302,7 +305,11 @@ export const AccountingManagementView: React.FC<AccountingManagementViewProps> =
       }
       return {
         type: 'GENERAL_ACCOUNT',
-        code: l.detailTitleFa?.includes('CAP-30101') ? 'CAP-30101' : `ROW-${idx + 1}`,
+        code: l.detailTitleFa?.includes('CAP-50101')
+          ? 'CAP-50101'
+          : l.detailTitleFa?.includes('CAP-30101')
+            ? 'CAP-30101'
+            : `ROW-${idx + 1}`,
         titleFa: l.accountTitleFa || l.detailTitleFa || 'حساب افتتاحیه',
         accountCode: acc,
         debitIrr: Number(l.debitIrr) || 0,
@@ -344,12 +351,15 @@ export const AccountingManagementView: React.FC<AccountingManagementViewProps> =
     const seen = new Set<string>();
     const result: Array<{ partyId: number; partyTitleFa: string; type: 'DEBTOR' | 'CREDITOR'; amountIrr: number }> = [];
     for (const line of docLines) {
-      if (line.accountCode === '10301' || line.accountCode === '20101') {
+      const isCreditorLine =
+        (line.accountCode === '30101' && !line.detailTitleFa?.includes('CAP-')) ||
+        (line.accountCode === '20101' && (line.detailTitleFa?.includes('PRT-') || line.detailType === 'PARTY'));
+      if (line.accountCode === '10301' || isCreditorLine) {
         const type: 'DEBTOR' | 'CREDITOR' = line.accountCode === '10301' ? 'DEBTOR' : 'CREDITOR';
         const amountIrr = type === 'DEBTOR' ? Number(line.debitIrr) || 0 : Number(line.creditIrr) || 0;
         if (amountIrr <= 0) continue;
         const codeMatch = line.detailTitleFa?.match(/\[کد:\s*PRT-(\d+)\]/i);
-        const parsedId = codeMatch ? Number(codeMatch[1]) : 0;
+        const parsedId = codeMatch ? Number(codeMatch[1]) : line.detailId || 0;
         const matchedParty =
           (foundationData.parties || []).find((p) => p.id === parsedId) ||
           (foundationData.parties || []).find((p) => line.accountTitleFa && p.fullName === line.accountTitleFa);
@@ -437,12 +447,15 @@ export const AccountingManagementView: React.FC<AccountingManagementViewProps> =
       amountIrr: number;
     }> = [];
     for (const line of docLines) {
-      if (line.accountCode === '10301' || line.accountCode === '20101') {
+      const isCreditorLine =
+        (line.accountCode === '30101' && !line.detailTitleFa?.includes('CAP-')) ||
+        (line.accountCode === '20101' && (line.detailTitleFa?.includes('PRT-') || line.detailType === 'PARTY'));
+      if (line.accountCode === '10301' || isCreditorLine) {
         const type: 'DEBTOR' | 'CREDITOR' = line.accountCode === '10301' ? 'DEBTOR' : 'CREDITOR';
         const amountIrr = type === 'DEBTOR' ? Number(line.debitIrr) || 0 : Number(line.creditIrr) || 0;
         if (amountIrr <= 0) continue;
         const codeMatch = line.detailTitleFa?.match(/\[کد:\s*PRT-(\d+)\]/i);
-        const parsedId = codeMatch ? Number(codeMatch[1]) : 0;
+        const parsedId = codeMatch ? Number(codeMatch[1]) : line.detailId || 0;
         const matchedParty =
           (foundationData.parties || []).find((p) => p.id === parsedId) ||
           (foundationData.parties || []).find((p) => line.accountTitleFa && p.fullName === line.accountTitleFa);

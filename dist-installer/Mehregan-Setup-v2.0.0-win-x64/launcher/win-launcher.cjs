@@ -104,7 +104,9 @@ function showWindowsError(messageFa) {
   }
 }
 
-function checkIdentity(baseUrl) {
+const EXPECTED_SERVER_REV = '2026-12-20-r2';
+
+function getServerIdentity(baseUrl) {
   return new Promise((resolve) => {
     try {
       const req = http.get(`${baseUrl}/api/app-identity`, { timeout: 600 }, (res) => {
@@ -115,21 +117,47 @@ function checkIdentity(baseUrl) {
         res.on('end', () => {
           try {
             const data = JSON.parse(body);
-            resolve(Boolean(data && data.ok && data.app === 'mehregan-erp-suite'));
+            if (data && data.ok && data.app === 'mehregan-erp-suite') {
+              resolve(data);
+            } else {
+              resolve(null);
+            }
           } catch {
-            resolve(false);
+            resolve(null);
           }
         });
       });
-      req.on('error', () => resolve(false));
+      req.on('error', () => resolve(null));
       req.on('timeout', () => {
         req.destroy();
-        resolve(false);
+        resolve(null);
       });
     } catch {
-      resolve(false);
+      resolve(null);
     }
   });
+}
+
+async function checkIdentity(baseUrl) {
+  const data = await getServerIdentity(baseUrl);
+  return Boolean(data);
+}
+
+function stopStaleServer(pid, baseUrl) {
+  if (!pid || !Number.isFinite(Number(pid))) return;
+  try {
+    logInfo(`Stopping stale Mehregan server (pid=${pid}) at ${baseUrl} to load updated code...`);
+    if (process.platform === 'win32') {
+      execFileSync('taskkill', ['/PID', String(pid), '/T', '/F'], {
+        windowsHide: true,
+        timeout: 4000,
+      });
+    } else {
+      process.kill(Number(pid), 'SIGTERM');
+    }
+  } catch (err) {
+    logInfo(`[ERROR] Failed stopping stale server pid=${pid}: ${err && err.message ? err.message : err}`);
+  }
 }
 
 function checkDatabaseHealth(baseUrl) {
@@ -226,16 +254,21 @@ if (Test-Path $ShortcutPath) {
 }
 
 async function ensureServerRunning() {
+  const candidates = [];
   const recordedUrl = readRuntimePortUrl();
-  if (recordedUrl && (await checkIdentity(recordedUrl))) {
-    logInfo(`Reusing running Mehregan server at ${recordedUrl}`);
-    return recordedUrl;
-  }
-
+  if (recordedUrl) candidates.push(recordedUrl);
   const prefUrl = `http://127.0.0.1:${PREFERRED_PORT}`;
-  if (await checkIdentity(prefUrl)) {
-    logInfo(`Reusing running Mehregan server at ${prefUrl}`);
-    return prefUrl;
+  if (!candidates.includes(prefUrl)) candidates.push(prefUrl);
+
+  for (const url of candidates) {
+    const id = await getServerIdentity(url);
+    if (!id) continue;
+    if (id.serverRev === EXPECTED_SERVER_REV) {
+      logInfo(`Reusing running Mehregan server (rev=${id.serverRev}) at ${url}`);
+      return url;
+    }
+    stopStaleServer(id.pid, url);
+    await new Promise((r) => setTimeout(r, 900));
   }
 
   try {

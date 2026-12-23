@@ -134,9 +134,9 @@ describe('مرحله ۱۲: دارایی‌های ثابت، استهلاک، گ�
     assert.strictEqual(result.document.status, 'PERMANENT');
     assert.strictEqual(result.document.totalDebitIrr, 350000000);
 
-    // Verify Party balance updated
+    // Verify Party balance updated (4.2B purchase - 2.5B payment - 200M opening debit = 1.5B)
     const party = foundationStore.getParties().find((p) => p.id === 2);
     assert.ok(party);
-    assert.strictEqual(party.transactionsSummary?.netBalanceIrr, 1700000000);
+    assert.strictEqual(party.transactionsSummary?.netBalanceIrr, 1500000000);
   });
 });

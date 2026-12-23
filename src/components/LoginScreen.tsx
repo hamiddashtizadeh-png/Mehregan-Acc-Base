@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { ShieldCheck, Lock, User, Eye, EyeOff, KeyRound, AlertCircle, ArrowLeft, Zap, Wrench, Shield } from 'lucide-react';
 import { PublicUser } from '../types/foundation';
+import { setAuthToken, setCsrfToken } from '../utils/authToken';
 
 interface LoginScreenProps {
   onLoginSuccess: (user: PublicUser) => void;
@@ -45,10 +46,10 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
         setErrorMsg(data.messageFa || 'نام کاربری یا کلمه عبور وارد شده نادرست است.');
       } else {
         if (data.token) {
-          localStorage.setItem('mehregan_session_token', data.token);
+          setAuthToken(data.token);
         }
         if (data.csrfToken) {
-          localStorage.setItem('mehregan_csrf_token', data.csrfToken);
+          setCsrfToken(data.csrfToken);
         }
         onLoginSuccess(data.user);
       }

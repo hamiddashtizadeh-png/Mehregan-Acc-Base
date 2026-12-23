@@ -751,16 +751,24 @@ body.mehregan-printing #mehregan-print-mount {
 
 /* Financial Tabular Digits High Contrast (Uses Vazirmatn + tabular figures so Persian text never falls back to system monospace) */
 .tabular-nums:not(.font-mono):not(.font-heading):not(.font-display),
-[data-format="financial"] {
-  font-family: var(--font-sans);
+[data-format="financial"],
+table td,
+table th,
+input[type="number"] {
   font-variant-numeric: tabular-nums;
   font-feature-settings: "tnum" 1;
   letter-spacing: 0;
 }
 
+.tabular-nums:not(.font-mono):not(.font-heading):not(.font-display),
+[data-format="financial"] {
+  font-family: var(--font-sans);
+}
+
 .font-mono.tabular-nums {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
   letter-spacing: 0;
 }
 

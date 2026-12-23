@@ -215,6 +215,10 @@ const REPORT_CATEGORY_COLORS: Record<ReportCategoryKey, { idle: string; active: 
     idle: 'bg-violet-100 text-violet-600 dark:bg-violet-900/50 dark:text-violet-300',
     active: 'bg-violet-600 text-white',
   },
+  DEAD_STOCK_PROFIT: {
+    idle: 'bg-orange-100 text-orange-600 dark:bg-orange-900/50 dark:text-orange-300',
+    active: 'bg-orange-600 text-white',
+  },
 };
 
 const GROUP_THEME: Record<

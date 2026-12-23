@@ -136,7 +136,7 @@ export const JalaliDatePicker: React.FC<JalaliDatePickerProps> = ({
 
       {/* Calendar Popover */}
       {isOpen && (
-        <div className="absolute top-full mt-1.5 right-0 z-50 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl p-4 w-72 text-right dir-rtl animate-in fade-in zoom-in-95 duration-150">
+        <div className="absolute top-full mt-1.5 right-0 z-[80] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl p-4 w-72 text-right dir-rtl animate-in fade-in zoom-in-95 duration-150">
           {/* Header Controls */}
           <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
             <button
