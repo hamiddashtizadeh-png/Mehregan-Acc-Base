@@ -62,6 +62,13 @@ export const ERPLayout: React.FC<ERPLayoutProps> = ({
   const [isQuickItemOpen, setIsQuickItemOpen] = useState(false);
   const [isQuickCashReceiveOpen, setIsQuickCashReceiveOpen] = useState(false);
   const [isDocScanModalOpen, setIsDocScanModalOpen] = useState(false);
+  const [showFullErpSettingsMobile, setShowFullErpSettingsMobile] = useState(false);
+
+  useEffect(() => {
+    if (activeTab !== 'SETTINGS_HEALTH') {
+      setShowFullErpSettingsMobile(false);
+    }
+  }, [activeTab]);
 
   useEffect(() => {
     const handleOpenScanner = () => setIsDocScanModalOpen(true);
@@ -112,6 +119,20 @@ export const ERPLayout: React.FC<ERPLayoutProps> = ({
           onOpenDocScanner={() => setIsDocScanModalOpen(true)}
           onOpenActionInbox={onOpenActionInbox}
           urgentActionCount={urgentActionCount}
+          onOpenBackupSettings={() => {
+            try {
+              sessionStorage.setItem('mehregan_settings_subtab', 'database_admin');
+            } catch {
+              // ignore
+            }
+            setShowFullErpSettingsMobile(true);
+            onNavigateTab('SETTINGS_HEALTH');
+            window.dispatchEvent(
+              new CustomEvent('mehregan:open-settings-tab', {
+                detail: { tab: 'database_admin' },
+              })
+            );
+          }}
           onOpenChangePassword={onOpenChangePassword}
           onOpenLoginModal={onOpenLoginModal}
           onLogout={onLogout}
@@ -156,13 +177,25 @@ export const ERPLayout: React.FC<ERPLayoutProps> = ({
                 onQuickReceiveCash={() => setIsQuickCashReceiveOpen(true)}
                 onOpenDocScanner={() => setIsDocScanModalOpen(true)}
               />
-            ) : activeTab === 'SETTINGS_HEALTH' ? (
+            ) : activeTab === 'SETTINGS_HEALTH' && !showFullErpSettingsMobile ? (
               <MobileSettingsView
                 foundationData={foundationData}
                 onNavigateTab={onNavigateTab}
                 onRefresh={onRefresh}
                 onOpenChangePassword={onOpenChangePassword}
+                onOpenFullSettings={() => setShowFullErpSettingsMobile(true)}
               />
+            ) : activeTab === 'SETTINGS_HEALTH' && showFullErpSettingsMobile ? (
+              <div className="space-y-3">
+                <button
+                  type="button"
+                  onClick={() => setShowFullErpSettingsMobile(false)}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 min-h-[44px]"
+                >
+                  بازگشت به تنظیمات سریع موبایل
+                </button>
+                {children}
+              </div>
             ) : (
               children
             )}
@@ -217,9 +250,15 @@ export const ERPLayout: React.FC<ERPLayoutProps> = ({
             onNavigateTab('SALES');
           } else if (tab === 'PROJECTS' || tab === 'REQUISITION' || tab === 'INSTALLER') {
             onNavigateTab('INSTALLATION');
-          } else if (tab === 'EXPENSES' || tab === 'CHEQUES' || tab === 'INSTALLMENTS') {
+          } else if (tab === 'EXPENSES') {
+            onNavigateTab('EXPENSES_INCOMES');
+          } else if (tab === 'INSTALLMENTS') {
+            onNavigateTab('LOANS');
+          } else if (tab === 'CHEQUES') {
             onNavigateTab('TREASURY');
-          } else if (tab === 'JOURNAL' || tab === 'TRIAL_BALANCE' || tab === 'PROFITABILITY') {
+          } else if (tab === 'PROFITABILITY') {
+            onNavigateTab('REPORTS_HUB');
+          } else if (tab === 'JOURNAL' || tab === 'TRIAL_BALANCE') {
             onNavigateTab('ACCOUNTING');
           } else {
             onNavigateTab(tab as WorkspaceTab);

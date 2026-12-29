@@ -3190,5 +3190,9 @@
       }
     ],
     "updatedAt": "2026-12-16T07:19:38.053Z"
-  }
+  },
+  "actionDrafts": [],
+  "loans": [],
+  "shareholders": [],
+  "shareholderPayouts": []
 }

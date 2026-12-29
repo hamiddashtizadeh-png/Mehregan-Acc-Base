@@ -549,6 +549,318 @@ body.mehregan-printing #mehregan-print-mount {
   max-width: 80mm;
 }
 
+/* Unified Executive Corporate Print Styles (.mrpt-*) */
+#mehregan-print-mount .mrpt-doc {
+  direction: rtl;
+  text-align: right;
+  color: #0f172a;
+  font-family: 'Vazirmatn', system-ui, -apple-system, 'Segoe UI', Tahoma, sans-serif;
+  font-size: 10.5px;
+  line-height: 1.5;
+  width: 100%;
+  box-sizing: border-box;
+  font-variant-numeric: tabular-nums;
+}
+#mehregan-print-mount .mrpt-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 14px;
+  padding-bottom: 11px;
+  margin-bottom: 13px;
+  border-bottom: 2.5px solid #0f172a;
+}
+#mehregan-print-mount .mrpt-brand-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+#mehregan-print-mount .mrpt-logo {
+  flex-shrink: 0;
+}
+#mehregan-print-mount .mrpt-brand {
+  font-family: 'Estedad', 'Vazirmatn', sans-serif;
+  font-size: 16px;
+  font-weight: 900;
+  color: #0f172a;
+  line-height: 1.25;
+}
+#mehregan-print-mount .mrpt-title {
+  font-family: 'Estedad', 'Vazirmatn', sans-serif;
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #334155;
+  margin-top: 2px;
+}
+#mehregan-print-mount .mrpt-subtitle {
+  font-size: 10px;
+  font-weight: 600;
+  color: #475569;
+  margin-top: 2px;
+}
+#mehregan-print-mount .mrpt-company-meta {
+  font-size: 9.5px;
+  color: #64748b;
+  margin-top: 2px;
+}
+#mehregan-print-mount .mrpt-meta {
+  flex-shrink: 0;
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  padding: 7px 11px;
+  font-size: 9.5px;
+  color: #334155;
+  line-height: 1.7;
+  text-align: right;
+  min-width: 170px;
+}
+#mehregan-print-mount .mrpt-meta-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  white-space: nowrap;
+}
+#mehregan-print-mount .mrpt-meta-lbl {
+  color: #64748b;
+  font-weight: 600;
+}
+#mehregan-print-mount .mrpt-info-box {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 14px;
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  padding: 9px 12px;
+  margin-bottom: 12px;
+  font-size: 10.5px;
+  color: #1e293b;
+}
+#mehregan-print-mount .mrpt-info-box.cols-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+#mehregan-print-mount .mrpt-info-box .span-2 {
+  grid-column: span 2;
+}
+#mehregan-print-mount .mrpt-info-box .span-full {
+  grid-column: 1 / -1;
+}
+#mehregan-print-mount .mrpt-info-lbl {
+  color: #64748b;
+  font-weight: 600;
+  margin-left: 4px;
+}
+#mehregan-print-mount .mrpt-kpis {
+  display: table;
+  width: 100%;
+  table-layout: fixed;
+  border-spacing: 8px 0;
+  margin: 0 -8px 13px -8px;
+  break-inside: avoid;
+}
+#mehregan-print-mount .mrpt-kpi {
+  display: table-cell;
+  vertical-align: top;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  padding: 8px 11px;
+  background: #f8fafc;
+  border-top: 3px solid #334155;
+}
+#mehregan-print-mount .mrpt-kpi.tone-slate { background: #f8fafc; border-color: #cbd5e1; border-top-color: #0f172a; }
+#mehregan-print-mount .mrpt-kpi.tone-blue { background: #f0f9ff; border-color: #bae6fd; border-top-color: #0369a1; }
+#mehregan-print-mount .mrpt-kpi.tone-emerald { background: #ecfdf5; border-color: #a7f3d0; border-top-color: #047857; }
+#mehregan-print-mount .mrpt-kpi.tone-rose { background: #fff1f2; border-color: #fecdd3; border-top-color: #be123c; }
+#mehregan-print-mount .mrpt-kpi.tone-amber { background: #fffbeb; border-color: #fde68a; border-top-color: #b45309; }
+#mehregan-print-mount .mrpt-kpi.tone-indigo { background: #eef2ff; border-color: #c7d2fe; border-top-color: #4338ca; }
+#mehregan-print-mount .mrpt-kpi-lbl {
+  font-size: 9.5px;
+  font-weight: 700;
+  color: #475569;
+}
+#mehregan-print-mount .mrpt-kpi-val {
+  font-family: 'Estedad', 'Vazirmatn', monospace;
+  font-size: 13.5px;
+  font-weight: 900;
+  color: #0f172a;
+  margin-top: 3px;
+  font-variant-numeric: tabular-nums;
+}
+#mehregan-print-mount .mrpt-kpi.tone-emerald .mrpt-kpi-val { color: #065f46; }
+#mehregan-print-mount .mrpt-kpi.tone-rose .mrpt-kpi-val { color: #9f1239; }
+#mehregan-print-mount .mrpt-kpi.tone-blue .mrpt-kpi-val { color: #075985; }
+#mehregan-print-mount .mrpt-kpi.tone-amber .mrpt-kpi-val { color: #92400e; }
+#mehregan-print-mount .mrpt-kpi.tone-indigo .mrpt-kpi-val { color: #3730a3; }
+#mehregan-print-mount .mrpt-kpi-sub {
+  font-size: 9px;
+  color: #64748b;
+  margin-top: 2px;
+}
+#mehregan-print-mount .mrpt-section {
+  font-family: 'Estedad', 'Vazirmatn', sans-serif;
+  font-size: 11px;
+  font-weight: 800;
+  color: #0f172a;
+  margin: 12px 0 6px 0;
+  padding: 4px 10px;
+  background: #f1f5f9;
+  border-right: 3px solid #0f172a;
+  border-radius: 4px 0 0 4px;
+}
+#mehregan-print-mount .mrpt-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0 0 12px 0;
+  font-size: 9.8px;
+  font-variant-numeric: tabular-nums;
+}
+#mehregan-print-mount .mrpt-table thead {
+  display: table-header-group;
+}
+#mehregan-print-mount .mrpt-table th {
+  background: #0f172a !important;
+  color: #ffffff !important;
+  font-family: 'Estedad', 'Vazirmatn', sans-serif;
+  font-weight: 700;
+  font-size: 9.5px;
+  padding: 7px 6px;
+  border: 1px solid #0f172a;
+  text-align: right;
+  white-space: nowrap;
+}
+#mehregan-print-mount .mrpt-table th.center,
+#mehregan-print-mount .mrpt-table td.center {
+  text-align: center;
+}
+#mehregan-print-mount .mrpt-table th.num,
+#mehregan-print-mount .mrpt-table td.num {
+  text-align: left;
+}
+#mehregan-print-mount .mrpt-table td {
+  border: 1px solid #cbd5e1;
+  padding: 6px 6px;
+  text-align: right;
+  color: #0f172a;
+  vertical-align: middle;
+}
+#mehregan-print-mount .mrpt-table tbody tr {
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+#mehregan-print-mount .mrpt-table tbody tr:nth-child(even) td {
+  background: #f8fafc;
+}
+#mehregan-print-mount .mrpt-table tbody tr.mrpt-row-prior td {
+  background: #fef3c7 !important;
+  font-weight: 700;
+  color: #78350f;
+}
+#mehregan-print-mount .mrpt-table tfoot td {
+  background: #e2e8f0 !important;
+  font-weight: 900;
+  border: 1px solid #94a3b8;
+  border-top: 2px solid #0f172a;
+  padding: 7px 6px;
+  color: #0f172a;
+}
+#mehregan-print-mount .mrpt-summary-box {
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  padding: 10px 14px;
+  margin: 10px 0 12px 0;
+  font-size: 10.5px;
+  line-height: 1.9;
+  break-inside: avoid;
+}
+#mehregan-print-mount .mrpt-summary-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 2px 0;
+}
+#mehregan-print-mount .mrpt-summary-row.total {
+  border-top: 1.5px solid #0f172a;
+  margin-top: 5px;
+  padding-top: 6px;
+  font-size: 12px;
+  font-weight: 900;
+  color: #0f172a;
+}
+#mehregan-print-mount .mrpt-note-box {
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  padding: 9px 12px;
+  margin: 8px 0 12px 0;
+  font-size: 10px;
+  line-height: 1.7;
+  color: #1e293b;
+  break-inside: avoid;
+}
+#mehregan-print-mount .mrpt-tag {
+  display: inline-block;
+  padding: 1px 7px;
+  border-radius: 4px;
+  font-size: 9px;
+  font-weight: 800;
+  border: 1px solid #cbd5e1;
+  background: #f1f5f9;
+  color: #334155;
+  white-space: nowrap;
+}
+#mehregan-print-mount .mrpt-tag.debt { background: #fff1f2; border-color: #fecdd3; color: #be123c; }
+#mehregan-print-mount .mrpt-tag.credit { background: #ecfdf5; border-color: #a7f3d0; color: #047857; }
+#mehregan-print-mount .mrpt-tag.neutral { background: #f1f5f9; border-color: #cbd5e1; color: #475569; }
+#mehregan-print-mount .mrpt-tag.warn { background: #fffbeb; border-color: #fde68a; color: #b45309; }
+#mehregan-print-mount .mrpt-mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+#mehregan-print-mount .mrpt-ltr { direction: ltr; unicode-bidi: embed; }
+#mehregan-print-mount .mrpt-in { color: #047857; font-weight: 700; }
+#mehregan-print-mount .mrpt-out { color: #be123c; font-weight: 700; }
+#mehregan-print-mount .mrpt-bal { color: #0f172a; font-weight: 800; }
+#mehregan-print-mount .mrpt-muted { color: #64748b; font-size: 9px; }
+#mehregan-print-mount .mrpt-sigs {
+  display: table;
+  width: 100%;
+  table-layout: fixed;
+  margin-top: 30px;
+  text-align: center;
+  font-size: 10px;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+#mehregan-print-mount .mrpt-sig-box {
+  display: table-cell;
+  padding: 0 14px;
+  vertical-align: top;
+}
+#mehregan-print-mount .mrpt-sig-line {
+  border-top: 1px dashed #64748b;
+  margin-top: 34px;
+  padding-top: 6px;
+}
+#mehregan-print-mount .mrpt-sig-title {
+  font-weight: 800;
+  color: #1e293b;
+}
+#mehregan-print-mount .mrpt-sig-sub {
+  font-size: 9px;
+  color: #64748b;
+  margin-top: 2px;
+}
+#mehregan-print-mount .mrpt-footer {
+  margin-top: 18px;
+  border-top: 1px solid #cbd5e1;
+  padding-top: 7px;
+  text-align: center;
+  font-size: 9px;
+  color: #64748b;
+  break-inside: avoid;
+}
+
 @media print {
   html,
   body {
@@ -783,3 +1095,207 @@ input[type="number"] {
   border-color: var(--color-border-subtle, rgba(30, 41, 59, 0.85));
   color: var(--color-text-primary, #f8fafc);
 }
+
+/* ==========================================================================
+   Smart Agent Hub GPU-Accelerated Animations
+   ========================================================================== */
+@keyframes agentCardIn {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0) scale(0.985);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes agentBarGrowY {
+  0% {
+    transform: scaleY(0.06);
+    opacity: 0.3;
+  }
+  100% {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
+@keyframes agentBarGrowX {
+  0% {
+    transform: scaleX(0.04);
+    opacity: 0.35;
+  }
+  100% {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+}
+
+@keyframes agentEqPulse {
+  0%, 100% {
+    transform: scaleY(0.28);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+@keyframes agentHaloRing {
+  0% {
+    transform: scale(0.96);
+    opacity: 0.55;
+  }
+  70% {
+    transform: scale(1.1);
+    opacity: 0.08;
+  }
+  100% {
+    transform: scale(1.14);
+    opacity: 0;
+  }
+}
+
+.agent-anim-card {
+  animation: agentCardIn 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+.agent-anim-bar-y {
+  transform-origin: bottom center;
+  animation: agentBarGrowY 0.65s cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, opacity;
+}
+
+.agent-anim-bar-x {
+  transform-origin: right center;
+  animation: agentBarGrowX 0.65s cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, opacity;
+}
+
+.agent-eq-bar {
+  transform-origin: center center;
+  animation: agentEqPulse 0.72s ease-in-out infinite;
+  will-change: transform;
+}
+
+.agent-halo-ring {
+  animation: agentHaloRing 1.9s cubic-bezier(0.2, 0.7, 0.3, 1) infinite;
+  will-change: transform, opacity;
+}
+
+@keyframes agentRowIn {
+  0% {
+    opacity: 0;
+    transform: translate3d(10px, 0, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes agentExpandIn {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -6px, 0) scaleY(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scaleY(1);
+  }
+}
+
+@keyframes agentPulseSoft {
+  0%, 100% {
+    opacity: 0.75;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.03);
+  }
+}
+
+.agent-row-in {
+  animation: agentRowIn 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+.agent-expand-in {
+  transform-origin: top center;
+  animation: agentExpandIn 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+.agent-gauge-arc {
+  transition: stroke-dashoffset 0.9s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.agent-pulse-soft {
+  animation: agentPulseSoft 2.4s ease-in-out infinite;
+}
+
+/* ==========================================================================
+   Warm Favorites / Daily Quick Tasks Widget Animations
+   ========================================================================== */
+@keyframes favTileIn {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0) scale(0.95);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes favMenuIn {
+  0% {
+    opacity: 0;
+    transform: scale(0.94) translate3d(0, -4px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+}
+
+@keyframes favShimmer {
+  0% {
+    transform: translateX(120%);
+  }
+  100% {
+    transform: translateX(-120%);
+  }
+}
+
+.fav-tile-in {
+  animation: favTileIn 0.38s cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+.fav-menu-in {
+  animation: favMenuIn 0.16s cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+.fav-shimmer-track::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    110deg,
+    transparent 20%,
+    rgba(255, 255, 255, 0.38) 50%,
+    transparent 80%
+  );
+  transform: translateX(120%);
+  pointer-events: none;
+}
+
+.fav-shimmer-track:hover::after {
+  animation: favShimmer 0.85s ease-out;
+}
+
+

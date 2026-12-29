@@ -28,9 +28,16 @@ import { PurchasesManagementView } from './components/PurchasesManagementView';
 import { SalesManagementView } from './components/SalesManagementView';
 import { InstallationManagementView } from './components/InstallationManagementView';
 import { TreasuryManagementView } from './components/TreasuryManagementView';
+import { ExpensesAndIncomesView } from './components/ExpensesAndIncomesView';
+import { BanksAndCashBoxesView } from './components/BanksAndCashBoxesView';
+import { LoansManagementView } from './components/LoansManagementView';
+import { ShareholdersManagementView } from './components/ShareholdersManagementView';
+import { getDisplayCurrencyMode } from './utils/currencyUtils';
 import { AccountingManagementView } from './components/AccountingManagementView';
 import { DashboardView } from './components/DashboardView';
 import { SmartAgentWidget } from './components/SmartAgentWidget';
+import { SmartAgentHubView } from './components/SmartAgentHubView';
+import { SalesPerformanceView } from './components/SalesPerformanceView';
 import { VoiceAssistantWidget } from './components/VoiceAssistantWidget';
 import { GoldDualLedgerView } from './components/GoldDualLedgerView';
 import { RestaurantCafeManagementView } from './components/RestaurantCafeManagementView';
@@ -49,6 +56,9 @@ import { AutoBackupOverdueBanner, downloadQuickBackupSnapshot } from './componen
 import { WorkspaceTabsBar } from './components/layout/WorkspaceTabsBar';
 import { FloatingQuickActionBar } from './components/layout/FloatingQuickActionBar';
 import { PrintTemplateSettingsModal } from './components/settings/PrintTemplateSettingsModal';
+import { ActionDraftsWidget } from './components/dashboard/ActionDraftsWidget';
+import { ActionDraftRecord } from './types/foundation';
+import { diffJalaliDays, getTodayJalali } from './utils/jalaliDate';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { Button, Card } from './components/ui';
 import {
@@ -84,6 +94,7 @@ export default function App() {
   const [isNlActionModalOpen, setIsNlActionModalOpen] = useState(false);
   const [isActionInboxOpen, setIsActionInboxOpen] = useState(false);
   const [isPrintTemplateModalOpen, setIsPrintTemplateModalOpen] = useState(false);
+  const [isQuickDraftsModalOpen, setIsQuickDraftsModalOpen] = useState(false);
   const [nlInitialPrompt, setNlInitialPrompt] = useState('');
 
   // Multi-Tab Workspace: keeps visited modules mounted in DOM so active carts/forms stay intact
@@ -167,6 +178,14 @@ export default function App() {
     });
     foundationData.projects?.forEach((prj) => {
       if (prj.status === 'IN_PROGRESS' && !prj.installerId) count++;
+    });
+    const todayJalali = getTodayJalali();
+    foundationData.actionDrafts?.forEach((d) => {
+      if (d.status !== 'OPEN') return;
+      const diff = diffJalaliDays(d.dueDateJalali, todayJalali);
+      if (d.goodsHandedOver || d.priority === 'URGENT' || (diff !== null && diff > 0)) {
+        count++;
+      }
     });
     return count;
   }, [foundationData]);
@@ -301,6 +320,86 @@ export default function App() {
       setLoading(false);
     }
   }, []);
+
+  const handleConvertActionDraft = useCallback(
+    async (draft: ActionDraftRecord) => {
+      const markDraft = async (status: 'CONVERTED' | 'DONE', convertedTargetType?: string) => {
+        try {
+          const res = await fetch(`/api/action-drafts/${draft.id}`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              status,
+              convertedTargetType: convertedTargetType || null,
+            }),
+          });
+          if (res.ok) {
+            await fetchFoundationData();
+          }
+        } catch {
+          // keep UI responsive even if archive update fails transiently
+        }
+      };
+
+      if (draft.draftType === 'SALE_DRAFT') {
+        const payload = {
+          draftId: draft.id,
+          draftType: draft.draftType,
+          partyId: draft.partyId,
+          partyNameFa: draft.partyNameFa,
+          textFa: draft.textFa,
+          estimatedAmountIrr: draft.estimatedAmountIrr,
+          timestamp: Date.now(),
+        };
+        (window as any).__mehreganPendingDraftConvert = payload;
+        setActiveTab('SALES');
+        window.setTimeout(() => {
+          window.dispatchEvent(new CustomEvent('mehregan:convert-draft', { detail: payload }));
+        }, 80);
+        showToast(
+          'متن پیش‌نویس در بخش فروش سریع (تحلیل هوشمند سفارش) آماده شد.',
+          'success'
+        );
+        await markDraft('CONVERTED', 'SALES_INVOICE');
+        return;
+      }
+
+      if (draft.draftType === 'PURCHASE_DRAFT') {
+        setActiveTab('PURCHASES');
+        showToast(`فرم خرید باز شد: ${draft.textFa.slice(0, 60)}`, 'info');
+        await markDraft('CONVERTED', 'PURCHASE_INVOICE');
+        return;
+      }
+
+      if (draft.draftType === 'TREASURY_DRAFT') {
+        const detail = { tab: 'TREASURY', subTab: 'TRANSACTIONS', timestamp: Date.now() };
+        (window as any).__mehreganPendingVoiceSubTab = detail;
+        setActiveTab('TREASURY');
+        window.setTimeout(() => {
+          window.dispatchEvent(new CustomEvent('mehregan:voice-subtab', { detail }));
+        }, 80);
+        showToast(`بخش دریافت و پرداخت باز شد: ${draft.textFa.slice(0, 60)}`, 'info');
+        await markDraft('CONVERTED', 'TREASURY_TRANSACTION');
+        return;
+      }
+
+      if (draft.draftType === 'CHEQUE_DRAFT') {
+        const detail = { tab: 'TREASURY', subTab: 'CHEQUES', timestamp: Date.now() };
+        (window as any).__mehreganPendingVoiceSubTab = detail;
+        setActiveTab('TREASURY');
+        window.setTimeout(() => {
+          window.dispatchEvent(new CustomEvent('mehregan:voice-subtab', { detail }));
+        }, 80);
+        showToast(`مدیریت چک‌ها باز شد: ${draft.textFa.slice(0, 60)}`, 'info');
+        await markDraft('CONVERTED', 'CHEQUE');
+        return;
+      }
+
+      await markDraft('DONE', draft.draftType);
+      showToast('مورد با موفقیت انجام‌شده ثبت شد.', 'success');
+    },
+    [fetchFoundationData]
+  );
 
   useEffect(() => {
     fetchFoundationData();
@@ -664,7 +763,19 @@ export default function App() {
         {/* Overdue Backup Reminder Banner */}
         <AutoBackupOverdueBanner
           foundationData={foundationData}
-          onOpenBackupSettings={() => setActiveTab('SETTINGS_HEALTH')}
+          onOpenBackupSettings={() => {
+            try {
+              sessionStorage.setItem('mehregan_settings_subtab', 'database_admin');
+            } catch {
+              // ignore
+            }
+            setActiveTab('SETTINGS_HEALTH');
+            window.dispatchEvent(
+              new CustomEvent('mehregan:open-settings-tab', {
+                detail: { tab: 'database_admin' },
+              })
+            );
+          }}
         />
 
         {/* Multi-Tab Workspace Strip */}
@@ -681,6 +792,7 @@ export default function App() {
             <SalesManagementView
               foundationData={foundationData}
               onRefresh={fetchFoundationData}
+              onNavigateTab={(tab) => setActiveTab(tab)}
             />
           </div>
         )}
@@ -689,6 +801,7 @@ export default function App() {
             <PurchasesManagementView
               foundationData={foundationData}
               onRefresh={fetchFoundationData}
+              onNavigateTab={(tab) => setActiveTab(tab)}
             />
           </div>
         )}
@@ -714,6 +827,57 @@ export default function App() {
             <TreasuryManagementView
               foundationData={foundationData}
               onRefresh={fetchFoundationData}
+              onNavigateTab={(tab) => setActiveTab(tab)}
+            />
+          </div>
+        )}
+        {openTabs.includes('BANKS_CASH_REPORT') && (
+          <div className={activeTab === 'BANKS_CASH_REPORT' ? '' : 'hidden'}>
+            <BanksAndCashBoxesView
+              foundationData={foundationData}
+              onRefresh={fetchFoundationData}
+            />
+          </div>
+        )}
+        {openTabs.includes('EXPENSES_INCOMES') && (
+          <div className={activeTab === 'EXPENSES_INCOMES' ? '' : 'hidden'}>
+            <ExpensesAndIncomesView
+              expenses={foundationData.operationalExpenses || []}
+              incomes={foundationData.operationalIncomes || []}
+              bankAccounts={foundationData.bankAccounts || []}
+              cashBoxes={foundationData.cashBoxes || []}
+              parties={foundationData.parties || []}
+              displayCurrency={getDisplayCurrencyMode(foundationData.settings)}
+              onRefresh={fetchFoundationData}
+              onOpenProfitLoss={() => {
+                setActiveReportCategory('PROFIT_LOSS');
+                setActiveTab('REPORTS_HUB');
+              }}
+            />
+          </div>
+        )}
+        {openTabs.includes('LOANS') && (
+          <div className={activeTab === 'LOANS' ? '' : 'hidden'}>
+            <LoansManagementView
+              foundationData={foundationData}
+              onRefresh={fetchFoundationData}
+            />
+          </div>
+        )}
+        {openTabs.includes('SHAREHOLDERS') && (
+          <div className={activeTab === 'SHAREHOLDERS' ? '' : 'hidden'}>
+            <ShareholdersManagementView
+              foundationData={foundationData}
+              onRefresh={fetchFoundationData}
+            />
+          </div>
+        )}
+        {openTabs.includes('SMART_AGENT') && (
+          <div className={activeTab === 'SMART_AGENT' ? '' : 'hidden'}>
+            <SmartAgentHubView
+              foundationData={foundationData}
+              onRefresh={fetchFoundationData}
+              onNavigateTab={(tab) => setActiveTab(tab)}
             />
           </div>
         )}
@@ -724,7 +888,18 @@ export default function App() {
             foundationData={foundationData}
             onRefresh={fetchFoundationData}
             onNavigateTab={(tab) => setActiveTab(tab as WorkspaceTab)}
+            onOpenReport={(cat) => {
+              setActiveReportCategory(cat);
+              setActiveTab('REPORTS_HUB');
+            }}
             onOpenOperations={() => {}}
+            onConvertDraft={(draft) => void handleConvertActionDraft(draft)}
+          />
+        )}
+        {activeTab === 'SALES_PERFORMANCE' && (
+          <SalesPerformanceView
+            foundationData={foundationData}
+            onNavigateTab={(tab) => setActiveTab(tab)}
           />
         )}
         {activeTab === 'REPORTS_HUB' && (
@@ -875,7 +1050,7 @@ export default function App() {
           onClose={() => setIsChangePassOpen(false)}
           activeUser={activeUser}
         />
-        {showSmartAgent && (
+        {showSmartAgent && activeTab !== 'SMART_AGENT' && (
           <SmartAgentWidget
             foundationData={foundationData}
             onRefresh={fetchFoundationData}
@@ -888,9 +1063,15 @@ export default function App() {
                 setActiveTab('PARTIES');
               } else if (tab === 'INVENTORY') {
                 setActiveTab('INVENTORY');
-              } else if (tab === 'ACCOUNTING' || tab === 'JOURNAL' || tab === 'TRIAL_BALANCE' || tab === 'PROFITABILITY') {
+              } else if (tab === 'ACCOUNTING' || tab === 'JOURNAL' || tab === 'TRIAL_BALANCE') {
                 setActiveTab('ACCOUNTING');
-              } else if (tab === 'TREASURY' || tab === 'EXPENSES' || tab === 'CHEQUES' || tab === 'INSTALLMENTS') {
+              } else if (tab === 'PROFITABILITY') {
+                setActiveTab('REPORTS_HUB');
+              } else if (tab === 'EXPENSES') {
+                setActiveTab('EXPENSES_INCOMES');
+              } else if (tab === 'INSTALLMENTS') {
+                setActiveTab('LOANS');
+              } else if (tab === 'TREASURY' || tab === 'CHEQUES') {
                 setActiveTab('TREASURY');
               } else if (tab === 'INSTALLATION' || tab === 'PROJECTS' || tab === 'REQUISITION' || tab === 'INSTALLER') {
                 setActiveTab('INSTALLATION');
@@ -934,9 +1115,15 @@ export default function App() {
               setActiveTab('SALES');
             } else if (tab === 'PROJECTS' || tab === 'REQUISITION' || tab === 'INSTALLER') {
               setActiveTab('INSTALLATION');
-            } else if (tab === 'EXPENSES' || tab === 'CHEQUES' || tab === 'INSTALLMENTS') {
+            } else if (tab === 'EXPENSES') {
+              setActiveTab('EXPENSES_INCOMES');
+            } else if (tab === 'INSTALLMENTS') {
+              setActiveTab('LOANS');
+            } else if (tab === 'CHEQUES') {
               setActiveTab('TREASURY');
-            } else if (tab === 'JOURNAL' || tab === 'TRIAL_BALANCE' || tab === 'PROFITABILITY') {
+            } else if (tab === 'PROFITABILITY') {
+              setActiveTab('REPORTS_HUB');
+            } else if (tab === 'JOURNAL' || tab === 'TRIAL_BALANCE') {
               setActiveTab('ACCOUNTING');
             } else {
               setActiveTab(tab as WorkspaceTab);
@@ -994,7 +1181,11 @@ export default function App() {
                 setActiveTab('SALES');
               } else if (tab === 'PROJECTS' || tab === 'REQUISITION' || tab === 'INSTALLER') {
                 setActiveTab('INSTALLATION');
-              } else if (tab === 'EXPENSES' || tab === 'CHEQUES' || tab === 'INSTALLMENTS') {
+              } else if (tab === 'EXPENSES') {
+                setActiveTab('EXPENSES_INCOMES');
+              } else if (tab === 'INSTALLMENTS') {
+                setActiveTab('LOANS');
+              } else if (tab === 'CHEQUES') {
                 setActiveTab('TREASURY');
               } else {
                 setActiveTab(tab as WorkspaceTab);
@@ -1009,10 +1200,37 @@ export default function App() {
           onNavigateTab={(tab) => setActiveTab(tab)}
           onOpenGlobalSearch={() => setIsGlobalSearchOpen(true)}
           onOpenPrintTemplates={() => setIsPrintTemplateModalOpen(true)}
+          onOpenActionDrafts={() => setIsQuickDraftsModalOpen(true)}
           onRunQuickBackup={() => {
             void downloadQuickBackupSnapshot(foundationData);
           }}
         />
+
+        {/* Quick Action Drafts Modal (accessible from anywhere) */}
+        {isQuickDraftsModalOpen && (
+          <div
+            dir="rtl"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-sm p-4"
+            onClick={() => setIsQuickDraftsModalOpen(false)}
+          >
+            <div
+              className="w-full max-w-3xl max-h-[88vh] overflow-y-auto rounded-2xl shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <ActionDraftsWidget
+                mode="MODAL"
+                foundationData={foundationData}
+                onRefresh={fetchFoundationData}
+                onNavigateTab={(tab) => {
+                  setIsQuickDraftsModalOpen(false);
+                  setActiveTab(tab as WorkspaceTab);
+                }}
+                onConvertDraft={(draft) => void handleConvertActionDraft(draft)}
+                onCloseModal={() => setIsQuickDraftsModalOpen(false)}
+              />
+            </div>
+          </div>
+        )}
 
         {/* Customizable Invoice & Cheque Print Template Modal */}
         <PrintTemplateSettingsModal

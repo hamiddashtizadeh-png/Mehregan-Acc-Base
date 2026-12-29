@@ -53,7 +53,13 @@ import {
   OpeningBalanceBatchPayload,
 } from '../types/foundation';
 import { exportToExcel, exportToPdf } from '../utils/exportUtils';
-import { printHtmlContent } from '../utils/printUtils';
+import {
+  printHtmlContent,
+  escapePrintHtml,
+  buildPrintHeaderHtml,
+  buildPrintSignaturesHtml,
+  buildPrintFooterHtml,
+} from '../utils/printUtils';
 import { QuickMasterModal, QuickAddButton, QuickMasterType } from './QuickMasterModal';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 import { PriceInput } from './PriceInput';
@@ -1635,6 +1641,8 @@ export const AccountingManagementView: React.FC<AccountingManagementViewProps> =
           incomes={foundationData.operationalIncomes || []}
           bankAccounts={foundationData.bankAccounts || []}
           cashBoxes={foundationData.cashBoxes || []}
+          parties={foundationData.parties || []}
+          displayCurrency={displayCurrency}
           onRefresh={onRefresh}
         />
       )}
@@ -4505,79 +4513,82 @@ export const AccountingManagementView: React.FC<AccountingManagementViewProps> =
                   type="button"
                   onClick={async () => {
                     if (!selectedDocForView) return;
+                    const companyName = foundationData.settings?.companyName || 'سامانه حسابداری مهرگان';
+                    const companyPhone = foundationData.settings?.phone || '';
+                    const fmt = (irr: number) => irrToDisplayAmount(irr, displayCurrency).toLocaleString('fa-IR');
+                    const statusLabel =
+                      selectedDocForView.status === 'PERMANENT'
+                        ? 'ثبت قطعی'
+                        : selectedDocForView.status === 'APPROVED'
+                        ? 'تأییدشده'
+                        : 'پیش‌نویس';
+
                     const rowsHtml = selectedDocForView.lines
                       .map(
                         (l, idx) => `
-                      <tr>
-                        <td style="border: 1px solid #cbd5e1; padding: 6px; text-align: center;">${idx + 1}</td>
-                        <td style="border: 1px solid #cbd5e1; padding: 6px; font-family: monospace; font-weight: bold; color: #6b21a8;">${l.accountCode}</td>
-                        <td style="border: 1px solid #cbd5e1; padding: 6px; font-weight: bold;">${l.accountTitleFa}</td>
-                        <td style="border: 1px solid #cbd5e1; padding: 6px; color: #475569;">${l.detailTitleFa || '-'}</td>
-                        <td style="border: 1px solid #cbd5e1; padding: 6px;">${l.descriptionFa}</td>
-                        <td style="border: 1px solid #cbd5e1; padding: 6px; text-align: left; font-weight: bold; color: #047857; font-family: monospace;">${l.debitIrr > 0 ? (l.debitIrr / 10).toLocaleString() : '-'}</td>
-                        <td style="border: 1px solid #cbd5e1; padding: 6px; text-align: left; font-weight: bold; color: #1d4ed8; font-family: monospace;">${l.creditIrr > 0 ? (l.creditIrr / 10).toLocaleString() : '-'}</td>
-                      </tr>
-                    `
+                          <tr>
+                            <td class="center mrpt-mono">${(idx + 1).toLocaleString('fa-IR')}</td>
+                            <td class="center mrpt-mono mrpt-ltr" style="color:#6b21a8; font-weight:700;">${escapePrintHtml(l.accountCode)}</td>
+                            <td><strong>${escapePrintHtml(l.accountTitleFa)}</strong></td>
+                            <td class="mrpt-muted">${escapePrintHtml(l.detailTitleFa || '—')}</td>
+                            <td>${escapePrintHtml(l.descriptionFa)}</td>
+                            <td class="num mrpt-mono ${l.debitIrr > 0 ? 'mrpt-in' : 'mrpt-muted'}">${l.debitIrr > 0 ? fmt(l.debitIrr) : '—'}</td>
+                            <td class="num mrpt-mono ${l.creditIrr > 0 ? 'mrpt-bal' : 'mrpt-muted'}" style="${l.creditIrr > 0 ? 'color:#1d4ed8;' : ''}">${l.creditIrr > 0 ? fmt(l.creditIrr) : '—'}</td>
+                          </tr>
+                        `
                       )
                       .join('');
 
                     const bodyHtml = `
-                      <div style="font-family: 'Vazirmatn', Tahoma, sans-serif; direction: rtl; text-align: right; color: #0f172a; font-size: 11px; padding: 8px;">
-                        <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #7c3aed; padding-bottom: 12px; margin-bottom: 16px;">
-                          <div>
-                            <div style="font-size: 16px; font-weight: 800; color: #6b21a8;">سامانه حسابداری و مدیریت مالی مهرگان</div>
-                            <div style="font-size: 12px; color: #475569; margin-top: 4px; font-weight: 700;">برگه سند حسابداری دوطرفه رسمی</div>
-                          </div>
-                          <div style="text-align: left; font-size: 10px; color: #334155; line-height: 1.6;">
-                            <div><strong>شماره سند:</strong> ${selectedDocForView.docNumber}</div>
-                            <div><strong>تاریخ ثبت:</strong> ${selectedDocForView.dateJalali}</div>
-                            <div><strong>وضعیت سند:</strong> ${selectedDocForView.status === 'PERMANENT' ? 'ثبت قطعی' : selectedDocForView.status === 'APPROVED' ? 'تأییدشده' : 'پیش‌نویس'}</div>
-                          </div>
+                      <div class="mrpt-doc">
+                        ${buildPrintHeaderHtml({
+                          companyName,
+                          title: 'برگه سند حسابداری دوطرفه رسمی',
+                          companyMeta: companyPhone ? `تلفن: ${companyPhone}` : undefined,
+                          accentColor: '#5b21b6',
+                          metaRows: [
+                            { label: 'شماره سند', value: selectedDocForView.docNumber, mono: true },
+                            { label: 'تاریخ ثبت', value: selectedDocForView.dateJalali },
+                            { label: 'وضعیت سند', value: statusLabel },
+                            { label: 'واحد پول', value: currLabel },
+                          ],
+                        })}
+
+                        <div class="mrpt-note-box">
+                          <strong>شرح کلی سند:</strong> ${escapePrintHtml(selectedDocForView.descriptionFa)}
+                          ${selectedDocForView.referenceNumber ? ` <span class="mrpt-muted">|</span> <strong>عطف/پیگیری:</strong> <span class="mrpt-mono mrpt-ltr">${escapePrintHtml(selectedDocForView.referenceNumber)}</span>` : ''}
                         </div>
 
-                        <div style="background: #f8fafc; border: 1px solid #e2e8f0; padding: 10px 14px; border-radius: 6px; margin-bottom: 14px; font-size: 11px;">
-                          <strong>شرح کلی سند:</strong> ${selectedDocForView.descriptionFa}
-                          ${selectedDocForView.referenceNumber ? ` | <strong>عطف/پیگیری:</strong> ${selectedDocForView.referenceNumber}` : ''}
-                        </div>
-
-                        <table style="width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 11px;">
+                        <table class="mrpt-table">
                           <thead>
-                            <tr style="background: #f1f5f9; color: #1e293b; font-weight: 700;">
-                              <th style="border: 1px solid #cbd5e1; padding: 6px; text-align: center; width: 35px;">ردیف</th>
-                              <th style="border: 1px solid #cbd5e1; padding: 6px; width: 80px;">کد حساب</th>
-                              <th style="border: 1px solid #cbd5e1; padding: 6px;">عنوان سرفصل حسابداری</th>
-                              <th style="border: 1px solid #cbd5e1; padding: 6px;">تفصیلی / طرف حساب</th>
-                              <th style="border: 1px solid #cbd5e1; padding: 6px;">شرح آرتیکل</th>
-                              <th style="border: 1px solid #cbd5e1; padding: 6px; text-align: left; width: 110px;">بدهکار (تومان)</th>
-                              <th style="border: 1px solid #cbd5e1; padding: 6px; text-align: left; width: 110px;">بستانکار (تومان)</th>
+                            <tr>
+                              <th class="center" style="width:36px;">ردیف</th>
+                              <th class="center" style="width:76px;">کد حساب</th>
+                              <th>عنوان سرفصل حسابداری</th>
+                              <th>تفصیلی / طرف حساب</th>
+                              <th>شرح آرتیکل</th>
+                              <th class="num" style="width:104px;">بدهکار (${escapePrintHtml(currLabel)})</th>
+                              <th class="num" style="width:104px;">بستانکار (${escapePrintHtml(currLabel)})</th>
                             </tr>
                           </thead>
                           <tbody>
                             ${rowsHtml}
                           </tbody>
                           <tfoot>
-                            <tr style="background: #ede9fe; font-weight: 800; border-top: 2px solid #7c3aed;">
-                              <td colspan="5" style="border: 1px solid #cbd5e1; padding: 8px; text-align: center;">جمع کل مبالغ سند (تراز)</td>
-                              <td style="border: 1px solid #cbd5e1; padding: 8px; text-align: left; font-family: monospace; color: #047857;">${(selectedDocForView.totalDebitIrr / 10).toLocaleString()}</td>
-                              <td style="border: 1px solid #cbd5e1; padding: 8px; text-align: left; font-family: monospace; color: #1d4ed8;">${(selectedDocForView.totalCreditIrr / 10).toLocaleString()}</td>
+                            <tr>
+                              <td colspan="5" style="text-align:left;">جمع کل مبالغ سند (تراز به ${escapePrintHtml(currLabel)}):</td>
+                              <td class="num mrpt-mono mrpt-in">${fmt(selectedDocForView.totalDebitIrr)}</td>
+                              <td class="num mrpt-mono" style="color:#1d4ed8;">${fmt(selectedDocForView.totalCreditIrr)}</td>
                             </tr>
                           </tfoot>
                         </table>
 
-                        <div style="display: flex; justify-content: space-between; margin-top: 50px; text-align: center; font-size: 11px; font-weight: bold;">
-                          <div style="width: 30%; border-top: 1px dashed #94a3b8; padding-top: 8px;">
-                            تنظیم‌کننده:<br/>
-                            <span style="font-weight: normal; color: #64748b;">${selectedDocForView.createdByName}</span>
-                          </div>
-                          <div style="width: 30%; border-top: 1px dashed #94a3b8; padding-top: 8px;">
-                            تایید حسابداری:<br/>
-                            <span style="font-weight: normal; color: #64748b;">${selectedDocForView.approvedByName || 'امضا شده'}</span>
-                          </div>
-                          <div style="width: 30%; border-top: 1px dashed #94a3b8; padding-top: 8px;">
-                            مدیر مالی و ممیزی:<br/>
-                            <span style="font-weight: normal; color: #64748b;">${selectedDocForView.permanentByName || 'مهر و تایید نهایی'}</span>
-                          </div>
-                        </div>
+                        ${buildPrintSignaturesHtml([
+                          { title: 'تنظیم‌کننده', subtitle: selectedDocForView.createdByName },
+                          { title: 'تایید حسابداری', subtitle: selectedDocForView.approvedByName || '—' },
+                          { title: 'مدیر مالی و ممیزی', subtitle: selectedDocForView.permanentByName || 'مهر و تایید نهایی' },
+                        ])}
+                        ${buildPrintFooterHtml()}
                       </div>
                     `;
 

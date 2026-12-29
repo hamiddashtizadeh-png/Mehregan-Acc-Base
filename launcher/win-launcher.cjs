@@ -104,7 +104,7 @@ function showWindowsError(messageFa) {
   }
 }
 
-const EXPECTED_SERVER_REV = '2026-12-20-r2';
+const EXPECTED_SERVER_REV = '2026-12-26-r3';
 
 function getServerIdentity(baseUrl) {
   return new Promise((resolve) => {

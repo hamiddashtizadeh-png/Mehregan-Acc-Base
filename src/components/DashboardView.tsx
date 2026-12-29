@@ -69,16 +69,25 @@ import {
   irrToDisplayAmount,
   formatIrrDisplay,
 } from '../utils/currencyUtils';
+import { ActionDraftsWidget } from './dashboard/ActionDraftsWidget';
+import { FavoriteMenusWidget } from './dashboard/FavoriteMenusWidget';
+import type { ReportCategoryKey } from './ReportsHubView';
+import type { WorkspaceTab } from './layout/types';
+import { ActionDraftRecord } from '../types/foundation';
 
 interface DashboardViewProps {
   foundationData: FoundationDataResponse;
   onNavigateTab: (tab: string) => void;
+  onOpenReport?: (category: ReportCategoryKey) => void;
   onRefresh: () => void;
   onOpenOperations?: () => void;
+  onConvertDraft?: (draft: ActionDraftRecord) => void;
 }
 
 export interface WidgetVisibility {
+  favoriteMenus: boolean;
   smartAgent: boolean;
+  actionDrafts: boolean;
   smartLaunchpad: boolean;
   actionRequired: boolean;
   recentActivity: boolean;
@@ -93,7 +102,9 @@ export interface WidgetVisibility {
 }
 
 const DEFAULT_WIDGETS: WidgetVisibility = {
+  favoriteMenus: true,
   smartAgent: false,
+  actionDrafts: true,
   smartLaunchpad: true,
   actionRequired: true,
   recentActivity: true,
@@ -110,8 +121,10 @@ const DEFAULT_WIDGETS: WidgetVisibility = {
 export const DashboardView: React.FC<DashboardViewProps> = ({
   foundationData,
   onNavigateTab,
+  onOpenReport,
   onRefresh,
   onOpenOperations,
+  onConvertDraft,
 }) => {
   const industryProfile = foundationData.industryProfile;
   const profileCode = industryProfile?.code || 'CCTV_SECURITY';
@@ -975,7 +988,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
               {[
+                { key: 'favoriteMenus', label: 'کارهای پرتکرار روزمره (منوهای مورد علاقه)' },
                 { key: 'smartAgent', label: 'دستیار و ایجنت حسابدار ارشد مهرگان (AI)' },
+                { key: 'actionDrafts', label: 'دفتر پیش‌نویس و کارهای روزانه' },
                 { key: 'smartLaunchpad', label: 'میز کار هوشمند (میانبرهای پرتکرار)' },
                 { key: 'actionRequired', label: 'کارهای نیازمند اقدام فوری (Cockpit)' },
                 { key: 'recentActivity', label: 'جریان رویدادها و فعالیت‌های زنده' },
@@ -1022,6 +1037,35 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </Card>
         )}
       </div>
+
+      {/* 2.3 DAILY FAVORITE MENUS (RIGHT-CLICK PINNABLE) */}
+      {widgets.favoriteMenus !== false && (
+        <FavoriteMenusWidget
+          userId={foundationData.activeUser?.id}
+          onNavigateTab={(tab: WorkspaceTab) => onNavigateTab(tab)}
+          onOpenReport={onOpenReport}
+        />
+      )}
+
+      {/* 2.4 ACTION DRAFTS & DAILY SCRATCHPAD */}
+      {widgets.actionDrafts !== false && (
+        <ActionDraftsWidget
+          foundationData={foundationData}
+          onRefresh={onRefresh}
+          onNavigateTab={onNavigateTab}
+          onConvertDraft={(draft) => {
+            if (onConvertDraft) {
+              onConvertDraft(draft);
+            } else if (draft.draftType === 'SALE_DRAFT') {
+              onNavigateTab('SALES');
+            } else if (draft.draftType === 'PURCHASE_DRAFT') {
+              onNavigateTab('PURCHASES');
+            } else if (draft.draftType === 'TREASURY_DRAFT' || draft.draftType === 'CHEQUE_DRAFT') {
+              onNavigateTab('TREASURY');
+            }
+          }}
+        />
+      )}
 
       {/* 2.5 SMART WORKSPACE FREQUENT ACTIONS LAUNCHPAD */}
       {widgets.smartLaunchpad && (

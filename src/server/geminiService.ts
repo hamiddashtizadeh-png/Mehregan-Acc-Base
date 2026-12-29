@@ -2,6 +2,8 @@ import { GoogleGenAI, Type } from '@google/genai';
 
 let aiClient: GoogleGenAI | null = null;
 let cachedApiKey: string | undefined;
+let audioAiClient: GoogleGenAI | null = null;
+let cachedAudioApiKey: string | undefined;
 
 export function getGeminiClient(): GoogleGenAI | null {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
@@ -18,6 +20,25 @@ export function getGeminiClient(): GoogleGenAI | null {
     });
   }
   return aiClient;
+}
+
+// Audio transcription and TTS require v1beta (SDK 3.0+ defaults to v1).
+export function getAudioGeminiClient(): GoogleGenAI | null {
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  if (!apiKey) return null;
+  if (!audioAiClient || cachedAudioApiKey !== apiKey) {
+    cachedAudioApiKey = apiKey;
+    audioAiClient = new GoogleGenAI({
+      apiKey,
+      apiVersion: 'v1beta',
+      httpOptions: {
+        headers: {
+          'User-Agent': 'aistudio-build',
+        },
+      },
+    });
+  }
+  return audioAiClient;
 }
 
 export interface ExtractedDocumentData {
@@ -477,6 +498,98 @@ export async function transcribeVoiceAudio(
     ok: false,
     error: lastError instanceof Error ? lastError.message : 'خطا در تبدیل گفتار به متن.',
   };
+}
+
+// In-memory LRU-like cache for recent TTS clips to make replay instant
+const ttsServerCache = new Map<string, { audioBase64: string; mimeType: string; expiresAt: number }>();
+
+export async function synthesizePersianSpeech(
+  rawText: string,
+  voiceName: 'Kore' | 'Zephyr' | 'Puck' | 'Charon' | 'Fenrir' = 'Kore'
+): Promise<{
+  ok: boolean;
+  audioBase64?: string;
+  mimeType?: string;
+  missingApiKey?: boolean;
+  error?: string;
+}> {
+  const audioAi = getAudioGeminiClient();
+  if (!audioAi) {
+    return {
+      ok: false,
+      missingApiKey: true,
+      error: 'کلید Gemini API در سرور تنظیم نشده است.',
+    };
+  }
+
+  const cleaned = String(rawText || '')
+    .replace(/[*#_`~|•«»]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 650);
+
+  if (!cleaned) {
+    return { ok: false, error: 'متن برای خواندن خالی است.' };
+  }
+
+  const cacheKey = `${voiceName}:${cleaned}`;
+  const now = Date.now();
+  const cached = ttsServerCache.get(cacheKey);
+  if (cached && cached.expiresAt > now) {
+    return { ok: true, audioBase64: cached.audioBase64, mimeType: cached.mimeType };
+  }
+
+  try {
+    const interaction = await audioAi.interactions.create({
+      model: 'gemini-3.8-flash-lite-tts',
+      input: [
+        {
+          type: 'text',
+          text: cleaned,
+          annotations: [
+            {
+              type: 'speech_metadata',
+              style: 'Clear, warm, natural Iranian Persian business assistant voice, well-paced and articulate',
+            },
+          ],
+        },
+      ],
+      response_format: { type: 'audio' },
+      generation_config: {
+        speech_config: [
+          {
+            language: 'fa-IR',
+            voice: voiceName,
+          },
+        ],
+      },
+      store: false,
+    });
+
+    const audio = interaction.output_audio;
+    if (audio?.data) {
+      const mimeType = audio.mime_type || 'audio/wav';
+      // Evict old entries if cache grows beyond 40 items
+      if (ttsServerCache.size >= 40) {
+        const firstKey = ttsServerCache.keys().next().value;
+        if (firstKey) ttsServerCache.delete(firstKey);
+      }
+      ttsServerCache.set(cacheKey, {
+        audioBase64: audio.data,
+        mimeType,
+        expiresAt: now + 30 * 60 * 1000,
+      });
+      return { ok: true, audioBase64: audio.data, mimeType };
+    }
+
+    return { ok: false, error: 'خروجی صوتی از سرویس تولید نشد.' };
+  } catch (err) {
+    console.warn('Persian TTS generation failed:', err instanceof Error ? err.message : String(err));
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'خطا در تولید صدای فارسی.',
+    };
+  }
 }
 
 export interface CatalogPdfExtractedEntry {

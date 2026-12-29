@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Calendar, ChevronRight, ChevronLeft, Check } from 'lucide-react';
-import { getTodayJalali, getJalaliMonthDays } from '../../utils/jalaliDate';
+import { getTodayJalali, getJalaliMonthDays, normalizeJalaliDateString } from '../../utils/jalaliDate';
 
 export interface JalaliDatePickerProps {
   value: string;
@@ -31,27 +31,28 @@ export const JalaliDatePicker: React.FC<JalaliDatePickerProps> = ({
   const [isOpen, setIsOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
 
-  // Parse current value or default to today
-  const activeVal = value && value.length === 10 ? value : getTodayJalali();
+  // Normalize incoming value (handles Persian/Arabic digits, hyphens, single-digit month/day)
+  const normalizedValue = value ? normalizeJalaliDateString(value) : '';
+  const activeVal = normalizedValue && /^\d{4}\/\d{2}\/\d{2}$/.test(normalizedValue)
+    ? normalizedValue
+    : getTodayJalali();
   const parts = activeVal.split('/');
   const initY = parseInt(parts[0], 10) || 1405;
   const initM = parseInt(parts[1], 10) || 1;
-  const initD = parseInt(parts[2], 10) || 25;
-
   const [viewYear, setViewYear] = useState<number>(initY);
   const [viewMonth, setViewMonth] = useState<number>(initM);
 
   useEffect(() => {
-    if (value && value.length === 10) {
-      const p = value.split('/');
+    if (normalizedValue && /^\d{4}\/\d{2}\/\d{2}$/.test(normalizedValue)) {
+      const p = normalizedValue.split('/');
       const y = parseInt(p[0], 10);
       const m = parseInt(p[1], 10);
-      if (!isNaN(y) && !isNaN(m)) {
+      if (!isNaN(y) && !isNaN(m) && m >= 1 && m <= 12) {
         setViewYear(y);
         setViewMonth(m);
       }
     }
-  }, [value]);
+  }, [normalizedValue]);
 
   // Click outside to close popup
   useEffect(() => {
@@ -179,7 +180,7 @@ export const JalaliDatePicker: React.FC<JalaliDatePickerProps> = ({
               const mStr = String(viewMonth).padStart(2, '0');
               const dStr = String(dayNum).padStart(2, '0');
               const dateStr = `${viewYear}/${mStr}/${dStr}`;
-              const isSelected = value === dateStr;
+              const isSelected = normalizedValue === dateStr;
               const isToday = getTodayJalali() === dateStr;
 
               return (

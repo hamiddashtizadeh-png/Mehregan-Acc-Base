@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   Landmark,
   Wallet,
@@ -68,7 +68,7 @@ import {
   FeedbackDialog,
   JalaliDatePicker,
 } from './ui';
-import { getTodayJalali, addJalaliMonths, diffJalaliDays } from '../utils/jalaliDate';
+import { getTodayJalali, addJalaliMonths, diffJalaliDays, normalizeJalaliDateString } from '../utils/jalaliDate';
 import { numberToWordsPersian } from '../utils/numberToWords';
 import { ChequePrintModal } from './treasury/ChequePrintModal';
 import { BankReconciliationModal } from './treasury/BankReconciliationModal';
@@ -81,11 +81,22 @@ import {
   irrToDisplayAmount,
   displayAmountToIrr,
   formatIrrDisplay,
+  formatCounterUnitEquivalent,
+  normalizeInlineCurrencyText,
 } from '../utils/currencyUtils';
+import {
+  PARTY_ACTION_EVENT,
+  PartyActionPayload,
+  consumePendingPartyAction,
+  emitPartyUpdated,
+} from '../utils/partyActionBridge';
+import { WorkspaceTab } from './layout/types';
+import { ReturnToPartyBanner } from './shared/ReturnToPartyBanner';
 
 interface TreasuryManagementViewProps {
   foundationData: FoundationDataResponse;
   onRefresh: () => void;
+  onNavigateTab?: (tab: WorkspaceTab) => void;
 }
 
 type TreasurySubTab = 'OVERVIEW' | 'TRANSACTIONS' | 'CHEQUES' | 'INSTALLMENTS' | 'EXPENSES';
@@ -93,6 +104,7 @@ type TreasurySubTab = 'OVERVIEW' | 'TRANSACTIONS' | 'CHEQUES' | 'INSTALLMENTS' |
 export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
   foundationData,
   onRefresh,
+  onNavigateTab,
 }) => {
   const displayCurrency = getDisplayCurrencyMode(foundationData.settings);
   const currLabel = getCurrencyLabel(displayCurrency);
@@ -111,8 +123,41 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
     }
     const listener = (e: Event) => applySubTab((e as CustomEvent).detail);
     window.addEventListener('mehregan:voice-subtab', listener);
-    return () => window.removeEventListener('mehregan:voice-subtab', listener);
-  }, []);
+
+    const applyPartyAction = (detail: PartyActionPayload | null) => {
+      if (!detail || (detail.action !== 'RECEIPT' && detail.action !== 'PAYMENT')) return;
+      setActiveSubTab('TRANSACTIONS');
+      setTxType(detail.action);
+      if (detail.partyId > 0) {
+        setTxPartyId(detail.partyId);
+      }
+      if (detail.amountIrr && detail.amountIrr > 0) {
+        setTxAmountTomans(irrToDisplayAmount(detail.amountIrr, displayCurrency));
+      }
+      if (detail.noteFa) {
+        setTxNotes(detail.noteFa);
+      }
+      setTxPartySearch('');
+      setTxPartyDropdownOpen(false);
+      setShowNewTxModal(true);
+    };
+
+    const pendingPartyAction = consumePendingPartyAction(['RECEIPT', 'PAYMENT']);
+    if (pendingPartyAction) {
+      applyPartyAction(pendingPartyAction);
+    }
+
+    const partyActionListener = (e: Event) => {
+      const consumed = consumePendingPartyAction(['RECEIPT', 'PAYMENT']);
+      applyPartyAction(consumed || ((e as CustomEvent<PartyActionPayload>).detail ?? null));
+    };
+    window.addEventListener(PARTY_ACTION_EVENT, partyActionListener);
+
+    return () => {
+      window.removeEventListener('mehregan:voice-subtab', listener);
+      window.removeEventListener(PARTY_ACTION_EVENT, partyActionListener);
+    };
+  }, [displayCurrency]);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
   // Copy Sheba/Account notification
@@ -476,6 +521,7 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
         setTxChequeNo('');
         setTxChequeBankName('');
         setTxChequeAccountNo('');
+        emitPartyUpdated(txType !== 'TRANSFER' ? txPartyId : null);
         onRefresh();
       } else {
         setFeedback({ type: 'error', message: data.messageFa || 'خطا در ثبت تراکنش مالی.' });
@@ -519,6 +565,7 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
         setChequeAccountNumber('');
         setChequeAmountTomans(0);
         setChequeNotes('');
+        emitPartyUpdated(chequePartyId);
         onRefresh();
       } else {
         setFeedback({ type: 'error', message: data.messageFa || 'خطا در ثبت چک.' });
@@ -562,8 +609,8 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
     setEditChqBranchName(chq.branchNameFa || '');
     setEditChqAccountNumber(chq.accountNumber || '');
     setEditChqAmountDisplay(irrToDisplayAmount(chq.amountIrr, displayCurrency));
-    setEditChqIssueDate(chq.issueDateJalali || getTodayJalali());
-    setEditChqDueDate(chq.dueDateJalali || getTodayJalali());
+    setEditChqIssueDate(normalizeJalaliDateString(chq.issueDateJalali, getTodayJalali()));
+    setEditChqDueDate(normalizeJalaliDateString(chq.dueDateJalali, getTodayJalali()));
     setEditChqNotes(chq.notesFa || '');
   };
 
@@ -727,30 +774,39 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
   const handleOpenEditTxModal = (tx: TreasuryTransactionRecord) => {
     setEditingTransaction(tx);
     setEditAmountToman(irrToDisplayAmount(tx.amountIrr, displayCurrency));
-    setEditDateJalali(tx.dateJalali || getTodayJalali());
+    setEditDateJalali(normalizeJalaliDateString(tx.dateJalali, getTodayJalali()));
     setEditPartyId(tx.partyId || undefined);
     setEditPaymentMethod(tx.paymentMethod || 'POS');
     setEditNotesFa(tx.notesFa || '');
   };
 
+  const treasuryTransactionsRef = useRef<TreasuryTransactionRecord[]>(treasuryTransactions);
+  treasuryTransactionsRef.current = treasuryTransactions;
+  const chequesRef = useRef<ChequeRecord[]>(cheques);
+  chequesRef.current = cheques;
+  const handleOpenEditTxModalRef = useRef(handleOpenEditTxModal);
+  handleOpenEditTxModalRef.current = handleOpenEditTxModal;
+  const handleOpenEditChequeModalRef = useRef(handleOpenEditChequeModal);
+  handleOpenEditChequeModalRef.current = handleOpenEditChequeModal;
+
   useEffect(() => {
     const applyOpenEdit = (detail: any) => {
       if (detail?.target === 'TREASURY_TX') {
         setActiveSubTab('TRANSACTIONS');
-        const target = treasuryTransactions.find(
+        const target = treasuryTransactionsRef.current.find(
           (t) =>
             (detail.id && t.id === Number(detail.id)) ||
             (detail.txNumber && t.txNumber === detail.txNumber)
         );
-        if (target) handleOpenEditTxModal(target);
+        if (target) handleOpenEditTxModalRef.current(target);
       } else if (detail?.target === 'TREASURY_CHEQUE') {
         setActiveSubTab('CHEQUES');
-        const target = cheques.find(
+        const target = chequesRef.current.find(
           (c) =>
             (detail.id && c.id === Number(detail.id)) ||
             (detail.chequeNumber && c.chequeNumber === detail.chequeNumber)
         );
-        if (target) handleOpenEditChequeModal(target);
+        if (target) handleOpenEditChequeModalRef.current(target);
       }
     };
     const pendingOpenEdit = (window as any).__mehreganPendingOpenEdit;
@@ -962,6 +1018,7 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
 
   return (
     <div className="space-y-6 dir-rtl text-right">
+      <ReturnToPartyBanner actions={['RECEIPT', 'PAYMENT']} onNavigateTab={onNavigateTab} />
       {/* Feedback Alert */}
       <FeedbackDialog feedback={feedback} onClose={() => setFeedback(null)} />
 
@@ -1221,8 +1278,8 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
                             فعال
                           </Badge>
                         </div>
-                        <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                          موجودی ریالی: {box.balanceIrr.toLocaleString('fa-IR')} ریال
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                          {formatCounterUnitEquivalent(box.balanceIrr, displayCurrency) || formatIrrDisplay(box.balanceIrr, displayCurrency)}
                         </p>
                       </div>
 
@@ -1464,7 +1521,7 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
                           </Badge>
                         </TableCell>
                         <TableCell className="font-semibold text-slate-800 dark:text-slate-200">
-                          {tx.partyNameFa || tx.notesFa || 'تراکنش عمومی خزانه'}
+                          {tx.partyNameFa || normalizeInlineCurrencyText(tx.notesFa, displayCurrency) || 'تراکنش عمومی خزانه'}
                         </TableCell>
                         <TableCell className="font-mono text-slate-500 text-xs">
                           {tx.dateJalali}
@@ -1528,7 +1585,7 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
 
                     <div className="flex items-center justify-between text-xs">
                       <span className="font-bold text-slate-800 dark:text-slate-200">
-                        {tx.partyNameFa || tx.notesFa || 'تراکنش عمومی'}
+                        {tx.partyNameFa || normalizeInlineCurrencyText(tx.notesFa, displayCurrency) || 'تراکنش عمومی'}
                       </span>
                       <span className="font-mono font-black text-sm text-slate-900 dark:text-slate-100">
                         {formatIrrDisplay(tx.amountIrr, displayCurrency)}
@@ -1695,7 +1752,7 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
                             {irrToDisplayAmount(tx.amountIrr, displayCurrency).toLocaleString('fa-IR')}
                           </TableCell>
                           <TableCell className="text-xs text-slate-600 dark:text-slate-400 max-w-xs truncate">
-                            {tx.notesFa || '-'}
+                            {normalizeInlineCurrencyText(tx.notesFa, displayCurrency) || '-'}
                           </TableCell>
                           <TableCell className="text-center">
                             <div className="flex items-center justify-center gap-1">
@@ -1766,7 +1823,7 @@ export const TreasuryManagementView: React.FC<TreasuryManagementViewProps> = ({
 
                       {tx.notesFa && (
                         <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                          {tx.notesFa}
+                          {normalizeInlineCurrencyText(tx.notesFa, displayCurrency)}
                         </p>
                       )}
 

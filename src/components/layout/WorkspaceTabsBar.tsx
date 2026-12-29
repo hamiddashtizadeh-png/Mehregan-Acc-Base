@@ -4,6 +4,8 @@ import { WorkspaceTab } from './types';
 
 export const WORKSPACE_TAB_LABELS: Record<WorkspaceTab, string> = {
   DASHBOARD: 'داشبورد',
+  SMART_AGENT: 'ایجنت هوشمند',
+  SALES_PERFORMANCE: 'عملکرد فروش',
   BUSINESS_FEATURES_HUB: 'امکانات کسب‌وکار',
   REPORTS_HUB: 'مرکز گزارشات',
   SALES: 'فروش و فاکتور',
@@ -12,6 +14,10 @@ export const WORKSPACE_TAB_LABELS: Record<WorkspaceTab, string> = {
   INVENTORY: 'کالا و انبار',
   ACCOUNTING: 'حسابداری دوبل',
   TREASURY: 'خزانه‌داری و چک',
+  EXPENSES_INCOMES: 'ثبت هزینه و درآمد',
+  BANKS_CASH_REPORT: 'بانک‌ها و صندوق‌ها',
+  LOANS: 'وام‌ها و اقساط',
+  SHAREHOLDERS: 'سهامداران و سود',
   INSTALLATION: 'نصب و پروژه‌ها',
   DEPLOYMENT: 'استقرار و شبکه',
   USERS: 'کاربران',

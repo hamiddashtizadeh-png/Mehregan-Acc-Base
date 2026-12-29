@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Menu,
   Search,
@@ -7,26 +7,31 @@ import {
   UserCheck,
   KeyRound,
   LogOut,
-  Palette,
   Sun,
   Moon,
   Laptop,
   PanelRightClose,
   PanelRightOpen,
   ChevronDown,
-  Building2,
-  Calendar,
-  Layers,
   Wifi,
   WifiOff,
   Camera,
   Mic,
+  DatabaseBackup,
+  Download,
+  Settings2,
+  CheckCircle2,
+  AlertTriangle,
+  Loader2,
 } from 'lucide-react';
 import { WorkspaceTab } from './types';
 import { FoundationDataResponse, resolveIndustryUiLabels } from '../../types/foundation';
 import { useTheme } from '../../contexts/ThemeContext';
-import { PWAInstallButton } from '../PWAInstallButton';
-import { Button } from '../ui';
+import { downloadQuickBackupSnapshot } from './AutoBackupOverdueBanner';
+import {
+  getBackupOverdueThresholdDays,
+  getLatestBackupIso,
+} from '../../utils/printTemplateSettings';
 
 interface TopbarProps {
   activeTab: WorkspaceTab;
@@ -39,6 +44,7 @@ interface TopbarProps {
   onOpenDocScanner?: () => void;
   onOpenActionInbox: () => void;
   urgentActionCount: number;
+  onOpenBackupSettings?: () => void;
   onOpenChangePassword: () => void;
   onOpenLoginModal: () => void;
   onLogout: () => void;
@@ -55,6 +61,7 @@ export const Topbar: React.FC<TopbarProps> = ({
   onOpenDocScanner,
   onOpenActionInbox,
   urgentActionCount,
+  onOpenBackupSettings,
   onOpenChangePassword,
   onOpenLoginModal,
   onLogout,
@@ -79,6 +86,82 @@ export const Topbar: React.FC<TopbarProps> = ({
     };
   }, []);
 
+  // Account dropdown menu state
+  const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const userMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!userMenuOpen) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (userMenuRef.current && !userMenuRef.current.contains(e.target as Node)) {
+        setUserMenuOpen(false);
+      }
+    };
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setUserMenuOpen(false);
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('keydown', handleEsc);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('keydown', handleEsc);
+    };
+  }, [userMenuOpen]);
+
+  // Quick Backup popover state
+  const [backupMenuOpen, setBackupMenuOpen] = useState(false);
+  const [backupRunning, setBackupRunning] = useState(false);
+  const [backupTick, setBackupTick] = useState(0);
+  const backupMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const onUpdated = () => setBackupTick((t) => t + 1);
+    window.addEventListener('mehregan:auto-backup-updated', onUpdated);
+    return () => window.removeEventListener('mehregan:auto-backup-updated', onUpdated);
+  }, []);
+
+  useEffect(() => {
+    if (!backupMenuOpen) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (backupMenuRef.current && !backupMenuRef.current.contains(e.target as Node)) {
+        setBackupMenuOpen(false);
+      }
+    };
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setBackupMenuOpen(false);
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('keydown', handleEsc);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('keydown', handleEsc);
+    };
+  }, [backupMenuOpen]);
+
+  void backupTick;
+  const latestBackupIso = getLatestBackupIso(foundationData?.settings?.autoBackup?.lastBackupAt);
+  const backupDaysSince = latestBackupIso
+    ? Math.floor((Date.now() - new Date(latestBackupIso).getTime()) / 86_400_000)
+    : null;
+  const backupOverdue =
+    backupDaysSince === null || backupDaysSince >= getBackupOverdueThresholdDays();
+  const backupStatusLabel =
+    backupDaysSince === null
+      ? 'هنوز پشتیبان ثبت نشده'
+      : backupDaysSince === 0
+      ? 'امروز به‌روز شده'
+      : `${backupDaysSince.toLocaleString('fa-IR')} روز پیش`;
+
+  const handleQuickBackupNow = async () => {
+    if (!foundationData || backupRunning) return;
+    setBackupRunning(true);
+    try {
+      await downloadQuickBackupSnapshot(foundationData);
+    } finally {
+      setBackupRunning(false);
+    }
+  };
+
   const activeUser = foundationData?.activeUser;
   const industryProfile = foundationData?.industryProfile;
   const uiLabels = resolveIndustryUiLabels(industryProfile);
@@ -88,6 +171,10 @@ export const Topbar: React.FC<TopbarProps> = ({
     switch (tab) {
       case 'DASHBOARD':
         return { title: 'داشبورد مدیریتی', sub: 'شاخص‌های کلیدی عملکرد و وضعیت لحظه‌ای کسب‌وکار' };
+      case 'SMART_AGENT':
+        return { title: 'ایجنت هوشمند مهرگان', sub: 'دستیار صوتی و متنی برای تحلیل، سناریوسازی و اجرای گام‌به‌گام عملیات' };
+      case 'SALES_PERFORMANCE':
+        return { title: 'عملکرد کاربران و کارشناسان فروش', sub: 'مقایسه فروش، سود ناخالص، وصولی و پیش‌فاکتورهای تبدیل‌نشده' };
       case 'BUSINESS_FEATURES_HUB':
         return { title: 'مرکز امکانات و قابلیت‌ها', sub: 'درگاه یکپارچه امکانات پیشرفته و ابزارهای توسعه' };
       case 'REPORTS_HUB':
@@ -107,6 +194,14 @@ export const Topbar: React.FC<TopbarProps> = ({
         return { title: uiLabels.partiesTabTitleFa || 'اشخاص و مشتریان', sub: 'دفتر تفصیلی مشتریان، همکاران و بستانکاران' };
       case 'TREASURY':
         return { title: uiLabels.treasuryTabTitleFa || 'خزانه‌داری و نقدینگی', sub: 'مدیریت حساب‌های بانکی، صندوق و چک‌ها' };
+      case 'BANKS_CASH_REPORT':
+        return { title: 'موجودی بانک‌ها و صندوق‌ها', sub: 'گزارش تفکیکی نقدینگی و دفتر تفصیلی گردش هر حساب' };
+      case 'EXPENSES_INCOMES':
+        return { title: 'ثبت و گزارش هزینه و درآمد', sub: 'ثبت با روش پرداخت مشخص و محاسبه خودکار در سود و زیان' };
+      case 'LOANS':
+        return { title: 'مدیریت وام‌ها و اقساط', sub: 'پرداخت اقساط از بانک/صندوق و ورود اختیاری وام به‌عنوان سرمایه' };
+      case 'SHAREHOLDERS':
+        return { title: 'سهامداران و سود ماهانه', sub: 'محاسبه فقط‌خواندنی سهم سود ماهانه شرکا بدون تغییر در اسناد اصلی' };
       case 'ACCOUNTING':
         return { title: 'حسابداری دوبل و دفاتر', sub: 'اسناد دوبل، تراز آزمایشی، سود و زیان و دفاتر کل' };
       case 'INSTALLATION':
@@ -146,17 +241,17 @@ export const Topbar: React.FC<TopbarProps> = ({
         style={{ backgroundColor: accentConfig.hex }}
       />
 
-      <div className="w-full px-3 sm:px-6 py-2.5 flex items-center justify-between gap-3">
-        {/* Right Section: Mobile Menu Trigger + Sidebar Collapse + Breadcrumb */}
-        <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+      <div className="w-full px-3 sm:px-5 lg:px-6 h-[60px] flex items-center justify-between gap-3">
+        {/* Right Section: Navigation Toggle + Clean Module Title */}
+        <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
           {/* Mobile Menu Drawer Button (< 768px) */}
           <button
             type="button"
             onClick={onOpenMobileMenu}
             aria-label="باز کردن منوی موبایل"
-            className="md:hidden p-2 rounded-xl text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+            className="md:hidden w-9 h-9 rounded-xl flex items-center justify-center text-slate-700 dark:text-slate-200 bg-slate-100/80 dark:bg-slate-800/80 hover:bg-slate-200/80 dark:hover:bg-slate-700/80 transition-colors cursor-pointer shrink-0"
           >
-            <Menu className="w-5 h-5" />
+            <Menu className="w-4.5 h-4.5" />
           </button>
 
           {/* Desktop Sidebar Toggle Button (>= 768px) */}
@@ -164,204 +259,348 @@ export const Topbar: React.FC<TopbarProps> = ({
             type="button"
             onClick={onToggleSidebar}
             aria-label={sidebarCollapsed ? 'باز کردن نوار کناری' : 'بستن نوار کناری'}
-            className="hidden md:flex p-1.5 rounded-xl text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+            className="hidden md:flex w-9 h-9 rounded-xl items-center justify-center text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
             title={sidebarCollapsed ? 'باز کردن نوار کناری' : 'جمع‌کردن نوار کناری'}
           >
             {sidebarCollapsed ? (
-              <PanelRightOpen className="w-5 h-5 text-cyan-600 dark:text-cyan-400" />
+              <PanelRightOpen className="w-4.5 h-4.5 text-cyan-600 dark:text-cyan-400" />
             ) : (
-              <PanelRightClose className="w-5 h-5" />
+              <PanelRightClose className="w-4.5 h-4.5" />
             )}
           </button>
 
-          {/* Module Breadcrumb & Active Title */}
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <h1 className="text-sm sm:text-base font-black text-slate-900 dark:text-white tracking-tight truncate">
-                {activeMeta.title}
-              </h1>
-              <span className="hidden xl:inline-block text-[11px] text-slate-400 dark:text-slate-500">
-                ·
-              </span>
-              <span className="hidden xl:inline-block text-xs text-slate-500 dark:text-slate-400 truncate max-w-md font-medium">
-                {activeMeta.sub}
-              </span>
-            </div>
+          {/* Module Title & Subtle Subtitle */}
+          <div className="min-w-0 flex flex-col justify-center leading-tight">
+            <h1 className="text-sm sm:text-[15px] font-black text-slate-900 dark:text-white tracking-tight truncate">
+              {activeMeta.title}
+            </h1>
+            <p className="hidden lg:block text-[11px] text-slate-500 dark:text-slate-400 truncate max-w-sm xl:max-w-lg mt-0.5 font-medium">
+              {activeMeta.sub}
+            </p>
           </div>
         </div>
 
-        {/* Left Section: Search, AI, Tasks Inbox, Theme Picker, User Profile & Actions */}
-        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-          {/* 1. Global Search Trigger (Ctrl+K) */}
-          <button
-            type="button"
-            onClick={onOpenGlobalSearch}
-            className="flex items-center gap-1.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer shadow-2xs"
-            title="جست‌وجوی سراسری در تمام سیستم (Ctrl+K)"
-          >
-            <Search className="w-3.5 h-3.5 text-cyan-600 dark:text-cyan-400 shrink-0" />
-            <span className="hidden sm:inline">جست‌وجو</span>
-            <span className="hidden lg:inline text-[10px] text-slate-400 dark:text-slate-400 bg-white dark:bg-slate-900 px-1.5 py-0.2 rounded border border-slate-200 dark:border-slate-700 font-mono">
-              Ctrl+K
-            </span>
-          </button>
-
-          {/* 2. Natural Language AI Actions Trigger */}
-          <button
-            type="button"
-            onClick={onOpenNlAction}
-            className="flex items-center gap-1.5 bg-gradient-to-r from-cyan-50 to-blue-50 dark:from-cyan-950/40 dark:to-blue-950/40 hover:from-cyan-100 hover:to-blue-100 text-cyan-800 dark:text-cyan-200 border border-cyan-200/80 dark:border-cyan-800 px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-black transition-all cursor-pointer shadow-2xs"
-            title="ثبت عملیات با زبان طبیعی (Gemini 3.8 Flash)"
-          >
-            <Sparkles className="w-3.5 h-3.5 text-cyan-600 dark:text-cyan-400 fill-cyan-500/20 animate-pulse shrink-0" />
-            <span className="hidden sm:inline">عملیات هوشمند</span>
-            <span className="text-[10px] bg-cyan-600 text-white font-mono px-1 py-0.2 rounded font-black">
-              AI
-            </span>
-          </button>
-
-          {/* 2.5 AI Document & Invoice Vision Scanner Trigger */}
-          <button
-            type="button"
-            onClick={() => {
-              if (onOpenDocScanner) onOpenDocScanner();
-              else window.dispatchEvent(new CustomEvent('open-ai-doc-scanner'));
-            }}
-            className="flex items-center gap-1.5 bg-gradient-to-r from-emerald-50 to-teal-50 dark:from-emerald-950/40 dark:to-teal-950/40 hover:from-emerald-100 hover:to-teal-100 text-emerald-800 dark:text-emerald-200 border border-emerald-200/80 dark:border-emerald-800 px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-black transition-all cursor-pointer shadow-2xs"
-            title="اسکن و تحلیل هوشمند عکس فاکتور و رسید (Gemini Vision)"
-          >
-            <Camera className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-            <span className="hidden sm:inline">اسکن فاکتور</span>
-            <span className="text-[10px] bg-emerald-600 text-white font-mono px-1 py-0.2 rounded font-black">
-              VISION
-            </span>
-          </button>
-
-          {/* 2.6 Offline+Online Voice Assistant Trigger (Mobile only, hidden on Windows desktop) */}
-          {!(typeof window !== 'undefined' && Boolean((window as any).mehreganDesktop?.isDesktop)) && (
+        {/* Left Section: Balanced Utility Dock + Status Controls + Account Menu */}
+        <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+          {/* Group A: Unified Smart Tools Dock */}
+          <div className="flex items-center gap-0.5 p-1 rounded-xl bg-slate-100/90 dark:bg-slate-800/75 border border-slate-200/80 dark:border-slate-700/70">
+            {/* Global Search (Ctrl+K) */}
             <button
               type="button"
-              onClick={() =>
-                window.dispatchEvent(
-                  new CustomEvent('open-mehregan-voice-assistant', { detail: { startListening: true } })
-                )
-              }
-              className="flex md:hidden items-center gap-1.5 bg-gradient-to-r from-indigo-50 to-cyan-50 dark:from-indigo-950/40 dark:to-cyan-950/40 hover:from-indigo-100 hover:to-cyan-100 text-indigo-800 dark:text-indigo-200 border border-indigo-200/80 dark:border-indigo-800 px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-black transition-all cursor-pointer shadow-2xs"
-              title="دستیار صوتی هوشمند مهرگان (مخصوص موبایل)"
+              onClick={onOpenGlobalSearch}
+              className="h-8 px-2.5 rounded-lg flex items-center gap-1.5 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-900 hover:shadow-xs transition-all cursor-pointer"
+              title="جست‌وجوی سراسری در تمام سیستم (Ctrl+K)"
             >
-              <Mic className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
-              <span className="hidden sm:inline">دستیار صوتی</span>
+              <Search className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400 shrink-0" />
+              <span className="hidden sm:inline">جست‌وجو</span>
+              <kbd className="hidden 2xl:inline-block text-[10px] font-mono text-slate-400 dark:text-slate-500 bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 rounded border border-slate-200/90 dark:border-slate-700 leading-none">
+                Ctrl+K
+              </kbd>
             </button>
-          )}
 
-          {/* 3. Action Inbox Trigger with Urgent Count Badge */}
-          <button
-            type="button"
-            onClick={onOpenActionInbox}
-            className="relative flex items-center gap-1.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer shadow-2xs"
-            title="صندوق کارهای منتظر اقدام"
-          >
-            <Inbox className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
-            <span className="hidden sm:inline">کارها</span>
-            {urgentActionCount > 0 && (
-              <span className="px-1.5 py-0.2 rounded-full text-[10px] font-black bg-rose-600 text-white font-mono">
-                {urgentActionCount}
-              </span>
-            )}
-          </button>
+            <span className="w-px h-4 bg-slate-200/90 dark:bg-slate-700/80 hidden sm:block" aria-hidden="true" />
 
-          {/* 4. Central Theme System Selector Trigger */}
-          <button
-            type="button"
-            onClick={openThemeModal}
-            className="flex items-center gap-1.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 p-2 sm:px-2.5 sm:py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer shadow-2xs"
-            title={`تغییر حالت تم و رنگ (${mode === 'system' ? 'سیستم' : isDark ? 'تاریک' : 'روشن'})`}
-          >
-            {mode === 'system' ? (
-              <Laptop className="w-3.5 h-3.5 text-cyan-600 dark:text-cyan-400" />
-            ) : isDark ? (
-              <Moon className="w-3.5 h-3.5 text-indigo-400" />
-            ) : (
-              <Sun className="w-3.5 h-3.5 text-amber-500" />
-            )}
-            <span
-              className="w-2.5 h-2.5 rounded-full hidden sm:inline-block shadow-xs"
-              style={{ backgroundColor: accentConfig.hex }}
-              title={`رنگ انتخابی: ${accentConfig.nameFa}`}
-            />
-          </button>
+            {/* Natural Language Smart Actions */}
+            <button
+              type="button"
+              onClick={onOpenNlAction}
+              className="h-8 px-2.5 rounded-lg flex items-center gap-1.5 text-xs font-bold text-cyan-700 dark:text-cyan-300 hover:bg-white dark:hover:bg-slate-900 hover:shadow-xs transition-all cursor-pointer"
+              title="ثبت عملیات با زبان طبیعی (هوشمند)"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-cyan-600 dark:text-cyan-400 shrink-0" />
+              <span className="hidden md:inline">عملیات هوشمند</span>
+            </button>
 
-          {/* Network Connectivity Indicator Badge (Online / Offline Mode) */}
-          <div
-            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-bold transition-all shadow-2xs ${
-              isOnline
-                ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800'
-                : 'bg-rose-50 dark:bg-rose-950/40 text-rose-800 dark:text-rose-300 border border-rose-300 dark:border-rose-800 animate-pulse'
-            }`}
-            title={
-              isOnline
-                ? 'اتصال زنده دیتابیس برقرار است (Live Database Connection)'
-                : 'حالت آفلاین فعال است - داده‌ها در حافظه محلی ذخیره می‌شوند (Offline Mode)'
-            }
-          >
-            {isOnline ? (
-              <>
-                <Wifi className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                <span className="hidden xl:inline">آنلاین (دیتابیس)</span>
-              </>
-            ) : (
-              <>
-                <WifiOff className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400 shrink-0" />
-                <span className="font-extrabold text-[11px]">حالت آفلاین (Offline Mode)</span>
-              </>
+            {/* Invoice Vision Scanner */}
+            <button
+              type="button"
+              onClick={() => {
+                if (onOpenDocScanner) onOpenDocScanner();
+                else window.dispatchEvent(new CustomEvent('open-ai-doc-scanner'));
+              }}
+              className="h-8 px-2.5 rounded-lg flex items-center gap-1.5 text-xs font-bold text-emerald-700 dark:text-emerald-300 hover:bg-white dark:hover:bg-slate-900 hover:shadow-xs transition-all cursor-pointer"
+              title="اسکن و تحلیل هوشمند عکس فاکتور و رسید"
+            >
+              <Camera className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+              <span className="hidden lg:inline">اسکن فاکتور</span>
+            </button>
+
+            {/* Voice Assistant (Mobile only, hidden on Windows desktop) */}
+            {!(typeof window !== 'undefined' && Boolean((window as any).mehreganDesktop?.isDesktop)) && (
+              <button
+                type="button"
+                onClick={() =>
+                  window.dispatchEvent(
+                    new CustomEvent('open-mehregan-voice-assistant', { detail: { startListening: true } })
+                  )
+                }
+                className="flex md:hidden h-8 px-2 rounded-lg items-center gap-1 text-xs font-bold text-indigo-700 dark:text-indigo-300 hover:bg-white dark:hover:bg-slate-900 transition-all cursor-pointer"
+                title="دستیار صوتی هوشمند مهرگان"
+                aria-label="دستیار صوتی"
+              >
+                <Mic className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
+              </button>
             )}
           </div>
 
-          <PWAInstallButton variant="compact" />
+          <div className="hidden sm:block w-px h-6 bg-slate-200 dark:bg-slate-700/80" aria-hidden="true" />
 
-          {/* User Info Badge */}
-          {activeUser && (
-            <div className="hidden lg:flex items-center gap-2 text-xs text-slate-700 dark:text-slate-200 bg-slate-50 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700 px-3 py-1.5 rounded-xl">
-              <UserCheck className="h-3.5 w-3.5 text-cyan-600 dark:text-cyan-400 shrink-0" />
-              <span className="font-extrabold text-slate-900 dark:text-white truncate max-w-[120px]">
-                {activeUser.fullName}
-              </span>
-              <span className="text-[11px] text-slate-400 font-mono">(@{activeUser.username})</span>
+          {/* Group B: Inbox, Quick Backup, Theme & Connection Status */}
+          <div className="flex items-center gap-1.5">
+            {/* Action Inbox */}
+            <button
+              type="button"
+              onClick={onOpenActionInbox}
+              className="relative h-9 w-9 sm:w-auto sm:px-2.5 rounded-xl flex items-center justify-center gap-1.5 bg-slate-100/80 hover:bg-slate-200/80 dark:bg-slate-800/80 dark:hover:bg-slate-700/80 text-slate-700 dark:text-slate-200 text-xs font-bold transition-colors cursor-pointer"
+              title="صندوق کارهای منتظر اقدام"
+              aria-label="کارها"
+            >
+              <Inbox className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+              <span className="hidden xl:inline">کارها</span>
+              {urgentActionCount > 0 && (
+                <span className="absolute -top-1 -left-1 sm:static sm:translate-0 min-w-[18px] h-[18px] px-1 rounded-full flex items-center justify-center text-[10px] font-black bg-rose-600 text-white font-mono shadow-xs">
+                  {urgentActionCount}
+                </span>
+              )}
+            </button>
+
+            {/* Quick Backup Popover Trigger */}
+            <div className="relative" ref={backupMenuRef}>
+              <button
+                type="button"
+                onClick={() => setBackupMenuOpen((prev) => !prev)}
+                aria-expanded={backupMenuOpen}
+                aria-haspopup="menu"
+                aria-label="پشتیبان‌گیری سریع"
+                title={`پشتیبان‌گیری سریع (${backupStatusLabel})`}
+                className={`relative h-9 w-9 xl:w-auto xl:px-2.5 rounded-xl flex items-center justify-center gap-1.5 text-xs font-bold transition-colors cursor-pointer border ${
+                  backupOverdue
+                    ? 'bg-amber-50/90 hover:bg-amber-100/90 dark:bg-amber-950/40 dark:hover:bg-amber-950/70 text-amber-800 dark:text-amber-200 border-amber-200/80 dark:border-amber-800/70'
+                    : 'bg-emerald-50/80 hover:bg-emerald-100/80 dark:bg-emerald-950/35 dark:hover:bg-emerald-950/60 text-emerald-800 dark:text-emerald-200 border-emerald-200/70 dark:border-emerald-800/70'
+                }`}
+              >
+                {backupRunning ? (
+                  <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                ) : (
+                  <DatabaseBackup className="w-4 h-4 shrink-0" />
+                )}
+                <span className="hidden xl:inline">پشتیبان</span>
+                <span
+                  className={`w-2 h-2 rounded-full absolute -top-0.5 -right-0.5 xl:static ring-2 ring-white dark:ring-slate-900 ${
+                    backupOverdue ? 'bg-amber-500' : 'bg-emerald-500'
+                  }`}
+                />
+              </button>
+
+              {backupMenuOpen && (
+                <div
+                  dir="rtl"
+                  role="menu"
+                  className="fav-menu-in absolute left-0 top-[calc(100%+8px)] z-50 w-64 rounded-2xl bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl border border-slate-200/90 dark:border-slate-700/80 shadow-xl shadow-slate-900/10 dark:shadow-black/40 p-2 text-xs"
+                >
+                  <div className="px-2.5 py-2 mb-1.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-100 dark:border-slate-700/70 flex items-start gap-2.5">
+                    {backupOverdue ? (
+                      <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
+                    ) : (
+                      <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
+                    )}
+                    <div className="min-w-0">
+                      <p className="font-black text-slate-900 dark:text-white">
+                        وضعیت نسخه پشتیبان
+                      </p>
+                      <p
+                        className={`text-[11px] mt-0.5 font-semibold ${
+                          backupOverdue
+                            ? 'text-amber-700 dark:text-amber-300'
+                            : 'text-emerald-700 dark:text-emerald-300'
+                        }`}
+                      >
+                        آخرین بکاپ: {backupStatusLabel}
+                      </p>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    disabled={backupRunning || !foundationData}
+                    onClick={() => void handleQuickBackupNow()}
+                    className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-black cursor-pointer transition-colors shadow-xs"
+                  >
+                    {backupRunning ? (
+                      <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                    ) : (
+                      <Download className="w-4 h-4 shrink-0" />
+                    )}
+                    <span>
+                      {backupRunning ? 'در حال تهیه فایل...' : 'پشتیبان‌گیری سریع همین الان'}
+                    </span>
+                  </button>
+
+                  {onOpenBackupSettings && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setBackupMenuOpen(false);
+                        onOpenBackupSettings();
+                      }}
+                      className="w-full mt-1 flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 font-bold cursor-pointer transition-colors"
+                    >
+                      <Settings2 className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
+                      <span>تنظیمات و بازیابی پشتیبان</span>
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
-          )}
 
-          {/* Account Actions Buttons */}
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={onOpenChangePassword}
-            leftIcon={<KeyRound className="h-3.5 w-3.5 text-amber-600" />}
-            title="تغییر کلمه عبور کاربر جاری"
-            className="hidden sm:flex"
-          >
-            <span>رمز عبور</span>
-          </Button>
+            {/* Theme Selector */}
+            <button
+              type="button"
+              onClick={openThemeModal}
+              className="h-9 px-2.5 rounded-xl flex items-center justify-center gap-1.5 bg-slate-100/80 hover:bg-slate-200/80 dark:bg-slate-800/80 dark:hover:bg-slate-700/80 text-slate-700 dark:text-slate-200 transition-colors cursor-pointer"
+              title={`تغییر تم و رنگ (${mode === 'system' ? 'سیستم' : isDark ? 'تاریک' : 'روشن'})`}
+              aria-label="تغییر تم"
+            >
+              {mode === 'system' ? (
+                <Laptop className="w-4 h-4 text-cyan-600 dark:text-cyan-400" />
+              ) : isDark ? (
+                <Moon className="w-4 h-4 text-indigo-400" />
+              ) : (
+                <Sun className="w-4 h-4 text-amber-500" />
+              )}
+              <span
+                className="w-2.5 h-2.5 rounded-full hidden sm:inline-block ring-2 ring-white dark:ring-slate-900"
+                style={{ backgroundColor: accentConfig.hex }}
+              />
+            </button>
 
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={onOpenLoginModal}
-            leftIcon={<UserCheck className="h-3.5 w-3.5" />}
-            title="تغییر حساب کاربری"
-          >
-            <span className="hidden md:inline">تغییر حساب</span>
-          </Button>
+            {/* Compact Network Connectivity Status */}
+            <div
+              className={`h-9 rounded-xl flex items-center justify-center gap-1.5 text-xs font-bold transition-colors ${
+                isOnline
+                  ? 'w-9 bg-emerald-50/90 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200/70 dark:border-emerald-800/70'
+                  : 'px-2.5 bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border border-rose-300 dark:border-rose-800 animate-pulse'
+              }`}
+              title={
+                isOnline
+                  ? 'اتصال زنده دیتابیس برقرار است'
+                  : 'حالت آفلاین فعال است — داده‌ها در حافظه محلی ذخیره می‌شوند'
+              }
+            >
+              {isOnline ? (
+                <span className="relative flex items-center justify-center">
+                  <Wifi className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 absolute -top-0.5 -right-0.5 ring-2 ring-emerald-50 dark:ring-emerald-950" />
+                </span>
+              ) : (
+                <>
+                  <WifiOff className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400 shrink-0" />
+                  <span className="text-[11px] font-black hidden sm:inline">آفلاین</span>
+                </>
+              )}
+            </div>
+          </div>
 
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={onLogout}
-            leftIcon={<LogOut className="h-3.5 w-3.5 text-rose-600" />}
-            className="text-rose-700 hover:bg-rose-50 border-rose-200 dark:text-rose-400 dark:border-rose-900 dark:hover:bg-rose-950/40"
-            title="خروج از حساب کاربری"
-          >
-            <span className="hidden sm:inline">خروج</span>
-          </Button>
+          <div className="w-px h-6 bg-slate-200 dark:bg-slate-700/80" aria-hidden="true" />
+
+          {/* Group C: Unified User Account Menu */}
+          <div className="relative" ref={userMenuRef}>
+            <button
+              type="button"
+              onClick={() => setUserMenuOpen((prev) => !prev)}
+              aria-expanded={userMenuOpen}
+              aria-haspopup="menu"
+              className="h-9 pl-2 pr-1.5 rounded-xl flex items-center gap-2 bg-white hover:bg-slate-50 dark:bg-slate-800/90 dark:hover:bg-slate-800 border border-slate-200/90 dark:border-slate-700/80 shadow-2xs transition-all cursor-pointer"
+              title="حساب کاربری، تغییر رمز و خروج"
+            >
+              <span
+                style={{ backgroundColor: accentConfig.hex }}
+                className="w-6.5 h-6.5 rounded-lg flex items-center justify-center text-white text-xs font-black shrink-0 shadow-xs"
+              >
+                {activeUser?.fullName?.charAt(0) || 'ک'}
+              </span>
+              {activeUser && (
+                <span className="hidden lg:inline text-xs font-extrabold text-slate-800 dark:text-slate-100 max-w-[110px] truncate">
+                  {activeUser.fullName}
+                </span>
+              )}
+              <ChevronDown
+                className={`w-3.5 h-3.5 text-slate-400 dark:text-slate-500 transition-transform duration-150 shrink-0 ${
+                  userMenuOpen ? 'rotate-180' : ''
+                }`}
+              />
+            </button>
+
+            {userMenuOpen && (
+              <div
+                dir="rtl"
+                role="menu"
+                className="fav-menu-in absolute left-0 top-[calc(100%+8px)] z-50 w-60 rounded-2xl bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl border border-slate-200/90 dark:border-slate-700/80 shadow-xl shadow-slate-900/10 dark:shadow-black/40 p-1.5 text-xs"
+              >
+                {activeUser && (
+                  <div className="px-2.5 py-2 mb-1 border-b border-slate-100 dark:border-slate-800 flex items-center gap-2.5">
+                    <span
+                      style={{ backgroundColor: accentConfig.hex }}
+                      className="w-8 h-8 rounded-xl flex items-center justify-center text-white text-sm font-black shrink-0"
+                    >
+                      {activeUser.fullName?.charAt(0) || 'ک'}
+                    </span>
+                    <div className="min-w-0">
+                      <p className="font-black text-slate-900 dark:text-white truncate">
+                        {activeUser.fullName}
+                      </p>
+                      <p className="text-[11px] font-mono text-slate-500 dark:text-slate-400 truncate">
+                        @{activeUser.username}
+                      </p>
+                    </div>
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setUserMenuOpen(false);
+                    onOpenChangePassword();
+                  }}
+                  className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 font-bold cursor-pointer transition-colors"
+                >
+                  <KeyRound className="w-4 h-4 text-amber-500 shrink-0" />
+                  <span>تغییر کلمه عبور</span>
+                </button>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setUserMenuOpen(false);
+                    onOpenLoginModal();
+                  }}
+                  className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 font-bold cursor-pointer transition-colors"
+                >
+                  <UserCheck className="w-4 h-4 text-cyan-600 dark:text-cyan-400 shrink-0" />
+                  <span>تغییر حساب کاربری</span>
+                </button>
+
+                <div className="my-1 border-t border-slate-100 dark:border-slate-800" />
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setUserMenuOpen(false);
+                    onLogout();
+                  }}
+                  className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 font-black cursor-pointer transition-colors"
+                >
+                  <LogOut className="w-4 h-4 shrink-0" />
+                  <span>خروج از حساب کاربری</span>
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       </div>
     </header>

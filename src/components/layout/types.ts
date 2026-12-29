@@ -4,6 +4,8 @@ import type { ReportCategoryKey } from '../ReportsHubView';
 
 export type WorkspaceTab =
   | 'DASHBOARD'
+  | 'SMART_AGENT'
+  | 'SALES_PERFORMANCE'
   | 'BUSINESS_FEATURES_HUB'
   | 'REPORTS_HUB'
   | 'SALES'
@@ -12,6 +14,10 @@ export type WorkspaceTab =
   | 'INVENTORY'
   | 'ACCOUNTING'
   | 'TREASURY'
+  | 'EXPENSES_INCOMES'
+  | 'BANKS_CASH_REPORT'
+  | 'LOANS'
+  | 'SHAREHOLDERS'
   | 'INSTALLATION'
   | 'DEPLOYMENT'
   | 'USERS'

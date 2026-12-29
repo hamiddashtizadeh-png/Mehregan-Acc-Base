@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   Wrench,
   UserCheck,
@@ -32,7 +32,7 @@ import {
   Globe,
 } from 'lucide-react';
 import { JalaliDatePicker } from './ui';
-import { getTodayJalali } from '../utils/jalaliDate';
+import { getTodayJalali, normalizeJalaliDateString } from '../utils/jalaliDate';
 import {
   FoundationDataResponse,
   InstallationJobRecord,
@@ -44,7 +44,13 @@ import {
   ProjectMaterialRequisitionRecord,
   ProjectProfitabilityDetail,
 } from '../types/foundation';
-import { printHtmlContent } from '../utils/printUtils';
+import {
+  printHtmlContent,
+  escapePrintHtml,
+  buildPrintHeaderHtml,
+  buildPrintSignaturesHtml,
+  buildPrintFooterHtml,
+} from '../utils/printUtils';
 import { QuickMasterModal, QuickAddButton, QuickMasterType } from './QuickMasterModal';
 import { PriceInput } from './PriceInput';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
@@ -876,7 +882,7 @@ export const InstallationManagementView: React.FC<InstallationManagementViewProp
       serviceFeeIrr: job.serviceFeeIrr,
       additionalExpensesIrr: job.additionalExpensesIrr,
       locationAddressFa: job.locationAddressFa,
-      scheduledDateJalali: job.scheduledDateJalali,
+      scheduledDateJalali: normalizeJalaliDateString(job.scheduledDateJalali, getTodayJalali()),
       status: job.status,
       notesFa: job.notesFa || '',
       items: (job.items || []).map((it) => ({
@@ -891,17 +897,24 @@ export const InstallationManagementView: React.FC<InstallationManagementViewProp
     setEditJobTemplateName('');
   };
 
+  const localJobsRef = useRef<InstallationJobRecord[]>(localJobs);
+  localJobsRef.current = localJobs;
+  const foundationJobsRef = useRef<InstallationJobRecord[]>(foundationData.installationJobs || []);
+  foundationJobsRef.current = foundationData.installationJobs || [];
+  const handleOpenEditJobRef = useRef(handleOpenEditJob);
+  handleOpenEditJobRef.current = handleOpenEditJob;
+
   useEffect(() => {
     const applyOpenEdit = (detail: any) => {
       if (detail?.target !== 'INSTALLATION_JOB') return;
-      const sourceList = localJobs.length > 0 ? localJobs : foundationData.installationJobs || [];
+      const sourceList = localJobsRef.current.length > 0 ? localJobsRef.current : foundationJobsRef.current;
       const target = sourceList.find(
         (j) =>
           (detail.id && j.id === Number(detail.id)) ||
           (detail.jobCode && j.jobCode === detail.jobCode)
       );
       if (target) {
-        handleOpenEditJob(target);
+        handleOpenEditJobRef.current(target);
       }
     };
     const pendingOpenEdit = (window as any).__mehreganPendingOpenEdit;
@@ -3243,54 +3256,61 @@ export const InstallationManagementView: React.FC<InstallationManagementViewProp
                   type="button"
                   onClick={async () => {
                     if (!printJob) return;
+                    const companyName = foundationData.settings?.companyName || 'سامانه حسابداری مهرگان';
+                    const companyPhone = foundationData.settings?.phone || '';
                     const html = `
-                      <div style="font-family: 'Vazirmatn', Tahoma, sans-serif; direction: rtl; text-align: right; padding: 12px; font-size: 11px;">
-                        <div style="border-bottom: 2px solid #4338ca; padding-bottom: 10px; margin-bottom: 14px; text-align: center;">
-                          <h2 style="font-size: 16px; font-weight: 800; color: #1e1b4b; margin: 0 0 4px 0;">فروشگاه دوربین مداربسته و تجهیزات شبکه مهرگان</h2>
-                          <h3 style="font-size: 12px; font-weight: 700; color: #4338ca; margin: 0 0 8px 0;">برگه کار و تحویل خدمات نصب و راه‌اندازی</h3>
-                          <div style="display: flex; justify-content: space-between; font-size: 10px; color: #64748b;">
-                            <span>کد پرونده: ${printJob.jobCode}</span>
-                            <span>تاریخ تنظیم: ${printJob.scheduledDateJalali}</span>
-                          </div>
+                      <div class="mrpt-doc">
+                        ${buildPrintHeaderHtml({
+                          companyName,
+                          title: 'برگه کار و تحویل خدمات نصب و راه‌اندازی',
+                          companyMeta: companyPhone ? `تلفن: ${companyPhone}` : undefined,
+                          accentColor: '#3730a3',
+                          metaRows: [
+                            { label: 'کد پرونده', value: printJob.jobCode, mono: true },
+                            { label: 'تاریخ تنظیم', value: printJob.scheduledDateJalali },
+                            { label: 'واحد پول', value: currLabel },
+                          ],
+                        })}
+
+                        <div class="mrpt-info-box">
+                          <div><span class="mrpt-info-lbl">مشتری / کارفرما:</span><strong>${escapePrintHtml(printJob.customerTitleFa)}</strong></div>
+                          <div><span class="mrpt-info-lbl">نصاب مسئول:</span><strong>${escapePrintHtml(printJob.installerTitleFa || 'تعیین نشده')}</strong></div>
+                          <div class="span-2"><span class="mrpt-info-lbl">آدرس محل نصب:</span><strong>${escapePrintHtml(printJob.locationAddressFa || '—')}</strong></div>
                         </div>
 
-                        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; border: 1px solid #e2e8f0; padding: 10px; border-radius: 8px; background: #f8fafc; margin-bottom: 14px; font-size: 11px;">
-                          <div><strong>مشتری:</strong> ${printJob.customerTitleFa}</div>
-                          <div><strong>نصاب مسئول:</strong> ${printJob.installerTitleFa || 'تعیین نشده'}</div>
-                          <div style="grid-column: span 2;"><strong>آدرس محل نصب:</strong> ${printJob.locationAddressFa}</div>
-                        </div>
-
-                        <table style="width: 100%; border-collapse: collapse; margin-bottom: 16px; font-size: 11px;">
+                        <table class="mrpt-table">
                           <thead>
-                            <tr style="background: #f1f5f9;">
-                              <th style="border: 1px solid #cbd5e1; padding: 6px; text-align: right;">شرح خدمات و پروژه‌ها</th>
-                              <th style="border: 1px solid #cbd5e1; padding: 6px; text-align: left; width: 130px;">مبلغ (${currLabel})</th>
+                            <tr>
+                              <th class="center" style="width:38px;">ردیف</th>
+                              <th>شرح خدمات و پروژه‌ها</th>
+                              <th class="num" style="width:140px;">مبلغ (${escapePrintHtml(currLabel)})</th>
                             </tr>
                           </thead>
                           <tbody>
                             <tr>
-                              <td style="border: 1px solid #cbd5e1; padding: 6px;">عنوان پروژه: ${printJob.titleFa} - اجرت پایه نصب</td>
-                              <td style="border: 1px solid #cbd5e1; padding: 6px; text-align: left;">${formatIrrDisplay(printJob.serviceFeeIrr, displayCurrency, { withUnit: false })}</td>
+                              <td class="center mrpt-mono">۱</td>
+                              <td><strong>${escapePrintHtml(printJob.titleFa)}</strong> — اجرت پایه نصب و راه‌اندازی</td>
+                              <td class="num mrpt-mono">${formatIrrDisplay(printJob.serviceFeeIrr, displayCurrency, { withUnit: false })}</td>
                             </tr>
                             <tr>
-                              <td style="border: 1px solid #cbd5e1; padding: 6px;">هزینه‌های جانبی و ایاب و ذهاب</td>
-                              <td style="border: 1px solid #cbd5e1; padding: 6px; text-align: left;">${formatIrrDisplay(printJob.additionalExpensesIrr, displayCurrency, { withUnit: false })}</td>
-                            </tr>
-                            <tr style="font-weight: 800; background: #eef2ff;">
-                              <td style="border: 1px solid #cbd5e1; padding: 8px;">جمع کل خدمات:</td>
-                              <td style="border: 1px solid #cbd5e1; padding: 8px; text-align: left; color: #312e81;">${formatIrrDisplay(printJob.totalCostIrr, displayCurrency)}</td>
+                              <td class="center mrpt-mono">۲</td>
+                              <td>هزینه‌های جانبی و ایاب و ذهاب</td>
+                              <td class="num mrpt-mono">${formatIrrDisplay(printJob.additionalExpensesIrr, displayCurrency, { withUnit: false })}</td>
                             </tr>
                           </tbody>
+                          <tfoot>
+                            <tr>
+                              <td colspan="2" style="text-align:left;">جمع کل هزینه خدمات نصب (${escapePrintHtml(currLabel)}):</td>
+                              <td class="num mrpt-mono" style="color:#312e81;">${formatIrrDisplay(printJob.totalCostIrr, displayCurrency)}</td>
+                            </tr>
+                          </tfoot>
                         </table>
 
-                        <div style="display: flex; justify-content: space-between; margin-top: 40px; text-align: center; font-size: 11px;">
-                          <div style="width: 45%; border-top: 1px dashed #94a3b8; padding-top: 10px;">
-                            <strong>امضاء و تایید تکنسین نصب:</strong><br/><br/><br/>
-                          </div>
-                          <div style="width: 45%; border-top: 1px dashed #94a3b8; padding-top: 10px;">
-                            <strong>تایید تحویل کالا و رضایت‌مندی مشتری:</strong><br/><br/><br/>
-                          </div>
-                        </div>
+                        ${buildPrintSignaturesHtml([
+                          { title: 'امضاء و تایید تکنسین نصب' },
+                          { title: 'تایید تحویل کالا و رضایت‌مندی مشتری' },
+                        ])}
+                        ${buildPrintFooterHtml()}
                       </div>
                     `;
                     await printHtmlContent({

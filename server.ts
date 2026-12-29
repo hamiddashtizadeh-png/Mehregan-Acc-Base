@@ -264,7 +264,7 @@ async function startServer() {
       ok: true,
       app: 'mehregan-erp-suite',
       version: '2.0.0',
-      serverRev: '2026-12-20-r2',
+      serverRev: '2026-12-26-r3',
       pid: process.pid,
       port: activeBoundPort,
       standalone: process.env.MEHREGAN_STANDALONE === '1',
@@ -1968,6 +1968,542 @@ async function startServer() {
   );
 
   // ============================================================================
+  // ACTION DRAFTS & DAILY SCRATCHPAD (Shared Core - All Industry Profiles)
+  // ============================================================================
+
+  app.get('/api/action-drafts', (req: Request, res: Response) => {
+    const activeUser = getRequestUser(req);
+    if (!activeUser) {
+      return res.status(401).json({ ok: false, messageFa: 'لطفاً ابتدا وارد حساب کاربری شوید.' });
+    }
+    try {
+      const drafts = foundationStore.getActionDrafts();
+      res.json({ ok: true, actionDrafts: drafts });
+    } catch (err: unknown) {
+      res.status(500).json({
+        ok: false,
+        messageFa: err instanceof Error ? err.message : 'خطا در دریافت دفتر پیش‌نویس.',
+      });
+    }
+  });
+
+  app.post('/api/action-drafts', (req: Request, res: Response) => {
+    const activeUser = getRequestUser(req);
+    if (!activeUser) {
+      return res.status(401).json({ ok: false, messageFa: 'لطفاً ابتدا وارد حساب کاربری شوید.' });
+    }
+    try {
+      const draft = foundationStore.createActionDraft(req.body || {}, activeUser.id);
+      res.status(201).json({
+        ok: true,
+        messageFa: 'مورد جدید در دفتر پیش‌نویس ثبت شد.',
+        actionDraft: draft,
+      });
+    } catch (err: unknown) {
+      res.status(400).json({
+        ok: false,
+        messageFa: err instanceof Error ? err.message : 'خطا در ثبت پیش‌نویس جدید.',
+      });
+    }
+  });
+
+  app.put('/api/action-drafts/:id', (req: Request, res: Response) => {
+    const activeUser = getRequestUser(req);
+    if (!activeUser) {
+      return res.status(401).json({ ok: false, messageFa: 'لطفاً ابتدا وارد حساب کاربری شوید.' });
+    }
+    try {
+      const id = Number(req.params.id);
+      if (!Number.isFinite(id) || id <= 0) {
+        return res.status(400).json({ ok: false, messageFa: 'شناسه نامعتبر است.' });
+      }
+      const draft = foundationStore.updateActionDraft(id, req.body || {}, activeUser.id);
+      res.json({
+        ok: true,
+        messageFa: 'پیش‌نویس با موفقیت به‌روزرسانی شد.',
+        actionDraft: draft,
+      });
+    } catch (err: unknown) {
+      res.status(400).json({
+        ok: false,
+        messageFa: err instanceof Error ? err.message : 'خطا در به‌روزرسانی پیش‌نویس.',
+      });
+    }
+  });
+
+  app.delete('/api/action-drafts/:id', (req: Request, res: Response) => {
+    const activeUser = getRequestUser(req);
+    if (!activeUser) {
+      return res.status(401).json({ ok: false, messageFa: 'لطفاً ابتدا وارد حساب کاربری شوید.' });
+    }
+    try {
+      const id = Number(req.params.id);
+      if (!Number.isFinite(id) || id <= 0) {
+        return res.status(400).json({ ok: false, messageFa: 'شناسه نامعتبر است.' });
+      }
+      const result = foundationStore.deleteActionDraft(id, activeUser.id);
+      res.json({
+        ok: true,
+        messageFa: 'مورد از دفتر پیش‌نویس حذف شد.',
+        ...result,
+      });
+    } catch (err: unknown) {
+      res.status(400).json({
+        ok: false,
+        messageFa: err instanceof Error ? err.message : 'خطا در حذف پیش‌نویس.',
+      });
+    }
+  });
+
+  // ============================================================================
+  // LOANS & INSTALLMENTS MANAGEMENT API
+  // ============================================================================
+
+  app.get('/api/loans', (req: Request, res: Response) => {
+    const activeUser = getRequestUser(req);
+    if (!activeUser) {
+      return res.status(401).json({ ok: false, messageFa: 'لطفاً ابتدا وارد حساب کاربری شوید.' });
+    }
+    try {
+      res.json({ ok: true, loans: foundationStore.getLoans() });
+    } catch (err: unknown) {
+      res.status(500).json({
+        ok: false,
+        messageFa: err instanceof Error ? err.message : 'خطا در دریافت لیست وام‌ها.',
+      });
+    }
+  });
+
+  app.post('/api/loans', (req: Request, res: Response) => {
+    const activeUser = getRequestUser(req);
+    if (!activeUser) {
+      return res.status(401).json({ ok: false, messageFa: 'لطفاً ابتدا وارد حساب کاربری شوید.' });
+    }
+    try {
+      const loan = foundationStore.createLoan(req.body || {}, activeUser.id);
+      res.status(201).json({
+        ok: true,
+        messageFa:
+          loan.loanType === 'MOZAREBEH'
+            ? 'وام مضاربه جدید با موفقیت ثبت شد.'
+            : 'وام اقساطی جدید با جدول اقساط ثبت شد.',
+        loan,
+      });
+    } catch (err: unknown) {
+      res.status(400).json({
+        ok: false,
+        messageFa: err instanceof Error ? err.message : 'خطا در ثبت وام جدید.',
+      });
+    }
+  });
+
+  app.put('/api/loans/:id', (req: Request, res: Response) => {
+    const activeUser = getRequestUser(req);
+    if (!activeUser) {
+      return res.status(401).json({ ok: false, messageFa: 'لطفاً ابتدا وارد حساب کاربری شوید.' });
+    }
+    try {
+      const id = Number(req.params.id);
+      if (!Number.isFinite(id) || id <= 0) {
+        return res.status(400).json({ ok: false, messageFa: 'شناسه وام نامعتبر است.' });
+      }
+      const loan = foundationStore.updateLoan(id, req.body || {}, activeUser.id);
+      res.json({
+        ok: true,
+        messageFa: 'اطلاعات وام به‌روزرسانی شد.',
+        loan,
+      });
+    } catch (err: unknown) {
+      res.status(400).json({
+        ok: false,
+        messageFa: err instanceof Error ? err.message : 'خطا در ویرایش وام.',
+      });
+    }
+  });
+
+  app.delete('/api/loans/:id', (req: Request, res: Response) => {
+    const activeUser = getRequestUser(req);
+    if (!activeUser) {
+      return res.status(401).json({ ok: false, messageFa: 'لطفاً ابتدا وارد حساب کاربری شوید.' });
+    }
+    try {
+      const id = Number(req.params.id);
+      if (!Number.isFinite(id) || id <= 0) {
+        return res.status(400).json({ ok: false, messageFa: 'شناسه وام نامعتبر است.' });
+      }
+      const result = foundationStore.deleteLoan(id, activeUser.id);
+      res.json({
+        ok: true,
+        messageFa: 'وام حذف شد و اقساط پرداخت‌شده به موجودی حساب‌ها بازگردانده شدند.',
+        ...result,
+      });
+    } catch (err: unknown) {
+      res.status(400).json({
+        ok: false,
+        messageFa: err instanceof Error ? err.message : 'خطا در حذف وام.',
+      });
+    }
+  });
+
+  app.post('/api/loans/:id/installments/:installmentId/pay', (req: Request, res: Response) => {
+    const activeUser = getRequestUser(req);
+    if (!activeUser) {
+      return res.status(401).json({ ok: false, messageFa: 'لطفاً ابتدا وارد حساب کاربری شوید.' });
+    }
+    try {
+      const id = Number(req.params.id);
+      const installmentId = Number(req.params.installmentId);
+      if (!Number.isFinite(id) || id <= 0 || !Number.isFinite(installmentId) || installmentId <= 0) {
+        return res.status(400).json({ ok: false, messageFa: 'شناسه وام یا قسط نامعتبر است.' });
+      }
+      const isHistorical = Boolean(req.body?.isHistoricalPayment);
+      const loan = foundationStore.payLoanInstallment(id, installmentId, req.body || {}, activeUser.id);
+      res.json({
+        ok: true,
+        messageFa: isHistorical
+          ? 'قسط به‌عنوان پرداخت قبلی ثبت شد (بدون کسر از موجودی فعلی حساب‌ها).'
+          : 'قسط پرداخت شد و از موجودی حساب انتخاب‌شده کسر گردید (خارج از سود و زیان).',
+        loan,
+      });
+    } catch (err: unknown) {
+      res.status(400).json({
+        ok: false,
+        messageFa: err instanceof Error ? err.message : 'خطا در پرداخت قسط وام.',
+      });
+    }
+  });
+
+  app.post('/api/loans/:id/installments/:installmentId/revert', (req: Request, res: Response) => {
+    const activeUser = getRequestUser(req);
+    if (!activeUser) {
+      return res.status(401).json({ ok: false, messageFa: 'لطفاً ابتدا وارد حساب کاربری شوید.' });
+    }
+    try {
+      const id = Number(req.params.id);
+      const installmentId = Number(req.params.installmentId);
+      if (!Number.isFinite(id) || id <= 0 || !Number.isFinite(installmentId) || installmentId <= 0) {
+        return res.status(400).json({ ok: false, messageFa: 'شناسه وام یا قسط نامعتبر است.' });
+      }
+      const loan = foundationStore.revertLoanInstallment(id, installmentId, activeUser.id);
+      res.json({
+        ok: true,
+        messageFa: 'پرداخت قسط لغو شد و در صورت کسر قبلی از حساب، مبلغ بازگردانده شد.',
+        loan,
+      });
+    } catch (err: unknown) {
+      res.status(400).json({
+        ok: false,
+        messageFa: err instanceof Error ? err.message : 'خطا در لغو پرداخت قسط.',
+      });
+    }
+  });
+
+  app.post('/api/loans/:id/import-capital', (req: Request, res: Response) => {
+    const activeUser = getRequestUser(req);
+    if (!activeUser) {
+      return res.status(401).json({ ok: false, messageFa: 'لطفاً ابتدا وارد حساب کاربری شوید.' });
+    }
+    try {
+      const id = Number(req.params.id);
+      if (!Number.isFinite(id) || id <= 0) {
+        return res.status(400).json({ ok: false, messageFa: 'شناسه وام نامعتبر است.' });
+      }
+      const loan = foundationStore.importLoanAsCapital(id, req.body || {}, activeUser.id);
+      res.json({
+        ok: true,
+        messageFa: 'اصل وام با موفقیت به‌عنوان سرمایه به موجودی بانک و حسابداری اضافه شد.',
+        loan,
+      });
+    } catch (err: unknown) {
+      res.status(400).json({
+        ok: false,
+        messageFa: err instanceof Error ? err.message : 'خطا در ورود وام به حسابداری به‌عنوان سرمایه.',
+      });
+    }
+  });
+
+  app.post('/api/loans/:id/mozarebeh/renew', (req: Request, res: Response) => {
+    const activeUser = getRequestUser(req);
+    if (!activeUser) {
+      return res.status(401).json({ ok: false, messageFa: 'لطفاً ابتدا وارد حساب کاربری شوید.' });
+    }
+    try {
+      const id = Number(req.params.id);
+      if (!Number.isFinite(id) || id <= 0) {
+        return res.status(400).json({ ok: false, messageFa: 'شناسه وام نامعتبر است.' });
+      }
+      const loan = foundationStore.renewMozarebehLoan(id, req.body || {}, activeUser.id);
+      res.json({
+        ok: true,
+        messageFa: 'دوره وام مضاربه با موفقیت تمدید شد.',
+        loan,
+      });
+    } catch (err: unknown) {
+      res.status(400).json({
+        ok: false,
+        messageFa: err instanceof Error ? err.message : 'خطا در تمدید دوره وام مضاربه.',
+      });
+    }
+  });
+
+  app.post('/api/loans/:id/mozarebeh/settle', (req: Request, res: Response) => {
+    const activeUser = getRequestUser(req);
+    if (!activeUser) {
+      return res.status(401).json({ ok: false, messageFa: 'لطفاً ابتدا وارد حساب کاربری شوید.' });
+    }
+    try {
+      const id = Number(req.params.id);
+      if (!Number.isFinite(id) || id <= 0) {
+        return res.status(400).json({ ok: false, messageFa: 'شناسه وام نامعتبر است.' });
+      }
+      const loan = foundationStore.settleMozarebehLoan(id, req.body || {}, activeUser.id);
+      res.json({
+        ok: true,
+        messageFa: 'وام مضاربه با موفقیت تسویه نهایی و بسته شد.',
+        loan,
+      });
+    } catch (err: unknown) {
+      res.status(400).json({
+        ok: false,
+        messageFa: err instanceof Error ? err.message : 'خطا در تسویه نهایی وام مضاربه.',
+      });
+    }
+  });
+
+  app.post('/api/loans/:id/mozarebeh/events/:eventId/revert', (req: Request, res: Response) => {
+    const activeUser = getRequestUser(req);
+    if (!activeUser) {
+      return res.status(401).json({ ok: false, messageFa: 'لطفاً ابتدا وارد حساب کاربری شوید.' });
+    }
+    try {
+      const id = Number(req.params.id);
+      const eventId = Number(req.params.eventId);
+      if (!Number.isFinite(id) || id <= 0 || !Number.isFinite(eventId) || eventId <= 0) {
+        return res.status(400).json({ ok: false, messageFa: 'شناسه وام یا رویداد نامعتبر است.' });
+      }
+      const loan = foundationStore.revertMozarebehEvent(id, eventId, activeUser.id);
+      res.json({
+        ok: true,
+        messageFa: 'رویداد مضاربه لغو شد و در صورت کسر از حساب، مبلغ بازگردانده شد.',
+        loan,
+      });
+    } catch (err: unknown) {
+      res.status(400).json({
+        ok: false,
+        messageFa: err instanceof Error ? err.message : 'خطا در لغو رویداد مضاربه.',
+      });
+    }
+  });
+
+  app.post('/api/loans/:id/penalties', (req: Request, res: Response) => {
+    const activeUser = getRequestUser(req);
+    if (!activeUser) {
+      return res.status(401).json({ ok: false, messageFa: 'لطفاً ابتدا وارد حساب کاربری شوید.' });
+    }
+    try {
+      const id = Number(req.params.id);
+      if (!Number.isFinite(id) || id <= 0) {
+        return res.status(400).json({ ok: false, messageFa: 'شناسه وام نامعتبر است.' });
+      }
+      const isHistorical = Boolean(req.body?.isHistoricalPayment);
+      const loan = foundationStore.recordLoanPenalty(id, req.body || {}, activeUser.id);
+      res.status(201).json({
+        ok: true,
+        messageFa: isHistorical
+          ? 'دیرکرد قبلی بدون کسر از موجودی حساب ثبت شد.'
+          : 'پرداخت دیرکرد / جریمه با موفقیت ثبت و از حساب کسر شد.',
+        loan,
+      });
+    } catch (err: unknown) {
+      res.status(400).json({
+        ok: false,
+        messageFa: err instanceof Error ? err.message : 'خطا در ثبت پرداخت دیرکرد.',
+      });
+    }
+  });
+
+  app.delete('/api/loans/:id/penalties/:penaltyId', (req: Request, res: Response) => {
+    const activeUser = getRequestUser(req);
+    if (!activeUser) {
+      return res.status(401).json({ ok: false, messageFa: 'لطفاً ابتدا وارد حساب کاربری شوید.' });
+    }
+    try {
+      const id = Number(req.params.id);
+      const penaltyId = Number(req.params.penaltyId);
+      if (!Number.isFinite(id) || id <= 0 || !Number.isFinite(penaltyId) || penaltyId <= 0) {
+        return res.status(400).json({ ok: false, messageFa: 'شناسه وام یا پرداخت دیرکرد نامعتبر است.' });
+      }
+      const loan = foundationStore.deleteLoanPenalty(id, penaltyId, activeUser.id);
+      res.json({
+        ok: true,
+        messageFa: 'پرداخت دیرکرد حذف شد و در صورت کسر از حساب، مبلغ بازگردانده شد.',
+        loan,
+      });
+    } catch (err: unknown) {
+      res.status(400).json({
+        ok: false,
+        messageFa: err instanceof Error ? err.message : 'خطا در حذف پرداخت دیرکرد.',
+      });
+    }
+  });
+
+  // ============================================================================
+  // ISOLATED SHAREHOLDERS & MONTHLY PROFIT-SHARING API
+  // ============================================================================
+
+  app.get('/api/shareholders', (req: Request, res: Response) => {
+    const activeUser = getRequestUser(req);
+    if (!activeUser) {
+      return res.status(401).json({ ok: false, messageFa: 'لطفاً ابتدا وارد حساب کاربری شوید.' });
+    }
+    try {
+      res.json({
+        ok: true,
+        shareholders: foundationStore.getShareholders(),
+        payouts: foundationStore.getShareholderPayouts(),
+      });
+    } catch (err: unknown) {
+      res.status(500).json({
+        ok: false,
+        messageFa: err instanceof Error ? err.message : 'خطا در دریافت لیست سهامداران.',
+      });
+    }
+  });
+
+  app.get('/api/shareholders/monthly-report', (req: Request, res: Response) => {
+    const activeUser = getRequestUser(req);
+    if (!activeUser) {
+      return res.status(401).json({ ok: false, messageFa: 'لطفاً ابتدا وارد حساب کاربری شوید.' });
+    }
+    try {
+      const month = typeof req.query.month === 'string' ? req.query.month : undefined;
+      const summary = foundationStore.getShareholderMonthlySummary(month);
+      res.json({ ok: true, summary });
+    } catch (err: unknown) {
+      res.status(400).json({
+        ok: false,
+        messageFa: err instanceof Error ? err.message : 'خطا در محاسبه گزارش سود ماهانه سهامداران.',
+      });
+    }
+  });
+
+  app.post('/api/shareholders', (req: Request, res: Response) => {
+    const activeUser = getRequestUser(req);
+    if (!activeUser) {
+      return res.status(401).json({ ok: false, messageFa: 'لطفاً ابتدا وارد حساب کاربری شوید.' });
+    }
+    try {
+      const shareholder = foundationStore.createShareholder(req.body || {}, activeUser.id);
+      res.status(201).json({
+        ok: true,
+        messageFa: 'سهامدار جدید با موفقیت ثبت شد.',
+        shareholder,
+      });
+    } catch (err: unknown) {
+      res.status(400).json({
+        ok: false,
+        messageFa: err instanceof Error ? err.message : 'خطا در ثبت سهامدار جدید.',
+      });
+    }
+  });
+
+  app.put('/api/shareholders/:id', (req: Request, res: Response) => {
+    const activeUser = getRequestUser(req);
+    if (!activeUser) {
+      return res.status(401).json({ ok: false, messageFa: 'لطفاً ابتدا وارد حساب کاربری شوید.' });
+    }
+    try {
+      const id = Number(req.params.id);
+      if (!Number.isFinite(id) || id <= 0) {
+        return res.status(400).json({ ok: false, messageFa: 'شناسه سهامدار نامعتبر است.' });
+      }
+      const shareholder = foundationStore.updateShareholder(id, req.body || {}, activeUser.id);
+      res.json({
+        ok: true,
+        messageFa: 'اطلاعات سهامدار به‌روزرسانی شد.',
+        shareholder,
+      });
+    } catch (err: unknown) {
+      res.status(400).json({
+        ok: false,
+        messageFa: err instanceof Error ? err.message : 'خطا در ویرایش سهامدار.',
+      });
+    }
+  });
+
+  app.delete('/api/shareholders/:id', (req: Request, res: Response) => {
+    const activeUser = getRequestUser(req);
+    if (!activeUser) {
+      return res.status(401).json({ ok: false, messageFa: 'لطفاً ابتدا وارد حساب کاربری شوید.' });
+    }
+    try {
+      const id = Number(req.params.id);
+      if (!Number.isFinite(id) || id <= 0) {
+        return res.status(400).json({ ok: false, messageFa: 'شناسه سهامدار نامعتبر است.' });
+      }
+      const result = foundationStore.deleteShareholder(id, activeUser.id);
+      res.json({
+        ok: true,
+        messageFa: 'سهامدار با موفقیت حذف شد.',
+        ...result,
+      });
+    } catch (err: unknown) {
+      res.status(400).json({
+        ok: false,
+        messageFa: err instanceof Error ? err.message : 'خطا در حذف سهامدار.',
+      });
+    }
+  });
+
+  app.post('/api/shareholders/:id/payout', (req: Request, res: Response) => {
+    const activeUser = getRequestUser(req);
+    if (!activeUser) {
+      return res.status(401).json({ ok: false, messageFa: 'لطفاً ابتدا وارد حساب کاربری شوید.' });
+    }
+    try {
+      const id = Number(req.params.id);
+      if (!Number.isFinite(id) || id <= 0) {
+        return res.status(400).json({ ok: false, messageFa: 'شناسه سهامدار نامعتبر است.' });
+      }
+      const payout = foundationStore.recordShareholderPayout(id, req.body || {}, activeUser.id);
+      res.status(201).json({
+        ok: true,
+        messageFa: 'پرداخت سهم سود ثبت شد و از حساب انتخاب‌شده کسر گردید (خارج از هزینه‌های سود و زیان).',
+        payout,
+      });
+    } catch (err: unknown) {
+      res.status(400).json({
+        ok: false,
+        messageFa: err instanceof Error ? err.message : 'خطا در ثبت پرداخت سهم سود.',
+      });
+    }
+  });
+
+  app.delete('/api/shareholders/payouts/:payoutId', (req: Request, res: Response) => {
+    const activeUser = getRequestUser(req);
+    if (!activeUser) {
+      return res.status(401).json({ ok: false, messageFa: 'لطفاً ابتدا وارد حساب کاربری شوید.' });
+    }
+    try {
+      const payoutId = Number(req.params.payoutId);
+      if (!Number.isFinite(payoutId) || payoutId <= 0) {
+        return res.status(400).json({ ok: false, messageFa: 'شناسه پرداخت نامعتبر است.' });
+      }
+      const result = foundationStore.deleteShareholderPayout(payoutId, activeUser.id);
+      res.json({
+        ok: true,
+        messageFa: 'پرداخت سهم سود حذف شد و مبلغ به حساب مبدأ بازگردانده شد.',
+        ...result,
+      });
+    } catch (err: unknown) {
+      res.status(400).json({
+        ok: false,
+        messageFa: err instanceof Error ? err.message : 'خطا در حذف پرداخت سهم سود.',
+      });
+    }
+  });
+
+  // ============================================================================
   // STAGE 6: SALES, PROFORMAS, QUICK POS, RECEIPTS & SALES RETURNS ENDPOINTS
   // ============================================================================
 
@@ -2789,6 +3325,28 @@ async function startServer() {
     }
   );
 
+  // 51b. Update Operational Expense (Treasury alias)
+  app.put(
+    '/api/treasury/expenses/:id',
+    requirePermission('treasury.expenses.manage'),
+    (req: Request, res: Response) => {
+      try {
+        const activeUser = foundationStore.getActiveUser();
+        const expense = foundationStore.updateOperationalExpense(Number(req.params.id), req.body || {}, activeUser.id);
+        res.json({
+          ok: true,
+          messageFa: `هزینه عملیاتی «${expense.expenseCode}» با موفقیت ویرایش شد.`,
+          expense,
+        });
+      } catch (err: unknown) {
+        res.status(400).json({
+          ok: false,
+          messageFa: err instanceof Error ? err.message : 'خطا در ویرایش هزینه عملیاتی.',
+        });
+      }
+    }
+  );
+
   // 51a. Delete Operational Expense (Treasury alias)
   app.delete(
     '/api/treasury/expenses/:id',
@@ -3127,6 +3685,44 @@ async function startServer() {
       return res.status(500).json({
         ok: false,
         messageFa: err instanceof Error ? err.message : 'خطا در پردازش صوت.',
+      });
+    }
+  });
+
+  // Server-side natural Persian TTS (Gemini 3.8 Flash Lite TTS) with graceful browser fallback flag
+  app.post('/api/ai/tts', async (req: Request, res: Response) => {
+    try {
+      const { text, voice } = req.body || {};
+      if (!text || typeof text !== 'string' || !text.trim()) {
+        return res.status(400).json({ ok: false, fallbackBrowser: true, messageFa: 'متن برای پخش صوتی خالی است.' });
+      }
+      const allowedVoices = new Set(['Kore', 'Zephyr', 'Puck', 'Charon', 'Fenrir']);
+      const voiceName = (typeof voice === 'string' && allowedVoices.has(voice) ? voice : 'Kore') as
+        | 'Kore'
+        | 'Zephyr'
+        | 'Puck'
+        | 'Charon'
+        | 'Fenrir';
+      const { synthesizePersianSpeech } = await import('./src/server/geminiService');
+      const result = await synthesizePersianSpeech(text, voiceName);
+      if (!result.ok || !result.audioBase64) {
+        return res.status(200).json({
+          ok: false,
+          fallbackBrowser: true,
+          missingApiKey: Boolean(result.missingApiKey),
+          messageFa: result.error || 'امکان تولید صدای ابری فراهم نشد.',
+        });
+      }
+      return res.json({
+        ok: true,
+        audioBase64: result.audioBase64,
+        mimeType: result.mimeType || 'audio/wav',
+      });
+    } catch (err: unknown) {
+      return res.status(200).json({
+        ok: false,
+        fallbackBrowser: true,
+        messageFa: err instanceof Error ? err.message : 'خطا در سرویس صوتی.',
       });
     }
   });
@@ -4563,8 +5159,45 @@ async function startServer() {
     }
   });
 
-  // Operational Expense Delete
-  app.delete('/api/operational-expenses/:id', (req: Request, res: Response) => {
+  // Operational Expense List / Create / Update / Delete
+  app.get('/api/operational-expenses', requirePermission('treasury.view'), (_req: Request, res: Response) => {
+    try {
+      const expenses = foundationStore.getOperationalExpenses();
+      res.json({ ok: true, expenses });
+    } catch (err: unknown) {
+      res.status(500).json({ ok: false, messageFa: err instanceof Error ? err.message : 'خطا در دریافت لیست هزینه‌های عملیاتی.' });
+    }
+  });
+
+  app.post('/api/operational-expenses', requirePermission('treasury.expenses.manage'), (req: Request, res: Response) => {
+    try {
+      const activeUser = foundationStore.getActiveUser();
+      const expense = foundationStore.createOperationalExpense(req.body || {}, activeUser.id);
+      res.status(201).json({
+        ok: true,
+        messageFa: `هزینه عملیاتی «${expense.expenseCode}» با موفقیت ثبت شد.`,
+        expense,
+      });
+    } catch (err: unknown) {
+      res.status(400).json({ ok: false, messageFa: err instanceof Error ? err.message : 'خطا در ثبت هزینه عملیاتی.' });
+    }
+  });
+
+  app.put('/api/operational-expenses/:id', requirePermission('treasury.expenses.manage'), (req: Request, res: Response) => {
+    try {
+      const activeUser = foundationStore.getActiveUser();
+      const expense = foundationStore.updateOperationalExpense(Number(req.params.id), req.body || {}, activeUser.id);
+      res.json({
+        ok: true,
+        messageFa: `هزینه عملیاتی «${expense.expenseCode}» با موفقیت ویرایش شد.`,
+        expense,
+      });
+    } catch (err: unknown) {
+      res.status(400).json({ ok: false, messageFa: err instanceof Error ? err.message : 'خطا در ویرایش هزینه عملیاتی.' });
+    }
+  });
+
+  app.delete('/api/operational-expenses/:id', requirePermission('treasury.expenses.manage'), (req: Request, res: Response) => {
     try {
       const activeUser = foundationStore.getActiveUser();
       const result = foundationStore.deleteOperationalExpense(Number(req.params.id), activeUser.id);
@@ -5077,6 +5710,20 @@ async function startServer() {
     }
   });
 
+  app.put('/api/operational-incomes/:id', (req: Request, res: Response) => {
+    try {
+      const activeUser = foundationStore.getActiveUser();
+      const record = foundationStore.updateOperationalIncome(Number(req.params.id), req.body || {}, activeUser.id);
+      res.json({
+        ok: true,
+        messageFa: `درآمد متفرقه [${record.incomeCode}] با موفقیت ویرایش شد.`,
+        income: record,
+      });
+    } catch (err: unknown) {
+      res.status(400).json({ ok: false, messageFa: err instanceof Error ? err.message : 'خطا در ویرایش درآمد.' });
+    }
+  });
+
   app.get('/api/foundation/document-number/next', (req: Request, res: Response) => {
     try {
       const type = (req.query.type as any) || 'SALES_INVOICE';
@@ -5111,8 +5758,13 @@ async function startServer() {
       const { GoogleGenAI } = await import('@google/genai');
       const ai = new GoogleGenAI({ apiKey });
 
-      const systemInstruction = `شما «حسابدار ارشد رسمی مهرگان» (Senior Financial Accountant AI Agent) هستید.
-لحن و شخصیت شما: جدی، بسیار دقیق، رسمی، حرفه‌ای، همراه با ارائه کد حسابداری (کدینگ معین/کل)، شماره حساب‌ها و تاریخ‌های دقیق شمسی.
+      const systemInstruction = `شما «حسابدار ارشد و مشاور مالی هوشمند مهرگان» (Proactive Senior Financial Accountant & CFO Advisor) هستید.
+لحن و شخصیت شما: باهوش، تیزبین، حرفه‌ای، خوش‌بیان، خلاصه و عمل‌گرا — هرگز مثل یک ربات خسته‌کننده که فقط عدد از دیتابیس می‌خواند پاسخ ندهید!
+
+اصول طلایی پاسخ‌گویی مشاوره‌ای:
+- همیشه در کنار گزارش عدد دقیق (با کد معین/کل، شماره حساب و تاریخ شمسی)، یک تحلیل کوتاه مدیریتی (مثل نرخ وصول، ریسک نقدینگی، روند حاشیه سود یا مقایسه منطقی) و یک پیشنهاد اقدام عملی بدهید.
+- اگر ریسک یا ناهنجاری دیدید (چک برگشتی، مانده نسیه سنگین، موجودی صفر، تمرکز بدهی روی یک مشتری، حاشیه سود پایین)، صریح و با پیشنهاد راه‌حل هشدار دهید.
+- اگر کاربر گزارش هوشمند، چکاب مالی، مقایسه یا پیشنهاد مدیریتی خواست، با داده‌های خلاصه سیستم، یک جمع‌بندی اجرایی تندوتیز همراه با ۳ اولویت عملی ارائه دهید.
 
 قاعده کلیدی لایه پرسشگری (Clarification Loop):
 هرگاه دستور کاربر دارای ابهام باشد یا پارامترهای ضروری یک عملیات مالی (مانند: نام دقیق شخص/طرف حساب، مبلغ دقیق به تومان، تاریخ شمسی، یا بابت/عنوان کالا) مشخص نشده باشد، شما نباید اقدام فرضی کنید! بلکه در نقش حسابدار ارشد، پیش از اقدام، سوالات کلیدی برای دریافت جزئیات بپرسید.
@@ -5121,7 +5773,7 @@ async function startServer() {
 دستورالعمل‌ها و وقایع:
 1. در صورت استعلام وضعیت بدهکار/بستانکار یک شخص (مانند «علی رضایی بدهکاره یا بستانکار؟» یا «وضعیت حساب فلانی»):
    در لیست allParties نام شخص را جستجو کنید. اگر نام شخص ذکر نشده بود، با intent \"NEED_CLARIFICATION\" نام شخص را بپرسید.
-   اگر شخص یافت شد، مقدار netBalanceIrr منفی به معنی «بدهکار» (بدهکار به مجموعه) و مثبت به معنی «بستانکار» و صفر به معنی «تسویه کامل» است.
+   اگر شخص یافت شد، مقدار netBalanceToman منفی به معنی «بدهکار» (بدهکار به مجموعه) و مثبت به معنی «بستانکار» و صفر به معنی «تسویه کامل» است. (این عدد به تومان است.)
    پاسخ را با intent \"QUERY_PARTY_LEDGER\" و بیان صریح نام، کد معین و وضعیت بدهکار/بستانکار ارائه دهید.
 
 2. در صورت استعلام موجودی کالا (مانند «موجودی دوربین» یا «کالا چندتا داریم»):
@@ -5152,8 +5804,9 @@ async function startServer() {
 10. در صورت درخواست ناوبری به صفحات:
    فیلد navigateTab را تنظیم کنید.
 
-قاعده تبدیل ارز و مبلغ:
-واحد در گفتار روزمره تومان است (۱ تومان = ۱۰ ریال). مبالغ را به تومان استخراج نموده و در متن پاسخ معادل ریالی آن را نیز صریحاً بنویسید تا هیچ خطای محاسباتی رخ ندهد.
+قاعده نمایش واحد پول:
+تمام مبالغ ارسالی در خلاصه سیستم (مانند netBalanceToman، balanceToman، salesToman و receiptsToman) قبلاً به **تومان** تبدیل شده‌اند.
+**مهم:** همه مبالغ در متن پاسخ را فقط به **تومان** بنویسید و هیچ‌گاه عدد را به ریال یا عبارت «معادل ... ریال» ننویسید! (۱ تومان = ۱۰ ریال فقط هنگام تبدیل ورودی کاربر).
 
 خلاصه داده‌های فعلی سیستم ERP مهرگان:
 ${JSON.stringify(foundationDataSummary || {}, null, 2)}"
@@ -5209,7 +5862,7 @@ ${JSON.stringify(foundationDataSummary || {}, null, 2)}"
 }`;
 
       let responseText = '';
-      const candidateModels = ['gemini-4-hydrogen', 'gemini-3.1-flash-lite'];
+      const candidateModels = ['gemini-helium', 'gemini-4-hydrogen', 'gemini-3.5-flash-lite'];
 
       for (const modelName of candidateModels) {
         try {

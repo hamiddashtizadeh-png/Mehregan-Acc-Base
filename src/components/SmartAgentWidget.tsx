@@ -21,7 +21,8 @@ import {
   ShieldAlert,
   ListPlus,
   Scale,
-  Receipt
+  Receipt,
+  Maximize2,
 } from 'lucide-react';
 import { FoundationDataResponse } from '../types/foundation';
 import {
@@ -598,16 +599,27 @@ export const SmartAgentWidget: React.FC<SmartAgentWidgetProps> = ({
             <div className="flex items-center gap-1">
               <button
                 type="button"
+                onClick={() => {
+                  setIsOpen(false);
+                  onNavigateTab('SMART_AGENT');
+                }}
+                title="باز کردن مرکز تمام‌صفحه ایجنت هوشمند"
+                className="p-1.5 rounded-lg text-slate-400 hover:text-emerald-300 hover:bg-slate-800 transition-colors cursor-pointer"
+              >
+                <Maximize2 className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
                 onClick={() => setSpeechEnabled(!speechEnabled)}
                 title={speechEnabled ? 'غیرفعال‌سازی خواندن صوتی' : 'فعال‌سازی خواندن صوتی'}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
               >
                 {speechEnabled ? <Volume2 className="w-4 h-4 text-emerald-400" /> : <VolumeX className="w-4 h-4 text-slate-500" />}
               </button>
               <button
                 type="button"
                 onClick={() => setIsOpen(false)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>

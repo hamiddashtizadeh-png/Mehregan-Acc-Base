@@ -43,6 +43,7 @@ import {
   ClipboardPaste,
 } from 'lucide-react';
 import { exportToExcel, exportToPdf } from '../utils/exportUtils';
+import { InvoiceTabsBar, InvoiceTabChip } from './InvoiceTabsBar';
 import {
   exportSalesInvoicesForTransfer,
   downloadSalesExcelTemplate,
@@ -57,8 +58,17 @@ import {
   displayAmountToIrr,
   formatIrrDisplay,
 } from '../utils/currencyUtils';
-import { getTodayJalali, diffJalaliDays } from '../utils/jalaliDate';
-import { printHtmlContent, downloadInvoiceHtml } from '../utils/printUtils';
+import { getTodayJalali, diffJalaliDays, normalizeJalaliDateString } from '../utils/jalaliDate';
+import {
+  ItemPriceHistoryContextMenu,
+  ItemPriceHistoryMenuState,
+} from './shared/ItemPriceHistoryContextMenu';
+import {
+  printHtmlContent,
+  downloadInvoiceHtml,
+  buildPrintHeaderHtml,
+  buildPrintFooterHtml,
+} from '../utils/printUtils';
 import {
   buildBankInfoPrintHtml,
   escapePrintHtml,
@@ -68,6 +78,14 @@ import { QuickMasterModal, QuickAddButton, QuickMasterType } from './QuickMaster
 import { PriceInput } from './PriceInput';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 import { GoldDualLedgerView } from './GoldDualLedgerView';
+import {
+  PARTY_ACTION_EVENT,
+  PartyActionPayload,
+  consumePendingPartyAction,
+  OPEN_PARTY_PROFILE_EVENT,
+} from '../utils/partyActionBridge';
+import { WorkspaceTab } from './layout/types';
+import { ReturnToPartyBanner } from './shared/ReturnToPartyBanner';
 import { MehreganTiandyPrintLogo, getMehreganTiandyLogoHtml } from './MehreganTiandyPrintLogo';
 import {
   FoundationDataResponse,
@@ -120,6 +138,7 @@ function createEmptySplitPayment(): SalesSplitPaymentPayload {
 interface SalesManagementViewProps {
   foundationData: FoundationDataResponse;
   onRefresh: () => void;
+  onNavigateTab?: (tab: WorkspaceTab) => void;
 }
 
 type SalesSubTab = 'QUICK_POS' | 'INVOICES' | 'PROFORMAS' | 'RETURNS' | 'GOLD_COLLEAGUE';
@@ -146,6 +165,7 @@ interface CartLine {
 export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
   foundationData,
   onRefresh,
+  onNavigateTab,
 }) => {
   const displayCurrency = getDisplayCurrencyMode(foundationData.settings);
   const currLabel = getCurrencyLabel(displayCurrency);
@@ -317,12 +337,25 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
   const [posTrackingRef, setPosTrackingRef] = useState('');
   const [posNotes, setPosNotes] = useState('');
   const [posDateJalali, setPosDateJalali] = useState<string>(() => getTodayJalali());
+  const [posSalespersonId, setPosSalespersonId] = useState<number | null>(null);
   const [isSubmittingPos, setIsSubmittingPos] = useState(false);
   const [splitPaymentEnabled, setSplitPaymentEnabled] = useState(false);
   const [splitPaymentValue, setSplitPaymentValue] = useState<SalesSplitPaymentPayload>(() =>
     createEmptySplitPayment()
   );
   const [showSmartPasteModal, setShowSmartPasteModal] = useState(false);
+  const [smartPasteInitialText, setSmartPasteInitialText] = useState<string>('');
+  const [showPaymentConfirmModal, setShowPaymentConfirmModal] = useState(false);
+  const [priceHistoryMenu, setPriceHistoryMenu] = useState<ItemPriceHistoryMenuState | null>(null);
+  const openItemPriceHistoryMenu = (e: React.MouseEvent, itemId: number) => {
+    if (!itemId || itemId <= 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    setPriceHistoryMenu({ itemId, x: e.clientX, y: e.clientY });
+  };
+  const salesInvoicesRef = useRef(salesInvoices);
+  salesInvoicesRef.current = salesInvoices;
+  const lastEditLoadedTotalRef = useRef<number | null>(null);
   const [parkedCarts, setParkedCarts] = useState<ParkedPosCart[]>(() => {
     if (typeof window === 'undefined') return [];
     try {
@@ -643,10 +676,17 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
       skipAutoPaidSyncRef.current = false;
       return;
     }
+    if (editingSalesInvoice) {
+      return;
+    }
+    if (lastEditLoadedTotalRef.current !== null && lastEditLoadedTotalRef.current === cartTotalPayable) {
+      return;
+    }
+    lastEditLoadedTotalRef.current = null;
     if (paymentMethod !== 'CREDIT') {
       setPosPaidAmount(cartTotalPayable);
     }
-  }, [cartTotalPayable, paymentMethod]);
+  }, [cartTotalPayable, paymentMethod, editingSalesInvoice]);
 
   const normalizeSalesSearchToken = (text: string) => {
     const faDigits = '۰۱۲۳۴۵۶۷۸۹';
@@ -817,6 +857,7 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
     setPosNotes('');
     setPosTrackingRef('');
     setPosDateJalali(getTodayJalali());
+    setPosSalespersonId(null);
     setSplitPaymentEnabled(false);
     setSplitPaymentValue(createEmptySplitPayment());
   };
@@ -916,6 +957,244 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
       });
     }
   };
+
+  // --------------------------------------------------------------------------
+  // CONCURRENT MULTI-TAB SALES INVOICES (ثبت چند فاکتور فروش هم‌زمان)
+  // --------------------------------------------------------------------------
+  interface SalesInvoiceDraftTab {
+    id: string;
+    seq: number;
+    customerId: number;
+    warehouseId: number;
+    dateJalali: string;
+    lines: CartLine[];
+    paymentMethod: SalesPaymentMethod;
+    paidAmountIrr: number;
+    terminalName: string;
+    trackingRef: string;
+    notes: string;
+    splitPaymentEnabled: boolean;
+    splitPaymentValue: SalesSplitPaymentPayload;
+    mergedServiceTicketIds: number[];
+    mergedInstallationJobIds: number[];
+    editingSalesInvoice: {
+      id: number;
+      invoiceNumber: string;
+      dateJalali?: string;
+      dueDateJalali?: string;
+      saleType?: 'STANDARD_SALE' | 'QUICK_POS_SALE' | 'PROFORMA_CONVERTED';
+    } | null;
+  }
+
+  const SALES_TABS_STORAGE_KEY = 'mehregan_sales_invoice_tabs_v1';
+
+  const makeBlankSalesTab = (seq: number): SalesInvoiceDraftTab => ({
+    id: `stab-${Date.now()}-${seq}-${Math.random().toString(36).slice(2, 5)}`,
+    seq,
+    customerId: walkInCustomer?.id || 1,
+    warehouseId: warehouses[0]?.id || 1,
+    dateJalali: getTodayJalali(),
+    lines: [],
+    paymentMethod: 'POS',
+    paidAmountIrr: 0,
+    terminalName: 'کارتخوان مرکزی صندوق',
+    trackingRef: '',
+    notes: '',
+    splitPaymentEnabled: false,
+    splitPaymentValue: createEmptySplitPayment(),
+    mergedServiceTicketIds: [],
+    mergedInstallationJobIds: [],
+    editingSalesInvoice: null,
+  });
+
+  const [salesInvoiceTabs, setSalesInvoiceTabs] = useState<SalesInvoiceDraftTab[]>(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const raw = window.localStorage.getItem(SALES_TABS_STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed?.tabs) && parsed.tabs.length > 0) {
+            return parsed.tabs as SalesInvoiceDraftTab[];
+          }
+        }
+      } catch {
+        // ignore invalid cache
+      }
+    }
+    return [makeBlankSalesTab(1)];
+  });
+
+  const [activeSalesTabId, setActiveSalesTabId] = useState<string>(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const raw = window.localStorage.getItem(SALES_TABS_STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (typeof parsed?.activeTabId === 'string') return parsed.activeTabId;
+        }
+      } catch {
+        // ignore
+      }
+    }
+    return salesInvoiceTabs[0]?.id || 'stab-init';
+  });
+
+  const salesTabsHydratedRef = useRef(false);
+
+  const captureCurrentSalesTabFields = (existing: SalesInvoiceDraftTab): SalesInvoiceDraftTab => ({
+    ...existing,
+    customerId: posCustomerId,
+    warehouseId: posWarehouseId,
+    dateJalali: posDateJalali || getTodayJalali(),
+    lines: cartLines.map((l) => ({ ...l, selectedSerials: [...(l.selectedSerials || [])] })),
+    paymentMethod,
+    paidAmountIrr: posPaidAmount,
+    terminalName: posTerminalName,
+    trackingRef: posTrackingRef,
+    notes: posNotes,
+    splitPaymentEnabled,
+    splitPaymentValue,
+    mergedServiceTicketIds: [...mergedServiceTicketIds],
+    mergedInstallationJobIds: [...mergedInstallationJobIds],
+    editingSalesInvoice: editingSalesInvoice ? { ...editingSalesInvoice } : null,
+  });
+
+  const applySalesTabToForm = (tab: SalesInvoiceDraftTab) => {
+    skipAutoPaidSyncRef.current = true;
+    lastEditLoadedTotalRef.current = tab.editingSalesInvoice
+      ? tab.lines.reduce((s, l) => s + (Number(l.quantity) || 0) * (Number(l.unitPriceIrr) || 0) - (Number(l.discountIrr) || 0) + (Number(l.vatAmountIrr) || 0), 0)
+      : null;
+    setEditingSalesInvoice(tab.editingSalesInvoice ? { ...tab.editingSalesInvoice } : null);
+    setPosCustomerId(tab.customerId || walkInCustomer?.id || 1);
+    setPosWarehouseId(tab.warehouseId || warehouses[0]?.id || 1);
+    setPosDateJalali(normalizeJalaliDateString(tab.dateJalali) || getTodayJalali());
+    setCartLines((tab.lines || []).map((l) => ({ ...l, selectedSerials: [...(l.selectedSerials || [])] })));
+    setPaymentMethod(tab.paymentMethod || 'POS');
+    setPosPaidAmount(Number(tab.paidAmountIrr) || 0);
+    setPosTerminalName(tab.terminalName || 'کارتخوان مرکزی صندوق');
+    setPosTrackingRef(tab.trackingRef || '');
+    setPosNotes(tab.notes || '');
+    setSplitPaymentEnabled(Boolean(tab.splitPaymentEnabled));
+    setSplitPaymentValue(tab.splitPaymentValue || createEmptySplitPayment());
+    setMergedServiceTicketIds(tab.mergedServiceTicketIds || []);
+    setMergedInstallationJobIds(tab.mergedInstallationJobIds || []);
+  };
+
+  // Hydrate initial active tab once on mount if it had saved items
+  useEffect(() => {
+    if (salesTabsHydratedRef.current) return;
+    salesTabsHydratedRef.current = true;
+    const initial = salesInvoiceTabs.find((t) => t.id === activeSalesTabId) || salesInvoiceTabs[0];
+    if (initial && (initial.lines.length > 0 || initial.editingSalesInvoice || initial.notes)) {
+      applySalesTabToForm(initial);
+    } else if (initial && initial.id !== activeSalesTabId) {
+      setActiveSalesTabId(initial.id);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Keep active tab snapshot synchronized & persisted to localStorage
+  useEffect(() => {
+    if (!salesTabsHydratedRef.current) return;
+    setSalesInvoiceTabs((prev) => {
+      const idx = prev.findIndex((t) => t.id === activeSalesTabId);
+      if (idx === -1) return prev;
+      const next = [...prev];
+      next[idx] = captureCurrentSalesTabFields(next[idx]);
+      if (typeof window !== 'undefined') {
+        try {
+          window.localStorage.setItem(
+            SALES_TABS_STORAGE_KEY,
+            JSON.stringify({ activeTabId: activeSalesTabId, tabs: next })
+          );
+        } catch {
+          // ignore quota error
+        }
+      }
+      return next;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    posCustomerId,
+    posWarehouseId,
+    posDateJalali,
+    cartLines,
+    paymentMethod,
+    posPaidAmount,
+    posTerminalName,
+    posTrackingRef,
+    posNotes,
+    splitPaymentEnabled,
+    splitPaymentValue,
+    mergedServiceTicketIds,
+    mergedInstallationJobIds,
+    editingSalesInvoice,
+    activeSalesTabId,
+  ]);
+
+  const handleSelectSalesTab = (targetId: string) => {
+    if (targetId === activeSalesTabId) return;
+    const target = salesInvoiceTabs.find((t) => t.id === targetId);
+    if (!target) return;
+    setSalesInvoiceTabs((prev) =>
+      prev.map((t) => (t.id === activeSalesTabId ? captureCurrentSalesTabFields(t) : t))
+    );
+    setActiveSalesTabId(targetId);
+    applySalesTabToForm(target);
+  };
+
+  const handleCreateSalesTab = () => {
+    if (salesInvoiceTabs.length >= 12) return;
+    const maxSeq = salesInvoiceTabs.reduce((m, t) => Math.max(m, t.seq || 1), 0);
+    const newTab = makeBlankSalesTab(maxSeq + 1);
+    setSalesInvoiceTabs((prev) => [
+      ...prev.map((t) => (t.id === activeSalesTabId ? captureCurrentSalesTabFields(t) : t)),
+      newTab,
+    ]);
+    setActiveSalesTabId(newTab.id);
+    applySalesTabToForm(newTab);
+  };
+
+  const handleCloseSalesTab = (tabId: string) => {
+    if (salesInvoiceTabs.length <= 1) {
+      const fresh = makeBlankSalesTab(1);
+      setSalesInvoiceTabs([fresh]);
+      setActiveSalesTabId(fresh.id);
+      applySalesTabToForm(fresh);
+      return;
+    }
+    const idx = salesInvoiceTabs.findIndex((t) => t.id === tabId);
+    const remaining = salesInvoiceTabs.filter((t) => t.id !== tabId);
+    setSalesInvoiceTabs(remaining);
+    if (tabId === activeSalesTabId) {
+      const nextTab = remaining[Math.max(0, idx - 1)] || remaining[0];
+      setActiveSalesTabId(nextTab.id);
+      applySalesTabToForm(nextTab);
+    }
+  };
+
+  const salesTabChips: InvoiceTabChip[] = useMemo(
+    () =>
+      salesInvoiceTabs.map((t) => {
+        const isCurrent = t.id === activeSalesTabId;
+        const lines = isCurrent ? cartLines : t.lines;
+        const editing = isCurrent ? editingSalesInvoice : t.editingSalesInvoice;
+        const custId = isCurrent ? posCustomerId : t.customerId;
+        const custName = customers.find((c) => c.id === custId)?.fullName;
+        const hasNotes = isCurrent ? Boolean(posNotes.trim()) : Boolean(t.notes?.trim());
+        return {
+          id: t.id,
+          label: editing
+            ? `ویرایش ${editing.invoiceNumber}`
+            : `فاکتور فروش ${(t.seq || 1).toLocaleString('fa-IR')}`,
+          subLabel: custName && custName !== 'مشتری عمومی' ? custName : undefined,
+          itemCount: lines.length,
+          isDirty: lines.length > 0 || Boolean(editing) || hasNotes,
+          isEditing: Boolean(editing),
+        };
+      }),
+    [salesInvoiceTabs, activeSalesTabId, cartLines, editingSalesInvoice, posCustomerId, posNotes, customers]
+  );
 
   const handleToggleSplitPayment = () => {
     setSplitPaymentEnabled((prev) => {
@@ -1223,64 +1502,85 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
   }, [sortedActiveItemsByBestSeller, catalogCategoryFilter, catalogSearch]);
 
   const handleStartEditSalesInvoice = (inv: SalesInvoiceRecord) => {
+    const normalizedInvDate = normalizeJalaliDateString(inv.dateJalali, getTodayJalali());
+    const normalizedDueDate = inv.dueDateJalali
+      ? normalizeJalaliDateString(inv.dueDateJalali, normalizedInvDate)
+      : normalizedInvDate;
+    const loadedLines = (inv.lines || []).map((l) => {
+      const itemCatalog = items.find((i) => i.id === l.itemId);
+      return {
+        itemId: l.itemId,
+        itemCode: l.itemCode || itemCatalog?.itemCode || 'ITEM',
+        itemTitleFa: l.itemTitleFa || itemCatalog?.titleFa || 'کالا',
+        unitNameFa: l.unitNameFa || itemCatalog?.unitNameFa || 'عدد',
+        isSerialized: Boolean(itemCatalog?.isSerialized || (l.serialNumbers && l.serialNumbers.length > 0)),
+        quantity: l.quantity,
+        unitPriceIrr: l.unitPriceIrr,
+        discountIrr: l.discountIrr || 0,
+        vatAmountIrr: l.vatAmountIrr || 0,
+        selectedSerials: l.serialNumbers || [],
+        isService: Boolean(l.isService),
+        skipInventoryMovement: Boolean(l.skipInventoryMovement ?? l.isService),
+        installerId: l.installerId || null,
+        installerTitleFa: l.installerTitleFa || null,
+        installerWageIrr: l.installerWageIrr || 0,
+        additionalExpensesIrr: l.additionalExpensesIrr || 0,
+      };
+    });
+    const computedLoadedTotal = loadedLines.reduce(
+      (sum, l) => sum + (l.unitPriceIrr - l.discountIrr) * l.quantity + l.vatAmountIrr,
+      0
+    );
+
     skipAutoPaidSyncRef.current = true;
+    lastEditLoadedTotalRef.current = computedLoadedTotal;
     setEditingSalesInvoice({
       id: inv.id,
       invoiceNumber: inv.invoiceNumber,
-      dateJalali: inv.dateJalali,
-      dueDateJalali: inv.dueDateJalali,
+      dateJalali: normalizedInvDate,
+      dueDateJalali: normalizedDueDate,
       saleType: inv.saleType,
     });
     setPosCustomerId(inv.customerId);
     setPosWarehouseId(inv.sourceWarehouseId);
+    const invPaid = Math.max(0, Number(inv.paidAmountIrr || 0));
+    const invTotal = Math.max(0, Number(inv.totalInvoiceAmountIrr || computedLoadedTotal || 0));
     const inferredMethod: SalesPaymentMethod =
-      inv.paymentDetails?.paymentMethod ||
-      (inv.remainingBalanceIrr > 0 && inv.paidAmountIrr === 0 ? 'CREDIT' : 'POS');
+      invPaid <= 0 && invTotal > 0
+        ? 'CREDIT'
+        : inv.paymentDetails?.paymentMethod || 'POS';
     setPaymentMethod(inferredMethod);
-    setPosPaidAmount(inv.paidAmountIrr || 0);
+    setPosPaidAmount(invPaid);
     setPosTerminalName(inv.paymentDetails?.posTerminalOrBank || 'کارتخوان مرکزی صندوق');
     setPosTrackingRef(inv.paymentDetails?.trackingReference || '');
     setPosNotes(inv.notesFa || '');
-    setPosDateJalali(inv.dateJalali || getTodayJalali());
+    setPosDateJalali(normalizedInvDate);
+    setPosSalespersonId(inv.salespersonId ?? null);
+    if (inv.paymentDetails?.splitPayments) {
+      setSplitPaymentEnabled(true);
+      setSplitPaymentValue({ ...createEmptySplitPayment(), ...inv.paymentDetails.splitPayments });
+    } else {
+      setSplitPaymentEnabled(false);
+      setSplitPaymentValue(createEmptySplitPayment());
+    }
     setMergedServiceTicketIds([]);
     setMergedInstallationJobIds([]);
-    setCartLines(
-      (inv.lines || []).map((l) => {
-        const itemCatalog = items.find((i) => i.id === l.itemId);
-        return {
-          itemId: l.itemId,
-          itemCode: l.itemCode || itemCatalog?.itemCode || 'ITEM',
-          itemTitleFa: l.itemTitleFa || itemCatalog?.titleFa || 'کالا',
-          unitNameFa: l.unitNameFa || itemCatalog?.unitNameFa || 'عدد',
-          isSerialized: Boolean(itemCatalog?.isSerialized || (l.serialNumbers && l.serialNumbers.length > 0)),
-          quantity: l.quantity,
-          unitPriceIrr: l.unitPriceIrr,
-          discountIrr: l.discountIrr || 0,
-          vatAmountIrr: l.vatAmountIrr || 0,
-          selectedSerials: l.serialNumbers || [],
-          isService: Boolean(l.isService),
-          skipInventoryMovement: Boolean(l.skipInventoryMovement ?? l.isService),
-          installerId: l.installerId || null,
-          installerTitleFa: l.installerTitleFa || null,
-          installerWageIrr: l.installerWageIrr || 0,
-          additionalExpensesIrr: l.additionalExpensesIrr || 0,
-        };
-      })
-    );
+    setCartLines(loadedLines);
     setActiveSubTab('QUICK_POS');
     setFeedback({
       type: 'success',
-      message: `اطلاعات فاکتور فروش «${inv.invoiceNumber}» جهت ویرایش در فرم فروش بارگذاری شد.`,
+      message: `اطلاعات و تاریخ (${normalizedInvDate}) فاکتور فروش «${inv.invoiceNumber}» جهت ویرایش بارگذاری شد.`,
     });
   };
 
   const handleCancelEditSalesInvoice = () => {
+    lastEditLoadedTotalRef.current = null;
     setEditingSalesInvoice(null);
     resetActiveCartState();
   };
 
-  // Submit Quick POS Sale (Create or Update)
-  const handleCheckoutQuickPos = async () => {
+  // Validate Quick POS Sale before opening Payment Method Confirmation Modal
+  const handleCheckoutQuickPos = (skipConfirmModal = false) => {
     if (cartLines.length === 0) {
       setFeedback({ type: 'error', message: 'سبد فروش سریع خالی است.' });
       return;
@@ -1296,6 +1596,17 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
         return;
       }
     }
+
+    if (skipConfirmModal !== true) {
+      setShowPaymentConfirmModal(true);
+      return;
+    }
+    void executeCheckoutQuickPos();
+  };
+
+  // Submit Quick POS Sale (Create or Update)
+  const executeCheckoutQuickPos = async () => {
+    setShowPaymentConfirmModal(false);
 
     const isEditMode = Boolean(editingSalesInvoice);
     const useSplitPayment = !isEditMode && splitPaymentEnabled;
@@ -1327,6 +1638,10 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
           sourceWarehouseId: posWarehouseId,
           dateJalali: posDateJalali || getTodayJalali(),
           dueDateJalali: editingSalesInvoice?.dueDateJalali || posDateJalali || getTodayJalali(),
+          salespersonId: posSalespersonId || null,
+          salespersonNameFa: posSalespersonId
+            ? (foundationData.users || []).find((u) => u.id === posSalespersonId)?.fullName || null
+            : null,
           lines: cartLines.map((l) => ({
             itemId: l.itemId,
             itemTitleFa: l.itemTitleFa,
@@ -1343,7 +1658,7 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
             installerWageIrr: l.installerWageIrr || 0,
             additionalExpensesIrr: l.additionalExpensesIrr || 0,
           })),
-          paidAmountIrr: useSplitPayment ? splitTotalIrr : posPaidAmount,
+          paidAmountIrr: useSplitPayment ? splitTotalIrr : Math.max(0, Number(posPaidAmount) || 0),
           paymentDetails: useSplitPayment
             ? {
                 paymentMethod:
@@ -1364,7 +1679,10 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                 splitPayments: splitPaymentValue,
               }
             : {
-                paymentMethod,
+                paymentMethod:
+                  Math.max(0, Number(posPaidAmount) || 0) <= 0 && cartTotalPayable > 0
+                    ? 'CREDIT'
+                    : paymentMethod,
                 posTerminalOrBank: posTerminalName,
                 trackingReference: posTrackingRef || `POS-${Date.now().toString().slice(-6)}`,
               },
@@ -1654,7 +1972,7 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
 
     const applyOpenEdit = (detail: any) => {
       if (detail?.target !== 'SALES_INVOICE') return;
-      const target = salesInvoices.find(
+      const target = salesInvoicesRef.current.find(
         (inv) =>
           (detail.id && inv.id === Number(detail.id)) ||
           (detail.invoiceNumber && inv.invoiceNumber === detail.invoiceNumber)
@@ -1676,15 +1994,71 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
       }
     };
 
+    const applyDraftConvert = (detail: any) => {
+      if (!detail || detail.draftType !== 'SALE_DRAFT') return;
+      setActiveSubTab('QUICK_POS');
+      if (detail.partyId && Number(detail.partyId) > 0) {
+        setPosCustomerId(Number(detail.partyId));
+      }
+      if (detail.textFa && typeof detail.textFa === 'string') {
+        setPosNotes((prev) =>
+          prev && prev.trim() ? prev : `تبدیل از پیش‌نویس: ${detail.textFa.trim().slice(0, 140)}`
+        );
+        setSmartPasteInitialText(detail.textFa.trim());
+        setShowSmartPasteModal(true);
+      }
+    };
+    const pendingDraftConvert = (window as any).__mehreganPendingDraftConvert;
+    if (
+      pendingDraftConvert?.draftType === 'SALE_DRAFT' &&
+      Date.now() - (pendingDraftConvert.timestamp || 0) < 10000
+    ) {
+      delete (window as any).__mehreganPendingDraftConvert;
+      applyDraftConvert(pendingDraftConvert);
+    }
+    const draftConvertListener = (e: Event) => {
+      const detail = (e as CustomEvent).detail;
+      if (detail?.draftType === 'SALE_DRAFT') {
+        if ((window as any).__mehreganPendingDraftConvert) {
+          delete (window as any).__mehreganPendingDraftConvert;
+        }
+        applyDraftConvert(detail);
+      }
+    };
+
+    const applyPartyAction = (detail: PartyActionPayload | null) => {
+      if (!detail || detail.action !== 'SALE') return;
+      setActiveSubTab('QUICK_POS');
+      if (detail.partyId > 0) {
+        setPosCustomerId(Number(detail.partyId));
+      }
+      setFeedback({
+        type: 'success',
+        message: `فاکتور فروش برای «${detail.partyNameFa}» آماده ثبت است.`,
+      });
+    };
+    const pendingPartySale = consumePendingPartyAction(['SALE']);
+    if (pendingPartySale) {
+      applyPartyAction(pendingPartySale);
+    }
+    const partySaleListener = (e: Event) => {
+      const consumed = consumePendingPartyAction(['SALE']);
+      applyPartyAction(consumed || ((e as CustomEvent<PartyActionPayload>).detail ?? null));
+    };
+
     window.addEventListener('mehregan:voice-sales-invoice', salesListener);
     window.addEventListener('mehregan:voice-subtab', subTabListener);
     window.addEventListener('mehregan:document-committed', docCommitListener);
     window.addEventListener('mehregan:open-edit-doc', openEditListener);
+    window.addEventListener('mehregan:convert-draft', draftConvertListener);
+    window.addEventListener(PARTY_ACTION_EVENT, partySaleListener);
     return () => {
       window.removeEventListener('mehregan:voice-sales-invoice', salesListener);
       window.removeEventListener('mehregan:voice-subtab', subTabListener);
       window.removeEventListener('mehregan:document-committed', docCommitListener);
       window.removeEventListener('mehregan:open-edit-doc', openEditListener);
+      window.removeEventListener('mehregan:convert-draft', draftConvertListener);
+      window.removeEventListener(PARTY_ACTION_EVENT, partySaleListener);
     };
   }, []);
 
@@ -2065,8 +2439,68 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
     [salesInvoices]
   );
 
+  const renderSelectedCustomerChip = () => {
+    const cust = customers.find((c) => c.id === posCustomerId);
+    if (!cust || (walkInCustomer && cust.id === walkInCustomer.id)) return null;
+    const netBal = Number(cust.transactionsSummary?.netBalanceIrr || 0);
+    const lastInv = salesInvoices
+      .filter((inv) => inv.customerId === cust.id && inv.status !== 'CANCELLED')
+      .sort((a, b) => (b.dateJalali || '').localeCompare(a.dateJalali || '') || b.id - a.id)[0];
+    return (
+      <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/80 dark:border-slate-700/80 bg-slate-50/90 dark:bg-slate-800/50 px-2.5 py-1.5 text-[11px] tabular-nums">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-slate-600 dark:text-slate-300">
+          <span>
+            مانده:{' '}
+            <strong
+              className={
+                netBal < 0
+                  ? 'text-rose-600 dark:text-rose-400'
+                  : netBal > 0
+                  ? 'text-emerald-600 dark:text-emerald-400'
+                  : 'text-slate-700 dark:text-slate-200'
+              }
+            >
+              {netBal === 0
+                ? 'تسویه'
+                : `${formatIrrDisplay(Math.abs(netBal), displayCurrency)} ${netBal < 0 ? 'بد' : 'بس'}`}
+            </strong>
+          </span>
+          {lastInv && (
+            <span className="text-slate-500 dark:text-slate-400">
+              آخرین فاکتور: <strong className="text-slate-700 dark:text-slate-200">{lastInv.dateJalali}</strong> ({formatIrrDisplay(lastInv.totalInvoiceAmountIrr, displayCurrency)})
+            </span>
+          )}
+        </div>
+        {onNavigateTab && (
+          <button
+            type="button"
+            onClick={() => {
+              onNavigateTab('PARTIES');
+              window.setTimeout(() => {
+                window.dispatchEvent(
+                  new CustomEvent(OPEN_PARTY_PROFILE_EVENT, {
+                    detail: {
+                      sourceTab: 'PARTIES',
+                      partyId: cust.id,
+                      partyNameFa: cust.fullName,
+                      timestamp: Date.now(),
+                    },
+                  })
+                );
+              }, 80);
+            }}
+            className="text-[10px] font-bold text-teal-700 dark:text-teal-300 hover:underline cursor-pointer shrink-0"
+          >
+            مشاهده حساب ←
+          </button>
+        )}
+      </div>
+    );
+  };
+
   return (
     <div className="space-y-6 dir-rtl">
+      <ReturnToPartyBanner actions={['SALE']} onNavigateTab={onNavigateTab} />
       {/* Top Banner & Title */}
       <Card variant="default" padding="md" className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-slate-200/90 dark:border-slate-800 shadow-2xs">
         <div>
@@ -2222,6 +2656,15 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
       {/* SUBTAB 1: QUICK POS SALE (فروش سریع صندوق) */}
       {activeSubTab === 'QUICK_POS' && (
         <div className="space-y-4">
+          <InvoiceTabsBar
+            tabs={salesTabChips}
+            activeTabId={activeSalesTabId}
+            onSelectTab={handleSelectSalesTab}
+            onCreateTab={handleCreateSalesTab}
+            onCloseTab={handleCloseSalesTab}
+            accent="emerald"
+            newTabLabel="فاکتور فروش جدید"
+          />
           {editingSalesInvoice && (
             <div className="p-3.5 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 flex flex-wrap items-center justify-between gap-3 text-xs">
               <div className="flex items-center gap-2 text-amber-900 dark:text-amber-200 font-bold">
@@ -2230,6 +2673,10 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                   در حال ویرایش فاکتور فروش شماره{' '}
                   <strong className="font-mono px-1.5 py-0.5 bg-amber-100 dark:bg-amber-900/50 rounded-md">
                     {editingSalesInvoice.invoiceNumber}
+                  </strong>
+                  {' '}• تاریخ بارگذاری‌شده:{' '}
+                  <strong className="font-mono px-1.5 py-0.5 bg-amber-100 dark:bg-amber-900/50 rounded-md tabular-nums">
+                    {posDateJalali}
                   </strong>
                   {' '}— تغییرات پس از تایید، موجودی انبار و حساب طرف‌حساب را به‌روزرسانی می‌کنند.
                 </span>
@@ -2393,6 +2840,7 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                           setSelectedSearchIndex(0);
                         }}
                         onMouseEnter={() => setSelectedSearchIndex(idx)}
+                        onContextMenu={(e) => openItemPriceHistoryMenu(e, item.id)}
                         className={`w-full text-right px-4 py-2.5 transition-all flex items-center justify-between gap-2 cursor-pointer ${
                           isSelected
                             ? 'border-r-4'
@@ -2588,6 +3036,7 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                 }}
                 displayCurrency={displayCurrency}
               />
+              {renderSelectedCustomerChip()}
             </div>
 
             {/* Parked Open Carts Bar */}
@@ -2701,7 +3150,35 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
               </div>
 
               {showQuickInstallerBar && (
-                <div className="px-4 py-3 bg-amber-50/90 dark:bg-amber-950/30 border-b border-amber-200 dark:border-amber-800/60">
+                <div
+                  className="px-4 py-3 bg-amber-50/90 dark:bg-amber-950/30 border-b border-amber-200 dark:border-amber-800/60 space-y-2"
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape') {
+                      e.stopPropagation();
+                      setShowQuickInstallerBar(false);
+                      setQuickInstAmountIrr(0);
+                      setQuickInstTitle('اجرت نصب و خدمات فنی');
+                    }
+                  }}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-black text-amber-950 dark:text-amber-200">
+                      ثبت سریع اجرت نصب و خدمات فنی
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowQuickInstallerBar(false);
+                        setQuickInstAmountIrr(0);
+                        setQuickInstTitle('اجرت نصب و خدمات فنی');
+                      }}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold text-amber-900 dark:text-amber-200 hover:bg-amber-200/70 dark:hover:bg-amber-900/50 transition-colors cursor-pointer whitespace-nowrap"
+                      title="بستن فرم اجرت نصب سریع (کلید Esc)"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                      <span>بستن</span>
+                    </button>
+                  </div>
                   <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end text-xs">
                     <div className="sm:col-span-3">
                       <label className="block text-[10px] font-bold text-amber-950 dark:text-amber-200 mb-1">
@@ -2720,7 +3197,7 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                         ))}
                       </select>
                     </div>
-                    <div className="sm:col-span-4">
+                    <div className="sm:col-span-3">
                       <label className="block text-[10px] font-bold text-amber-950 dark:text-amber-200 mb-1">
                         شرح خدمات / نصب
                       </label>
@@ -2743,12 +3220,12 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                         className="w-full rounded-xl border border-amber-300 bg-white px-2.5 py-1.5 text-xs font-mono font-bold"
                       />
                     </div>
-                    <div className="sm:col-span-2">
+                    <div className="sm:col-span-3 flex items-center gap-1.5">
                       <Button
                         type="button"
                         variant="warning"
                         size="sm"
-                        className="w-full h-[34px] text-[11px] font-bold"
+                        className="flex-1 h-[34px] text-[11px] font-bold whitespace-nowrap"
                         onClick={() => {
                           const inst = installers.find((i) => i.id === Number(quickInstId));
                           if (!inst) {
@@ -2783,13 +3260,27 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                           ]);
                           setQuickInstAmountIrr(0);
                           setQuickInstTitle('اجرت نصب و خدمات فنی');
+                          setShowQuickInstallerBar(false);
                           setFeedback({
                             type: 'success',
                             message: `خدمت «${title}» به فاکتور اضافه شد و پس از ثبت فاکتور به حساب «${inst.fullName}» بستانکار می‌شود.`,
                           });
                         }}
                       >
-                        + افزودن به فاکتور
+                        + افزودن
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-[34px] px-2.5 text-[11px] font-bold whitespace-nowrap bg-white dark:bg-slate-900"
+                        onClick={() => {
+                          setShowQuickInstallerBar(false);
+                          setQuickInstAmountIrr(0);
+                          setQuickInstTitle('اجرت نصب و خدمات فنی');
+                        }}
+                      >
+                        انصراف
                       </Button>
                     </div>
                   </div>
@@ -2933,6 +3424,7 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                           onOpenSerialPicker={(i) => setSerialPickerLineIndex(i)}
                           lastCustomerPrice={lastCustomerItemPrices.get(line.itemId) || null}
                           onApplyLastCustomerPrice={handleApplyLastCustomerPrice}
+                          onItemContextMenu={openItemPriceHistoryMenu}
                         />
                       );
                     })}
@@ -3030,6 +3522,7 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                           return (
                             <tr
                               key={idx}
+                              onContextMenu={(e) => openItemPriceHistoryMenu(e, line.itemId)}
                               className="odd:bg-white even:bg-slate-50/40 dark:odd:bg-slate-900 dark:even:bg-slate-900/60 hover:bg-blue-50/40 dark:hover:bg-slate-800/50 transition-colors"
                             >
                               {cartVisibleCols.rowNum && (
@@ -3300,6 +3793,7 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                           key={item.id}
                           type="button"
                           onClick={() => handleAddItemToCart(item)}
+                          onContextMenu={(e) => openItemPriceHistoryMenu(e, item.id)}
                           className="p-2.5 bg-slate-50/90 hover:bg-blue-50/70 dark:bg-slate-800/60 dark:hover:bg-slate-800 border border-slate-200/90 dark:border-slate-700 hover:border-blue-400 rounded-2xl text-right transition-all group flex flex-col justify-between min-h-[112px] cursor-pointer active:scale-[0.98]"
                         >
                           <div className="space-y-1">
@@ -3357,70 +3851,129 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
             )}
           </div>
 
-          {/* Right Column: Compact Customer Selection & Checkout Summary Panel (4 cols) */}
-          <div className="hidden lg:block lg:col-span-4 space-y-2.5 min-w-0 max-w-full sticky top-20 max-h-[calc(100vh-5.5rem)] overflow-y-auto pl-1">
-            {/* Customer Selector Card */}
-            <CustomerSelector
-              customers={customers}
-              selectedCustomerId={posCustomerId}
-              onSelectCustomer={(id) => setPosCustomerId(id)}
-              walkInCustomer={walkInCustomer}
-              onQuickAddCustomer={() => {
-                setQuickMasterDefaultRole('CUSTOMER');
-                setQuickMasterType('PARTY');
-              }}
-              displayCurrency={displayCurrency}
-              showGoldBalance={profileCode === 'GOLD_JEWELRY'}
-              compact={true}
-            />
+          {/* Right Column: Split Scrollable Controls + Always-Visible Pinned Total & Submit Card (4 cols) */}
+          <div className="hidden lg:flex lg:flex-col lg:col-span-4 gap-2 min-w-0 max-w-full sticky top-16 h-[calc(100vh-4.5rem)]">
+            {/* Upper Scrollable Checkout Controls */}
+            <div className="flex-1 min-h-0 overflow-y-auto space-y-2 pl-1 overscroll-contain">
+              {/* Customer Selector Card */}
+              <CustomerSelector
+                customers={customers}
+                selectedCustomerId={posCustomerId}
+                onSelectCustomer={(id) => setPosCustomerId(id)}
+                walkInCustomer={walkInCustomer}
+                onQuickAddCustomer={() => {
+                  setQuickMasterDefaultRole('CUSTOMER');
+                  setQuickMasterType('PARTY');
+                }}
+                displayCurrency={displayCurrency}
+                showGoldBalance={profileCode === 'GOLD_JEWELRY'}
+                compact={true}
+              />
+              {renderSelectedCustomerChip()}
 
-            {/* Financial Summary & Checkout Panel */}
-            <InvoiceSummaryPanel
-              warehouses={warehouses}
-              selectedWarehouseId={posWarehouseId}
-              onSelectWarehouse={setPosWarehouseId}
-              onQuickAddWarehouse={() => setQuickMasterType('WAREHOUSE')}
-              paymentMethod={paymentMethod}
-              onSelectPaymentMethod={handleSelectPaymentMethod}
-              isWalkInCustomerSelected={Boolean(walkInCustomer && posCustomerId === walkInCustomer.id)}
-              paidAmountIrr={posPaidAmount}
-              onChangePaidAmountIrr={setPosPaidAmount}
-              terminalName={posTerminalName}
-              onChangeTerminalName={setPosTerminalName}
-              trackingRef={posTrackingRef}
-              onChangeTrackingRef={setPosTrackingRef}
-              bankAccounts={foundationData.bankAccounts || []}
-              cashBoxes={foundationData.cashBoxes || []}
-              onQuickAddBankOrCash={(t) => setQuickMasterType(t)}
-              grossSubtotalIrr={cartGrossSubtotal}
-              totalDiscountIrr={cartTotalDiscount}
-              vatTotalIrr={cartVatTotal}
-              totalPayableIrr={cartTotalPayable}
-              onApplyGlobalPercentDiscount={handleApplyGlobalDiscountPercent}
-              onApplyGlobalAmountDiscount={handleApplyGlobalDiscountAmount}
-              onClearDiscounts={handleClearAllDiscounts}
-              isSubmitting={isSubmittingPos}
-              onSubmit={handleCheckoutQuickPos}
-              canSubmit={cartLines.length > 0}
-              discountInputToman={posDiscountInputToman}
-              onChangeDiscountInputToman={setPosDiscountInputToman}
-              displayCurrency={displayCurrency}
-              isEditing={Boolean(editingSalesInvoice)}
-              onCancelEdit={handleCancelEditSalesInvoice}
-              invoiceDateJalali={posDateJalali}
-              onChangeInvoiceDateJalali={setPosDateJalali}
-              compact={true}
-              instantProfitIrr={cartInstantProfitMeta.profitIrr}
-              instantProfitMarginPct={cartInstantProfitMeta.marginPct}
-              missingCostCount={cartInstantProfitMeta.missingCostCount}
-              showInstantProfit={showInstantProfit}
-              onToggleInstantProfit={handleToggleInstantProfit}
-              splitPaymentEnabled={splitPaymentEnabled}
-              onToggleSplitPayment={handleToggleSplitPayment}
-              splitPaymentValue={splitPaymentValue}
-              onChangeSplitPayment={setSplitPaymentValue}
-              paidInputId="pos-paid-amount-input"
-            />
+              {/* Payment Method, Tender, Warehouse & Discount Controls */}
+              <InvoiceSummaryPanel
+                section="CONTROLS"
+                warehouses={warehouses}
+                selectedWarehouseId={posWarehouseId}
+                onSelectWarehouse={setPosWarehouseId}
+                onQuickAddWarehouse={() => setQuickMasterType('WAREHOUSE')}
+                paymentMethod={paymentMethod}
+                onSelectPaymentMethod={handleSelectPaymentMethod}
+                isWalkInCustomerSelected={Boolean(walkInCustomer && posCustomerId === walkInCustomer.id)}
+                paidAmountIrr={posPaidAmount}
+                onChangePaidAmountIrr={setPosPaidAmount}
+                terminalName={posTerminalName}
+                onChangeTerminalName={setPosTerminalName}
+                trackingRef={posTrackingRef}
+                onChangeTrackingRef={setPosTrackingRef}
+                bankAccounts={foundationData.bankAccounts || []}
+                cashBoxes={foundationData.cashBoxes || []}
+                onQuickAddBankOrCash={(t) => setQuickMasterType(t)}
+                grossSubtotalIrr={cartGrossSubtotal}
+                totalDiscountIrr={cartTotalDiscount}
+                vatTotalIrr={cartVatTotal}
+                totalPayableIrr={cartTotalPayable}
+                onApplyGlobalPercentDiscount={handleApplyGlobalDiscountPercent}
+                onApplyGlobalAmountDiscount={handleApplyGlobalDiscountAmount}
+                onClearDiscounts={handleClearAllDiscounts}
+                isSubmitting={isSubmittingPos}
+                onSubmit={() => handleCheckoutQuickPos()}
+                canSubmit={cartLines.length > 0}
+                discountInputToman={posDiscountInputToman}
+                onChangeDiscountInputToman={setPosDiscountInputToman}
+                displayCurrency={displayCurrency}
+                isEditing={Boolean(editingSalesInvoice)}
+                onCancelEdit={handleCancelEditSalesInvoice}
+                invoiceDateJalali={posDateJalali}
+                onChangeInvoiceDateJalali={setPosDateJalali}
+                compact={true}
+                instantProfitIrr={cartInstantProfitMeta.profitIrr}
+                instantProfitMarginPct={cartInstantProfitMeta.marginPct}
+                missingCostCount={cartInstantProfitMeta.missingCostCount}
+                showInstantProfit={showInstantProfit}
+                onToggleInstantProfit={handleToggleInstantProfit}
+                splitPaymentEnabled={splitPaymentEnabled}
+                onToggleSplitPayment={handleToggleSplitPayment}
+                splitPaymentValue={splitPaymentValue}
+                onChangeSplitPayment={setSplitPaymentValue}
+                paidInputId="pos-paid-amount-input"
+                salespersonUsers={(foundationData.users || []).filter((u) => u.status === 'ACTIVE').map((u) => ({ id: u.id, fullName: u.fullName, username: u.username }))}
+                selectedSalespersonId={posSalespersonId}
+                onSelectSalesperson={setPosSalespersonId}
+              />
+            </div>
+
+            {/* Pinned Always-Visible Total & Submit Footer */}
+            <div className="shrink-0">
+              <InvoiceSummaryPanel
+                section="SUMMARY"
+                warehouses={warehouses}
+                selectedWarehouseId={posWarehouseId}
+                onSelectWarehouse={setPosWarehouseId}
+                onQuickAddWarehouse={() => setQuickMasterType('WAREHOUSE')}
+                paymentMethod={paymentMethod}
+                onSelectPaymentMethod={handleSelectPaymentMethod}
+                isWalkInCustomerSelected={Boolean(walkInCustomer && posCustomerId === walkInCustomer.id)}
+                paidAmountIrr={posPaidAmount}
+                onChangePaidAmountIrr={setPosPaidAmount}
+                terminalName={posTerminalName}
+                onChangeTerminalName={setPosTerminalName}
+                trackingRef={posTrackingRef}
+                onChangeTrackingRef={setPosTrackingRef}
+                bankAccounts={foundationData.bankAccounts || []}
+                cashBoxes={foundationData.cashBoxes || []}
+                onQuickAddBankOrCash={(t) => setQuickMasterType(t)}
+                grossSubtotalIrr={cartGrossSubtotal}
+                totalDiscountIrr={cartTotalDiscount}
+                vatTotalIrr={cartVatTotal}
+                totalPayableIrr={cartTotalPayable}
+                onApplyGlobalPercentDiscount={handleApplyGlobalDiscountPercent}
+                onApplyGlobalAmountDiscount={handleApplyGlobalDiscountAmount}
+                onClearDiscounts={handleClearAllDiscounts}
+                isSubmitting={isSubmittingPos}
+                onSubmit={() => handleCheckoutQuickPos()}
+                canSubmit={cartLines.length > 0}
+                discountInputToman={posDiscountInputToman}
+                onChangeDiscountInputToman={setPosDiscountInputToman}
+                displayCurrency={displayCurrency}
+                isEditing={Boolean(editingSalesInvoice)}
+                onCancelEdit={handleCancelEditSalesInvoice}
+                invoiceDateJalali={posDateJalali}
+                onChangeInvoiceDateJalali={setPosDateJalali}
+                compact={true}
+                instantProfitIrr={cartInstantProfitMeta.profitIrr}
+                instantProfitMarginPct={cartInstantProfitMeta.marginPct}
+                missingCostCount={cartInstantProfitMeta.missingCostCount}
+                showInstantProfit={showInstantProfit}
+                onToggleInstantProfit={handleToggleInstantProfit}
+                splitPaymentEnabled={splitPaymentEnabled}
+                onToggleSplitPayment={handleToggleSplitPayment}
+                splitPaymentValue={splitPaymentValue}
+                onChangeSplitPayment={setSplitPaymentValue}
+                paidInputId="pos-paid-amount-input"
+              />
+            </div>
           </div>
           </div>
         </div>
@@ -3530,6 +4083,9 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
               splitPaymentValue={splitPaymentValue}
               onChangeSplitPayment={setSplitPaymentValue}
               paidInputId="pos-paid-amount-input-mobile"
+              salespersonUsers={(foundationData.users || []).filter((u) => u.status === 'ACTIVE').map((u) => ({ id: u.id, fullName: u.fullName, username: u.username }))}
+              selectedSalespersonId={posSalespersonId}
+              onSelectSalesperson={setPosSalespersonId}
             />
           </div>
         </Modal>
@@ -4720,77 +5276,94 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
                       const isThermal = printMode === 'POS_RECEIPT';
                       const printTpl = loadInvoicePrintTemplate();
                       const invHtml = `
-                        <div class="header" style="display:flex; justify-content:space-between; align-items:center; gap:10px; border-bottom:2px solid ${isSimple ? '#059669' : '#0284c7'}; padding-bottom:10px; margin-bottom:12px;">
-                          <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-                            ${printTpl.showLogo ? getMehreganTiandyLogoHtml({ compact: isThermal }) : ''}
-                            <div>
-                              <div style="font-size: ${isA4 || isSimple ? '15px' : '12px'}; font-weight:800; color:${isSimple ? '#065f46' : '#0369a1'};">
-                                ${escapePrintHtml(foundationData.settings?.companyName || (isSimple ? 'فاکتور فروش کالا و خدمات (ساده و سریع)' : 'فروشگاه و مجموعه تجاری'))}
-                              </div>
-                              <div style="font-size: 9px; color: #64748b">کد اقتصادی: 411-8920-3314 | شناسه ملی: 14009871230 | تلفن: 021-66748920</div>
+                        <div class="mrpt-doc">
+                          ${buildPrintHeaderHtml({
+                            companyName:
+                              foundationData.settings?.companyName ||
+                              (isSimple ? 'فاکتور فروش کالا و خدمات' : 'فروشگاه و مجموعه تجاری مهرگان'),
+                            title: isSimple
+                              ? 'فاکتور فروش ساده و سریع'
+                              : isA4
+                              ? 'صورت‌حساب رسمی فروش کالا و خدمات'
+                              : 'فیش حرارتی صندوق فروش',
+                            companyMeta: foundationData.settings?.phone
+                              ? `تلفن: ${foundationData.settings.phone}`
+                              : undefined,
+                            accentColor: isSimple ? '#047857' : '#0f172a',
+                            logoHtml: printTpl.showLogo ? getMehreganTiandyLogoHtml({ compact: isThermal }) : '',
+                            metaRows: [
+                              { label: 'شماره فاکتور', value: selectedInvoiceForView.invoiceNumber, mono: true },
+                              { label: 'تاریخ صدور', value: selectedInvoiceForView.dateJalali },
+                              { label: 'واحد پول', value: currLabel },
+                            ],
+                          })}
+
+                          <div class="mrpt-info-box">
+                            <div><span class="mrpt-info-lbl">خریدار:</span><strong>${escapePrintHtml(selectedInvoiceForView.customerTitleFa)}</strong></div>
+                            <div><span class="mrpt-info-lbl">انبار خروج:</span><strong>${escapePrintHtml(selectedInvoiceForView.sourceWarehouseTitleFa)}</strong></div>
+                          </div>
+
+                          <table class="mrpt-table" style="font-size:${isA4 || isSimple ? '10px' : '9px'};">
+                            <thead>
+                              <tr>
+                                <th class="center" style="width:32px;">ردیف</th>
+                                <th class="center" style="width:74px;">کد کالا</th>
+                                <th>شرح کالا و تجهیزات</th>
+                                <th class="center" style="width:48px;">تعداد</th>
+                                <th class="num" style="width:94px;">قیمت واحد (${escapePrintHtml(currLabel)})</th>
+                                <th class="num" style="width:100px;">جمع کل (${escapePrintHtml(currLabel)})</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              ${selectedInvoiceForView.lines
+                                .map(
+                                  (l, i) => `
+                                <tr>
+                                  <td class="center mrpt-mono">${(i + 1).toLocaleString('fa-IR')}</td>
+                                  <td class="center mrpt-mono mrpt-ltr">${escapePrintHtml(l.itemCode || '—')}</td>
+                                  <td>
+                                    <strong>${escapePrintHtml(l.itemTitleFa)}</strong>
+                                    ${
+                                      l.serialNumbers && l.serialNumbers.length > 0
+                                        ? `<div class="mrpt-muted mrpt-ltr" style="text-align:right;">سریال: ${escapePrintHtml(l.serialNumbers.join(', '))}</div>`
+                                        : ''
+                                    }
+                                  </td>
+                                  <td class="center mrpt-mono mrpt-bal">${Number(l.quantity).toLocaleString('fa-IR')}</td>
+                                  <td class="num mrpt-mono">${irrToDisplayAmount(l.unitPriceIrr, displayCurrency).toLocaleString('fa-IR')}</td>
+                                  <td class="num mrpt-mono mrpt-bal">${irrToDisplayAmount(l.netPriceIrr, displayCurrency).toLocaleString('fa-IR')}</td>
+                                </tr>
+                              `
+                                )
+                                .join('')}
+                            </tbody>
+                          </table>
+
+                          <div class="mrpt-summary-box">
+                            <div class="mrpt-summary-row total">
+                              <span>جمع کل قابل پرداخت:</span>
+                              <span class="mrpt-mono">${irrToDisplayAmount(selectedInvoiceForView.totalInvoiceAmountIrr, displayCurrency).toLocaleString('fa-IR')} ${escapePrintHtml(currLabel)}</span>
+                            </div>
+                            <div class="mrpt-summary-row mrpt-in">
+                              <span>مبلغ پرداخت‌شده:</span>
+                              <strong class="mrpt-mono">${irrToDisplayAmount(selectedInvoiceForView.paidAmountIrr, displayCurrency).toLocaleString('fa-IR')} ${escapePrintHtml(currLabel)}</strong>
+                            </div>
+                            <div class="mrpt-summary-row mrpt-out">
+                              <span>مانده بدهی:</span>
+                              <strong class="mrpt-mono">${irrToDisplayAmount(selectedInvoiceForView.remainingBalanceIrr, displayCurrency).toLocaleString('fa-IR')} ${escapePrintHtml(currLabel)}</strong>
                             </div>
                           </div>
-                          <div style="text-align:left; font-size:11px; flex-shrink:0;">
-                            <div><strong>شماره فاکتور:</strong> ${selectedInvoiceForView.invoiceNumber}</div>
-                            <div><strong>تاریخ:</strong> ${selectedInvoiceForView.dateJalali}</div>
-                            <div><strong>نوع:</strong> ${isSimple ? 'چاپ سریع (فاکتور ساده)' : isA4 ? 'فاکتور رسمی A4' : 'فیش حرارتی صندوق'}</div>
-                          </div>
-                        </div>
 
-                        <div style="background:#f8fafc; padding:8px 12px; border:1px solid #e2e8f0; border-radius:6px; margin-bottom:12px; display:grid; grid-template-columns:1fr 1fr; gap:6px;">
-                          <div><strong>خریدار:</strong> ${selectedInvoiceForView.customerTitleFa}</div>
-                          <div><strong>انبار خروج:</strong> ${selectedInvoiceForView.sourceWarehouseTitleFa}</div>
-                        </div>
+                          ${buildBankInfoPrintHtml(printTpl)}
 
-                        <table style="width:100%; border-collapse:collapse; margin-top:8px; margin-bottom:12px; font-size:${isA4 || isSimple ? '11px' : '9px'};">
-                          <thead>
-                            <tr style="background:${isSimple ? '#ecfdf5' : '#f1f5f9'}; font-weight:700;">
-                              <th style="border:1px solid #cbd5e1; padding:6px; width:30px; text-align:center;">ردیف</th>
-                              <th style="border:1px solid #cbd5e1; padding:6px; text-align:right;">کد کالا</th>
-                              <th style="border:1px solid #cbd5e1; padding:6px; text-align:right;">شرح کالا و تجهیزات</th>
-                              <th style="border:1px solid #cbd5e1; padding:6px; text-align:center;">تعداد</th>
-                              <th style="border:1px solid #cbd5e1; padding:6px; text-align:right;">قیمت واحد (${currLabel})</th>
-                              <th style="border:1px solid #cbd5e1; padding:6px; text-align:right;">جمع کل (${currLabel})</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            ${selectedInvoiceForView.lines
-                              .map(
-                                (l, i) => `
-                              <tr>
-                                <td style="border:1px solid #cbd5e1; padding:6px; text-align:center;">${i + 1}</td>
-                                <td style="border:1px solid #cbd5e1; padding:6px;">${l.itemCode || '-'}</td>
-                                <td style="border:1px solid #cbd5e1; padding:6px;">
-                                  <strong>${l.itemTitleFa}</strong>
-                                  ${l.serialNumbers && l.serialNumbers.length > 0 ? `<br/><small style="color:#64748b">سریال: ${l.serialNumbers.join(', ')}</small>` : ''}
-                                </td>
-                                <td style="border:1px solid #cbd5e1; padding:6px; text-align:center;">${l.quantity}</td>
-                                <td style="border:1px solid #cbd5e1; padding:6px; text-align:left;">${irrToDisplayAmount(l.unitPriceIrr, displayCurrency).toLocaleString()}</td>
-                                <td style="border:1px solid #cbd5e1; padding:6px; text-align:left;"><strong>${irrToDisplayAmount(l.netPriceIrr, displayCurrency).toLocaleString()}</strong></td>
-                              </tr>
-                            `
-                              )
-                              .join('')}
-                          </tbody>
-                        </table>
+                          ${(printTpl.showBuyerSignature || printTpl.showStampAndSignature) ? `
+                            <div class="mrpt-sigs">
+                              ${printTpl.showBuyerSignature ? '<div class="mrpt-sig-box"><div class="mrpt-sig-line"><div class="mrpt-sig-title">امضا و اثر انگشت خریدار</div></div></div>' : '<div class="mrpt-sig-box"></div>'}
+                              ${printTpl.showStampAndSignature ? '<div class="mrpt-sig-box"><div class="mrpt-sig-line"><div class="mrpt-sig-title">امضا و مهر فروشنده</div></div></div>' : '<div class="mrpt-sig-box"></div>'}
+                            </div>
+                          ` : ''}
 
-                        <div style="text-align:left; font-size:${isA4 || isSimple ? '12px' : '10px'}; font-weight:700; margin-top:10px; line-height:1.8;">
-                          <div>جمع کل فاکتور: ${irrToDisplayAmount(selectedInvoiceForView.totalInvoiceAmountIrr, displayCurrency).toLocaleString()} ${currLabel}</div>
-                          <div style="color:#047857">مبلغ پرداختی: ${irrToDisplayAmount(selectedInvoiceForView.paidAmountIrr, displayCurrency).toLocaleString()} ${currLabel}</div>
-                          <div style="color:#e11d48">مانده بدهی: ${irrToDisplayAmount(selectedInvoiceForView.remainingBalanceIrr, displayCurrency).toLocaleString()} ${currLabel}</div>
-                        </div>
-
-                        ${buildBankInfoPrintHtml(printTpl)}
-
-                        ${(printTpl.showBuyerSignature || printTpl.showStampAndSignature) ? `
-                          <div style="display:flex; justify-content:space-between; margin-top:30px; padding-top:10px; border-top:1px solid #cbd5e1; text-align:center;">
-                            ${printTpl.showBuyerSignature ? `<div style="width:45%; border:1px dashed #94a3b8; padding:12px; border-radius:6px; font-size:11px;">امضا و اثر انگشت خریدار<br/><br/><br/></div>` : '<div style="width:45%;"></div>'}
-                            ${printTpl.showStampAndSignature ? `<div style="width:45%; border:1px dashed #94a3b8; padding:12px; border-radius:6px; font-size:11px;">امضا و مهر فروشنده<br/><br/><br/></div>` : '<div style="width:45%;"></div>'}
-                          </div>
-                        ` : ''}
-
-                        <div style="margin-top:16px; text-align:center; font-size:9px; color:#64748b; border-top:1px dashed #cbd5e1; padding-top:8px;">
-                          ${escapePrintHtml(printTpl.footerNote.trim() || 'با تشکر از خرید شما')}
+                          ${buildPrintFooterHtml(printTpl.footerNote.trim() || 'با تشکر از خرید و اعتماد شما')}
                         </div>
                       `;
 
@@ -5777,11 +6350,184 @@ export const SalesManagementView: React.FC<SalesManagementViewProps> = ({
 
       <SmartPasteOrderModal
         isOpen={showSmartPasteModal}
-        onClose={() => setShowSmartPasteModal(false)}
+        onClose={() => {
+          setShowSmartPasteModal(false);
+          setSmartPasteInitialText('');
+        }}
         items={items}
         displayCurrency={displayCurrency}
         onInsertLines={handleInsertSmartPasteLines}
+        initialText={smartPasteInitialText}
+        autoAnalyze={Boolean(smartPasteInitialText)}
       />
+
+      {/* Compact Right-Click Item Price History Menu */}
+      <ItemPriceHistoryContextMenu
+        menu={priceHistoryMenu}
+        onClose={() => setPriceHistoryMenu(null)}
+        items={items}
+        salesInvoices={salesInvoices}
+        purchaseInvoices={foundationData.purchaseInvoices || []}
+        displayCurrency={displayCurrency}
+      />
+
+      {/* Mandatory Payment Method Confirmation Modal before saving Sales Invoice */}
+      {showPaymentConfirmModal && (
+        <Modal
+          isOpen={showPaymentConfirmModal}
+          onClose={() => setShowPaymentConfirmModal(false)}
+          title={
+            editingSalesInvoice
+              ? `تأیید نحوه پرداخت و ویرایش فاکتور ${editingSalesInvoice.invoiceNumber}`
+              : 'تأیید نهایی نحوه پرداخت پیش از ثبت فاکتور'
+          }
+          size="md"
+        >
+          {(() => {
+            const isEditMode = Boolean(editingSalesInvoice);
+            const useSplit = !isEditMode && splitPaymentEnabled;
+            const paidIrr = useSplit ? calcSplitPaymentTotalIrr(splitPaymentValue) : posPaidAmount;
+            const remainIrr = Math.max(0, cartTotalPayable - paidIrr);
+            const activeCustomer =
+              customers.find((c) => c.id === posCustomerId) || walkInCustomer || customers[0];
+            const methodLabels: Record<SalesPaymentMethod, string> = {
+              CASH: 'نقدی',
+              POS: 'کارتخوان',
+              BANK_TRANSFER: 'حواله بانکی',
+              CHEQUE: 'چک صیادی',
+              CREDIT: 'نسیه (اعتباری)',
+              WALK_IN_QUICK_PAY: 'پرداخت سریع (مشتری گذری)',
+            };
+            const selectableMethods: SalesPaymentMethod[] = [
+              'CASH',
+              'POS',
+              'BANK_TRANSFER',
+              'CHEQUE',
+              'CREDIT',
+            ];
+
+            return (
+              <div
+                className="space-y-4 text-xs"
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !isSubmittingPos) {
+                    e.preventDefault();
+                    void executeCheckoutQuickPos();
+                  }
+                }}
+              >
+                <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 p-3 space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-slate-500 dark:text-slate-400 font-semibold">مشتری:</span>
+                    <span className="font-black text-slate-900 dark:text-slate-100">
+                      {activeCustomer?.fullName || 'مشتری عمومی'}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-slate-500 dark:text-slate-400 font-semibold">تاریخ فاکتور:</span>
+                    <span className="font-mono font-bold text-slate-800 dark:text-slate-200 tabular-nums">
+                      {posDateJalali}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-200 dark:border-slate-700">
+                    <span className="text-slate-700 dark:text-slate-300 font-bold">مبلغ کل قابل پرداخت:</span>
+                    <span className="font-mono text-sm font-black text-emerald-700 dark:text-emerald-400 tabular-nums">
+                      {formatIrrDisplay(cartTotalPayable, displayCurrency)}
+                    </span>
+                  </div>
+                </div>
+
+                {useSplit ? (
+                  <div className="rounded-xl border border-indigo-200 dark:border-indigo-800 bg-indigo-50/70 dark:bg-indigo-950/40 p-3 space-y-1 text-indigo-950 dark:text-indigo-100">
+                    <div className="font-black">روش انتخاب‌شده: پرداخت ترکیبی پیشرفته</div>
+                    <div className="flex justify-between tabular-nums">
+                      <span>جمع دریافتی (نقد/کارتخوان/حواله/چک):</span>
+                      <span className="font-mono font-bold">{formatIrrDisplay(paidIrr, displayCurrency)}</span>
+                    </div>
+                    <div className="flex justify-between tabular-nums">
+                      <span>باقیمانده نسیه:</span>
+                      <span className="font-mono font-bold text-rose-700 dark:text-rose-300">
+                        {formatIrrDisplay(remainIrr, displayCurrency)}
+                      </span>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    <div className="font-extrabold text-slate-800 dark:text-slate-200">
+                      نحوه پرداخت را بررسی یا تغییر دهید:
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                      {selectableMethods.map((m) => {
+                        const active = paymentMethod === m;
+                        return (
+                          <button
+                            key={m}
+                            type="button"
+                            onClick={() => handleSelectPaymentMethod(m)}
+                            className={`px-3 py-2.5 rounded-xl border text-xs font-extrabold transition-all cursor-pointer ${
+                              active
+                                ? m === 'CREDIT'
+                                  ? 'bg-rose-600 text-white border-rose-600 shadow-sm'
+                                  : 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
+                                : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:border-slate-400'
+                            }`}
+                          >
+                            {methodLabels[m]}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                <div className="rounded-xl border border-amber-200 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-950/35 p-3 space-y-1 text-amber-950 dark:text-amber-100">
+                  <div className="flex items-center justify-between tabular-nums">
+                    <span>مبلغ دریافتی الآن:</span>
+                    <span className="font-mono font-black">{formatIrrDisplay(paidIrr, displayCurrency)}</span>
+                  </div>
+                  <div className="flex items-center justify-between tabular-nums">
+                    <span>مانده بدهکار (نسیه):</span>
+                    <span className="font-mono font-black">{formatIrrDisplay(remainIrr, displayCurrency)}</span>
+                  </div>
+                  <p className="text-[11px] pt-1.5 mt-1 border-t border-amber-200/80 dark:border-amber-800/70 font-semibold leading-relaxed">
+                    {paidIrr <= 0
+                      ? 'در حساب مشتری فقط ۱ سند ثبت می‌شود: سند فاکتور فروش نسیه به‌عنوان بدهکار (بدون سند دریافتی).'
+                      : remainIrr > 0
+                      ? 'در حساب مشتری ۲ سند ثبت می‌شود: (۱) کل مبلغ فاکتور به‌عنوان بدهکار و (۲) فقط مبلغ دریافتی الآن به‌عنوان بستانکار (باقیمانده نسیه بدهکار می‌ماند).'
+                      : 'در حساب مشتری ۲ سند ثبت می‌شود: (۱) سند فاکتور فروش به‌عنوان بدهکار و (۲) سند دریافت/تسویه به‌عنوان بستانکار.'}
+                  </p>
+                </div>
+
+                <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setShowPaymentConfirmModal(false)}
+                  >
+                    بازگشت و اصلاح
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="primary"
+                    size="sm"
+                    autoFocus
+                    disabled={isSubmittingPos}
+                    onClick={() => void executeCheckoutQuickPos()}
+                    className="bg-emerald-600 hover:bg-emerald-700 font-black px-5"
+                  >
+                    {isSubmittingPos
+                      ? 'در حال ثبت...'
+                      : editingSalesInvoice
+                      ? 'تأیید و ذخیره ویرایش'
+                      : 'تأیید و ثبت نهایی فاکتور'}
+                  </Button>
+                </div>
+              </div>
+            );
+          })()}
+        </Modal>
+      )}
     </div>
   );
 };

@@ -9,6 +9,7 @@ import {
   Search,
   Printer,
   DatabaseBackup,
+  NotebookPen,
 } from 'lucide-react';
 import { WorkspaceTab } from './types';
 
@@ -17,6 +18,7 @@ interface FloatingQuickActionBarProps {
   onOpenGlobalSearch: () => void;
   onOpenPrintTemplates: () => void;
   onRunQuickBackup: () => void;
+  onOpenActionDrafts?: () => void;
 }
 
 export const FloatingQuickActionBar: React.FC<FloatingQuickActionBarProps> = ({
@@ -24,10 +26,24 @@ export const FloatingQuickActionBar: React.FC<FloatingQuickActionBarProps> = ({
   onOpenGlobalSearch,
   onOpenPrintTemplates,
   onRunQuickBackup,
+  onOpenActionDrafts,
 }) => {
   const [open, setOpen] = useState(false);
 
   const actions = [
+    ...(onOpenActionDrafts
+      ? [
+          {
+            label: 'دفتر پیش‌نویس سریع',
+            icon: NotebookPen,
+            color: 'bg-amber-500 hover:bg-amber-600 text-slate-950',
+            onClick: () => {
+              onOpenActionDrafts();
+              setOpen(false);
+            },
+          },
+        ]
+      : []),
     {
       label: 'فاکتور فروش جدید',
       icon: ShoppingCart,

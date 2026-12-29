@@ -32,6 +32,11 @@ import {
   ChevronLeft,
   Camera,
   FileCheck2,
+  Bot,
+  TrendingUp,
+  HandCoins,
+  PieChart,
+  ClipboardList,
 } from 'lucide-react';
 import { FoundationDataResponse } from '../types/foundation';
 
@@ -98,14 +103,38 @@ export const QuickAccessMobileDrawer: React.FC<QuickAccessMobileDrawerProps> = (
 
   // Master catalog of all real system operations
   const allOperations: OperationItem[] = [
-    // 0. AI DOCUMENT SCANNER
+    // 0. SMART AGENT HUB
+    {
+      id: 'OP_SMART_AGENT_HUB',
+      tab: 'SMART_AGENT',
+      category: 'SETTINGS',
+      categoryFa: 'هوش مصنوعی',
+      titleFa: 'ایجنت هوشمند مهرگان (صوتی و متنی)',
+      descriptionFa: 'تحلیل فروش، سود، عملکرد، سناریوسازی و اجرای گام‌به‌گام دستورات',
+      icon: Bot,
+      colorClass: 'bg-teal-600 text-white border-teal-700',
+      keywords: ['ایجنت', 'هوشمند', 'ربات', 'صوتی', 'تحلیل', 'سناریو', 'ai'],
+    },
+    // 0.1 SALES PERFORMANCE
+    {
+      id: 'OP_SALES_PERFORMANCE',
+      tab: 'SALES_PERFORMANCE',
+      category: 'SALES',
+      categoryFa: 'فروش و عملکرد',
+      titleFa: 'عملکرد کاربران و کارشناسان فروش',
+      descriptionFa: 'مقایسه فروش، سود ناخالص، تخفیف، وصولی و پیش‌فاکتورهای باز',
+      icon: TrendingUp,
+      colorClass: 'bg-cyan-100 text-cyan-800 border-cyan-300',
+      keywords: ['عملکرد', 'کارشناس', 'فروشنده', 'رتبه', 'پورسانت', 'گزارش'],
+    },
+    // 0.2 AI DOCUMENT SCANNER
     {
       id: 'OP_AI_DOCUMENT_SCANNER',
       tab: 'AI_DOC_SCANNER',
       category: 'SETTINGS',
       categoryFa: 'هوش مصنوعی',
-      titleFa: 'اسکن هوشمند فاکتور و اسناد (Gemini Vision)',
-      descriptionFa: 'عکاسی از فاکتور خرید، فروش، چک یا فیش بانکی و ثبت خودکار در حسابداری پس از تأیید',
+      titleFa: 'اسکن هوشمند فاکتور و اسناد',
+      descriptionFa: 'عکاسی از فاکتور خرید، فروش، چک یا فیش بانکی و ثبت پس از تأیید',
       icon: Camera,
       colorClass: 'bg-emerald-600 text-white border-emerald-700',
       keywords: ['اسکن', 'فاکتور', 'عکس', 'رسید', 'چک', 'هوش مصنوعی', 'قبض', 'vision'],
@@ -240,14 +269,14 @@ export const QuickAccessMobileDrawer: React.FC<QuickAccessMobileDrawerProps> = (
     },
     {
       id: 'OP_TREASURY_EXPENSES',
-      tab: 'TREASURY',
+      tab: 'EXPENSES_INCOMES',
       category: 'TREASURY',
       categoryFa: 'دریافت و پرداخت',
-      titleFa: 'ثبت هزینه‌های جاری کسب‌وکار',
-      descriptionFa: 'اجاره، حقوق پرسنل، قبوض، ملزومات اداری و سایر مخارج',
+      titleFa: 'ثبت هزینه‌ها و درآمدها',
+      descriptionFa: 'اجاره، حقوق پرسنل، قبوض و سایر درآمدها و هزینه‌ها',
       icon: CreditCard,
       colorClass: 'bg-purple-50 text-purple-700 border-purple-200',
-      keywords: ['هزینه', 'مخارج', 'اجاره', 'حقوق', 'قبوض', 'مصرفی'],
+      keywords: ['هزینه', 'درآمد', 'مخارج', 'اجاره', 'حقوق', 'قبوض', 'مصرفی'],
     },
 
     // 4. CHEQUES & BANK VAULT
@@ -264,25 +293,36 @@ export const QuickAccessMobileDrawer: React.FC<QuickAccessMobileDrawerProps> = (
     },
     {
       id: 'OP_TREASURY_ACCOUNTS',
-      tab: 'TREASURY',
+      tab: 'BANKS_CASH_REPORT',
       category: 'CHEQUES',
-      categoryFa: 'خزانه و چک صیادی',
-      titleFa: 'حساب‌های بانکی و صندوق‌ها',
-      descriptionFa: 'مدیریت حساب‌های بانکی، شماره شبا، کارتخوان‌ها و موجودی صندوق نقدی',
+      categoryFa: 'خزانه و بانک',
+      titleFa: 'موجودی بانک‌ها و صندوق‌ها',
+      descriptionFa: 'گزارش تفکیکی نقدینگی و دفتر گردش هر حساب',
       icon: Building2,
       colorClass: 'bg-indigo-50 text-indigo-700 border-indigo-200',
       keywords: ['بانک', 'صندوق', 'کارتخوان', 'شبا', 'موجودی نقد'],
     },
     {
       id: 'OP_TREASURY_INSTALLMENTS',
-      tab: 'TREASURY',
+      tab: 'LOANS',
       category: 'CHEQUES',
-      categoryFa: 'خزانه و چک صیادی',
-      titleFa: 'دفتر اقساط و سررسیدها',
-      descriptionFa: 'پایش زمان‌بندی اقساط دریافتی و پرداختی، جریمه دیرکرد و تسویه',
-      icon: Calendar,
-      colorClass: 'bg-indigo-50 text-indigo-700 border-indigo-200',
-      keywords: ['اقساط', 'قسط', 'وام', 'سررسید'],
+      categoryFa: 'وام‌ها و اقساط',
+      titleFa: 'مدیریت وام‌ها، مضاربه و اقساط',
+      descriptionFa: 'اقساط، وام‌های قبلی، تمدید مضاربه و ثبت جریمه دیرکرد',
+      icon: HandCoins,
+      colorClass: 'bg-violet-50 text-violet-700 border-violet-200',
+      keywords: ['اقساط', 'قسط', 'وام', 'مضاربه', 'دیرکرد', 'سررسید'],
+    },
+    {
+      id: 'OP_SHAREHOLDERS',
+      tab: 'SHAREHOLDERS',
+      category: 'ACCOUNTING',
+      categoryFa: 'سهامداران',
+      titleFa: 'سهامداران و سود ماهانه',
+      descriptionFa: 'محاسبه سهم سود ماهانه شرکا',
+      icon: PieChart,
+      colorClass: 'bg-amber-50 text-amber-800 border-amber-200',
+      keywords: ['سهامدار', 'شریک', 'سود', 'تقسیم سود'],
     },
 
     // 5. PARTIES & CUSTOMERS
@@ -407,12 +447,34 @@ export const QuickAccessMobileDrawer: React.FC<QuickAccessMobileDrawerProps> = (
       requiresFeature: 'accounting',
     },
     {
+      id: 'OP_REPORTS_HUB',
+      tab: 'REPORTS_HUB',
+      category: 'ACCOUNTING',
+      categoryFa: 'حسابداری و گزارش‌ها',
+      titleFa: 'مرکز گزارش‌های جامع',
+      descriptionFa: 'گزارش‌های فروش، خرید، انبار، اشخاص، خزانه و سود و زیان',
+      icon: BarChart3,
+      colorClass: 'bg-violet-100 text-violet-800 border-violet-300',
+      keywords: ['گزارش', 'سود و زیان', 'تحلیل', 'فروش', 'انبار', 'خزانه'],
+    },
+    {
+      id: 'OP_SERVICES_TICKETS',
+      tab: 'SERVICES_CONTRACTING',
+      category: 'INSTALLATION',
+      categoryFa: 'خدمات و نصب',
+      titleFa: 'سفارشات خدمات و تیکت کار',
+      descriptionFa: 'ثبت، پیگیری و ادغام سفارش خدمات در فاکتور',
+      icon: ClipboardList,
+      colorClass: 'bg-indigo-50 text-indigo-700 border-indigo-200',
+      keywords: ['خدمات', 'سفارش', 'تیکت', 'تعمیر', 'نصب'],
+    },
+    {
       id: 'OP_BI_METRICS',
       tab: 'DASHBOARD',
       category: 'ACCOUNTING',
       categoryFa: 'حسابداری و گزارش‌ها',
-      titleFa: 'شاخص‌های کلان هوش تجاری (BI)',
-      descriptionFa: 'پایش نقدینگی، سود ناخالص، سرمایه در گردش و ۵ کالای پرفروش دوره',
+      titleFa: 'داشبورد مدیریتی',
+      descriptionFa: 'نمای کلی نقدینگی، فروش و وضعیت کسب‌وکار',
       icon: LayoutDashboard,
       colorClass: 'bg-slate-100 text-slate-800 border-slate-300',
       keywords: ['داشبورد', 'هوش تجاری', 'bi', 'تحلیل', 'پرفروش'],
@@ -591,14 +653,14 @@ export const QuickAccessMobileDrawer: React.FC<QuickAccessMobileDrawerProps> = (
       onClick={onClose}
     >
       <div
-        className="w-full sm:max-w-xl bg-white rounded-t-3xl sm:rounded-3xl border-t sm:border border-slate-200 p-4 sm:p-5 space-y-3.5 shadow-2xl max-h-[90dvh] flex flex-col text-right dir-rtl animate-in slide-in-from-bottom sm:zoom-in-95 duration-200"
+        className="w-full sm:max-w-xl bg-white dark:bg-slate-900 rounded-t-3xl sm:rounded-3xl border-t sm:border border-slate-200 dark:border-slate-800 p-4 sm:p-5 space-y-3.5 shadow-2xl max-h-[90dvh] flex flex-col text-right dir-rtl animate-in slide-in-from-bottom sm:zoom-in-95 duration-200"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Mobile Drag Handle */}
-        <div className="w-12 h-1.5 bg-slate-300 rounded-full mx-auto shrink-0" />
+        <div className="w-12 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto shrink-0" />
 
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-slate-100 pb-2.5 shrink-0">
+        <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-2.5 shrink-0">
           <div className="flex items-center gap-2.5">
             <div
               className="w-10 h-10 rounded-2xl text-white flex items-center justify-center shadow-md shrink-0"
@@ -607,14 +669,14 @@ export const QuickAccessMobileDrawer: React.FC<QuickAccessMobileDrawerProps> = (
               <Zap className="h-5 w-5 fill-white/20" />
             </div>
             <div>
-              <h2 className="text-sm font-black text-slate-900 flex items-center gap-2">
+              <h2 className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-2">
                 <span>مرکز عملیات و خدمات</span>
                 <span className="text-[10px] badge-primary-theme font-extrabold px-2 py-0.5 rounded-full border">
                   {companyName}
                 </span>
               </h2>
-              <p className="text-[11px] text-slate-500 mt-0.5">
-                دسترسی مستقیم و بدون واسطه به کلیه فرآیندهای مالی و کاری
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                دسترسی مستقیم به همه عملیات و گزارش‌ها
               </p>
             </div>
           </div>
@@ -622,13 +684,13 @@ export const QuickAccessMobileDrawer: React.FC<QuickAccessMobileDrawerProps> = (
           <button
             type="button"
             onClick={onClose}
-            className="p-2 text-slate-400 hover:text-slate-700 rounded-xl hover:bg-slate-100 transition-colors min-h-[44px] min-w-[44px] flex items-center justify-center cursor-pointer"
+            className="p-2 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors min-h-[44px] min-w-[44px] flex items-center justify-center cursor-pointer"
           >
             <X className="h-5 w-5" />
           </button>
         </div>
 
-        {/* Search Bar (حداکثر با چند لمس) */}
+        {/* Search Bar */}
         <div className="relative shrink-0">
           <div className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none">
             <Search className="w-4 h-4" />
@@ -637,31 +699,31 @@ export const QuickAccessMobileDrawer: React.FC<QuickAccessMobileDrawerProps> = (
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="جستجوی عملیات (مثلاً: فاکتور، چک، پرداخت، انبار، پروژه...)"
-            className="w-full bg-slate-100 hover:bg-slate-100/90 focus:bg-white text-slate-900 placeholder-slate-400 text-xs rounded-2xl pr-9 pl-9 py-2.5 border border-slate-200/80 focus:border-[var(--theme-primary,#0891b2)] focus:outline-none transition-all"
+            placeholder="جستجوی عملیات (مثلاً: فاکتور، چک، وام، ایجنت...)"
+            className="w-full bg-slate-100 dark:bg-slate-800 focus:bg-white dark:focus:bg-slate-900 text-slate-900 dark:text-white placeholder-slate-400 text-xs rounded-2xl pr-9 pl-9 py-2.5 border border-slate-200/80 dark:border-slate-700 focus:border-[var(--theme-primary,#0891b2)] focus:outline-none transition-all"
           />
           {searchQuery && (
             <button
               type="button"
               onClick={() => setSearchQuery('')}
-              className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 p-1 cursor-pointer"
+              className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 p-1 cursor-pointer"
             >
               <X className="w-3.5 h-3.5" />
             </button>
           )}
         </div>
 
-        {/* Category Filter Chips - Wrapped so all categories (فروش، خرید، دریافت، چک، اشخاص، انبار، نصب، حسابداری...) are immediately visible */}
+        {/* Category Filter Chips */}
         <div className="flex flex-wrap items-center gap-1.5 shrink-0 py-1">
           {categoryChips.map((c) => (
             <button
               key={c.key}
               type="button"
               onClick={() => setActiveCategory(c.key)}
-              className={`px-2.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all cursor-pointer min-h-[32px] touch-manipulation active:scale-95 ${
+              className={`px-2.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all cursor-pointer min-h-[34px] touch-manipulation active:scale-95 ${
                 activeCategory === c.key
                   ? 'btn-primary-theme shadow-xs font-black'
-                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                  : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700'
               }`}
             >
               {c.label}
@@ -672,10 +734,10 @@ export const QuickAccessMobileDrawer: React.FC<QuickAccessMobileDrawerProps> = (
         {/* Operations List */}
         <div className="flex-1 overflow-y-auto space-y-2 pr-0.5">
           {filteredOperations.length === 0 ? (
-            <div className="p-8 text-center bg-slate-50 rounded-2xl border border-dashed border-slate-200 text-xs text-slate-500 space-y-1">
-              <p className="font-extrabold text-slate-700">هیچ عملیاتی با عبارت مورد نظر یافت نشد.</p>
+            <div className="p-8 text-center bg-slate-50 dark:bg-slate-800/50 rounded-2xl border border-dashed border-slate-200 dark:border-slate-700 text-xs text-slate-500 dark:text-slate-400 space-y-1">
+              <p className="font-extrabold text-slate-700 dark:text-slate-200">هیچ عملیاتی یافت نشد.</p>
               <p className="text-[11px] text-slate-400">
-                لطفاً کلمه کلیدی دیگری وارد کنید یا دسته‌بندی را روی «همه عملیات» قرار دهید.
+                عبارت دیگری جستجو کنید یا دسته‌بندی را روی «همه عملیات» بگذارید.
               </p>
             </div>
           ) : (
@@ -686,7 +748,7 @@ export const QuickAccessMobileDrawer: React.FC<QuickAccessMobileDrawerProps> = (
                   key={op.id}
                   type="button"
                   onClick={() => handleSelectOperation(op.tab)}
-                  className="w-full p-3 bg-slate-50/90 hover:bg-white border border-slate-200/80 hover:border-[var(--theme-primary,#0891b2)] rounded-2xl flex items-center justify-between text-right transition-all active:scale-[0.98] cursor-pointer group min-h-[58px] touch-manipulation shadow-2xs"
+                  className="w-full p-3 bg-slate-50/90 dark:bg-slate-800/60 hover:bg-white dark:hover:bg-slate-800 border border-slate-200/80 dark:border-slate-700/80 hover:border-[var(--theme-primary,#0891b2)] rounded-2xl flex items-center justify-between text-right transition-all active:scale-[0.98] cursor-pointer group min-h-[56px] touch-manipulation shadow-2xs"
                 >
                   <div className="flex items-center gap-3 min-w-0">
                     <div className={`p-2.5 rounded-xl border ${op.colorClass} shrink-0`}>
@@ -694,14 +756,14 @@ export const QuickAccessMobileDrawer: React.FC<QuickAccessMobileDrawerProps> = (
                     </div>
                     <div className="min-w-0">
                       <div className="flex items-center gap-2">
-                        <span className="text-xs font-black text-slate-900 group-hover:text-[var(--theme-primary,#0891b2)] transition-colors truncate">
+                        <span className="text-xs font-black text-slate-900 dark:text-white group-hover:text-[var(--theme-primary,#0891b2)] transition-colors truncate">
                           {op.titleFa}
                         </span>
-                        <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-slate-200/70 text-slate-600 shrink-0">
+                        <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-slate-200/70 dark:bg-slate-700 text-slate-600 dark:text-slate-300 shrink-0">
                           {op.categoryFa}
                         </span>
                       </div>
-                      <p className="text-[11px] text-slate-500 mt-0.5 line-clamp-1 leading-relaxed">
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 line-clamp-1 leading-relaxed">
                         {op.descriptionFa}
                       </p>
                     </div>
@@ -718,9 +780,9 @@ export const QuickAccessMobileDrawer: React.FC<QuickAccessMobileDrawerProps> = (
           <button
             type="button"
             onClick={onClose}
-            className="w-full min-h-[48px] rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-black transition-colors touch-manipulation active:scale-[0.98] cursor-pointer"
+            className="w-full min-h-[48px] rounded-2xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 text-xs font-black transition-colors touch-manipulation active:scale-[0.98] cursor-pointer"
           >
-            بستن منوی عملیات
+            بستن
           </button>
         </div>
       </div>

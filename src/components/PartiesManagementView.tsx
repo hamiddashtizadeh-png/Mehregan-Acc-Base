@@ -36,6 +36,14 @@ import {
   Mail,
   TrendingUp,
   TrendingDown,
+  ArrowRight,
+  ShoppingBag,
+  ShoppingCart,
+  ArrowDownLeft,
+  ArrowUpRight,
+  Copy,
+  Check,
+  Send,
 } from 'lucide-react';
 import {
   PartyRecord,
@@ -52,15 +60,27 @@ import {
   TreasuryTransactionRecord,
 } from '../types/foundation';
 import { PriceInput } from './PriceInput';
-import { printHtmlContent } from '../utils/printUtils';
+import {
+  printHtmlContent,
+  escapePrintHtml,
+  buildPrintHeaderHtml,
+  buildPrintSignaturesHtml,
+  buildPrintFooterHtml,
+} from '../utils/printUtils';
 import { printBalanceConfirmationSheet } from '../utils/balanceConfirmationPrint';
+import {
+  dispatchPartyAction,
+  OPEN_PARTY_PROFILE_EVENT,
+  PARTY_UPDATED_EVENT,
+} from '../utils/partyActionBridge';
+import { PartyShareModal } from './shared/PartyShareModal';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 import { GoldColleagueTradeModal } from './GoldColleagueTradeModal';
 import { SmartPartyExcelImportModal } from './parties/SmartPartyExcelImportModal';
 import { useColumnResizable } from '../hooks/useColumnResizable';
 import { ResizableTh } from './ui/ResizableTh';
 import { Button, Input, Badge, Card, StatCard, CollapsibleReportSummary, FeedbackDialog, JalaliDatePicker } from './ui';
-import { getTodayJalali, addJalaliMonths } from '../utils/jalaliDate';
+import { getTodayJalali, addJalaliMonths, normalizeJalaliDateString } from '../utils/jalaliDate';
 import {
   getDisplayCurrencyMode,
   getCurrencyLabel,
@@ -68,6 +88,7 @@ import {
   displayAmountToIrr,
   formatIrrDisplay,
   formatCounterUnitEquivalent,
+  normalizeInlineCurrencyText,
 } from '../utils/currencyUtils';
 
 interface PartiesManagementViewProps {
@@ -147,6 +168,7 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
   const [isAttachRecordOpen, setIsAttachRecordOpen] = useState(false);
   const [isGoldTradeModalOpen, setIsGoldTradeModalOpen] = useState(false);
   const [isExcelImportModalOpen, setIsExcelImportModalOpen] = useState(false);
+  const [shareModalOpen, setShareModalOpen] = useState(false);
   const [settlingParty, setSettlingParty] = useState<PartyRecord | null>(null);
   const [settleForm, setSettleForm] = useState<{
     txType: 'RECEIPT' | 'PAYMENT';
@@ -182,6 +204,8 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
   });
 
   // Detailed Party Ledger Statement State
+  const [partyDetailTab, setPartyDetailTab] = useState<'STATEMENT' | 'INVOICES' | 'CHEQUES' | 'CONTACT'>('STATEMENT');
+  const [copiedContactField, setCopiedContactField] = useState<string | null>(null);
   const [ledgerStartDate, setLedgerStartDate] = useState<string>('1404/01/01');
   const [ledgerEndDate, setLedgerEndDate] = useState<string>('1405/12/29');
   const [ledgerSearchQuery, setLedgerSearchQuery] = useState<string>('');
@@ -305,11 +329,16 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
 
   const handlePrintPartiesReport = async () => {
     const companyName = foundationData.settings?.companyName || 'مهرگان';
+    const companyPhone = foundationData.settings?.phone || '';
+    const today = new Date().toLocaleDateString('fa-IR');
+    const nowTime = new Date().toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit' });
+    const fmt = (irr: number) => irrToDisplayAmount(irr, displayCurrency).toLocaleString('fa-IR');
+
     const rowsHtml = sortedParties
       .map((p, idx) => {
         const bal = Number(p.transactionsSummary?.netBalanceIrr || 0);
         const balStatus = bal < 0 ? 'بدهکار' : bal > 0 ? 'بستانکار' : 'بی‌حساب';
-        const color = bal < 0 ? '#be123c' : bal > 0 ? '#047857' : '#64748b';
+        const tagCls = bal < 0 ? 'debt' : bal > 0 ? 'credit' : 'neutral';
         const roleFa =
           p.primaryType === 'CUSTOMER'
             ? 'مشتری'
@@ -320,14 +349,17 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
             : 'همکار/سایر';
         return `
           <tr>
-            <td style="text-align:center;">${(idx + 1).toLocaleString('fa-IR')}</td>
-            <td style="text-align:center; font-family:monospace;">${p.partyCode}</td>
-            <td><strong>${p.fullName}</strong></td>
-            <td style="text-align:center;">${roleFa}</td>
-            <td style="text-align:center; font-family:monospace;">${p.mobile || '—'}</td>
-            <td style="text-align:left; font-family:monospace; color:#be123c;">${bal < 0 ? irrToDisplayAmount(Math.abs(bal), displayCurrency).toLocaleString('fa-IR') : '۰'}</td>
-            <td style="text-align:left; font-family:monospace; color:#047857;">${bal > 0 ? irrToDisplayAmount(bal, displayCurrency).toLocaleString('fa-IR') : '۰'}</td>
-            <td style="text-align:center; font-weight:700; color:${color};">${balStatus}</td>
+            <td class="center mrpt-mono">${(idx + 1).toLocaleString('fa-IR')}</td>
+            <td class="center mrpt-mono mrpt-ltr">${escapePrintHtml(p.partyCode)}</td>
+            <td>
+              <strong>${escapePrintHtml(p.fullName)}</strong>
+              ${p.companyTitle ? `<div class="mrpt-muted">${escapePrintHtml(p.companyTitle)}</div>` : ''}
+            </td>
+            <td class="center">${roleFa}</td>
+            <td class="center mrpt-mono mrpt-ltr">${escapePrintHtml(p.mobile || '—')}</td>
+            <td class="num mrpt-mono mrpt-out">${bal < 0 ? fmt(Math.abs(bal)) : '۰'}</td>
+            <td class="num mrpt-mono mrpt-in">${bal > 0 ? fmt(bal) : '۰'}</td>
+            <td class="center"><span class="mrpt-tag ${tagCls}">${balStatus}</span></td>
           </tr>
         `;
       })
@@ -335,45 +367,72 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
 
     const netAmt = filteredSummaryTotals.netIrr;
     const netLabel = netAmt > 0 ? 'مطالبات خالص (بدهکار کل)' : netAmt < 0 ? 'بدهی خالص (بستانکار کل)' : 'متوازن / تسویه';
-    const netColor = netAmt > 0 ? '#be123c' : netAmt < 0 ? '#047857' : '#475569';
+    const netTone = netAmt > 0 ? 'tone-rose' : netAmt < 0 ? 'tone-emerald' : 'tone-slate';
 
     const bodyHtml = `
-      <div style="font-family: 'Vazirmatn', Tahoma, sans-serif; direction: rtl; text-align: right; color: #111; font-size: 11px;">
-        <div style="text-align:center; border-bottom:2px solid #0369a1; padding-bottom:10px; margin-bottom:14px;">
-          <h2 style="margin:0 0 4px 0; font-size:15px; font-weight:800; color:#0369a1;">${companyName} — گزارش تراز حساب اشخاص</h2>
-          <p style="margin:0; color:#555; font-size:11px;">فیلتر: <strong>${balanceFilterLabelFa}</strong> · تعداد: <strong>${sortedParties.length.toLocaleString('fa-IR')} نفر</strong> · تاریخ چاپ: ${new Date().toLocaleDateString('fa-IR')}</p>
+      <div class="mrpt-doc">
+        ${buildPrintHeaderHtml({
+          companyName,
+          title: 'گزارش تراز حساب اشخاص و طرف‌های تجاری',
+          subtitle: `فیلتر نمایش: ${balanceFilterLabelFa}`,
+          companyMeta: companyPhone ? `تلفن: ${companyPhone}` : undefined,
+          accentColor: '#0f172a',
+          metaRows: [
+            { label: 'تاریخ چاپ', value: today },
+            { label: 'ساعت تهیه', value: nowTime },
+            { label: 'واحد پول', value: currLabel },
+            { label: 'تعداد اشخاص', value: `${sortedParties.length.toLocaleString('fa-IR')} نفر` },
+          ],
+        })}
+
+        <div class="mrpt-kpis">
+          <div class="mrpt-kpi tone-rose">
+            <div class="mrpt-kpi-lbl">جمع بدهکاران (مطالبات ما)</div>
+            <div class="mrpt-kpi-val">${fmt(filteredSummaryTotals.debtorIrr)} <span class="mrpt-muted">${escapePrintHtml(currLabel)}</span></div>
+          </div>
+          <div class="mrpt-kpi tone-emerald">
+            <div class="mrpt-kpi-lbl">جمع بستانکاران (بدهی ما)</div>
+            <div class="mrpt-kpi-val">${fmt(filteredSummaryTotals.creditorIrr)} <span class="mrpt-muted">${escapePrintHtml(currLabel)}</span></div>
+          </div>
+          <div class="mrpt-kpi ${netTone}">
+            <div class="mrpt-kpi-lbl">تراز خالص (${netLabel})</div>
+            <div class="mrpt-kpi-val">${fmt(Math.abs(netAmt))} <span class="mrpt-muted">${escapePrintHtml(currLabel)}</span></div>
+          </div>
         </div>
-        <div style="display:flex; justify-content:space-between; gap:10px; margin-bottom:14px; font-size:11px;">
-          <div style="flex:1; background:#fff1f2; border:1px solid #fecdd3; border-radius:8px; padding:8px 10px;">
-            <div style="color:#9f1239; font-weight:700;">جمع بدهکاران (مطالبات ما)</div>
-            <div style="font-family:monospace; font-weight:800; font-size:13px; color:#be123c;">${irrToDisplayAmount(filteredSummaryTotals.debtorIrr, displayCurrency).toLocaleString('fa-IR')} ${currLabel}</div>
-          </div>
-          <div style="flex:1; background:#ecfdf5; border:1px solid #a7f3d0; border-radius:8px; padding:8px 10px;">
-            <div style="color:#065f46; font-weight:700;">جمع بستانکاران (بدهی ما)</div>
-            <div style="font-family:monospace; font-weight:800; font-size:13px; color:#047857;">${irrToDisplayAmount(filteredSummaryTotals.creditorIrr, displayCurrency).toLocaleString('fa-IR')} ${currLabel}</div>
-          </div>
-          <div style="flex:1; background:#f8fafc; border:1px solid #cbd5e1; border-radius:8px; padding:8px 10px;">
-            <div style="color:#334155; font-weight:700;">تراز خالص (${netLabel})</div>
-            <div style="font-family:monospace; font-weight:800; font-size:13px; color:${netColor};">${irrToDisplayAmount(Math.abs(netAmt), displayCurrency).toLocaleString('fa-IR')} ${currLabel}</div>
-          </div>
-        </div>
-        <table style="width:100%; border-collapse:collapse; font-size:10.5px;">
+
+        <table class="mrpt-table">
           <thead>
-            <tr style="background:#f1f5f9;">
-              <th style="border:1px solid #cbd5e1; padding:6px;">#</th>
-              <th style="border:1px solid #cbd5e1; padding:6px;">کد</th>
-              <th style="border:1px solid #cbd5e1; padding:6px;">نام و عنوان</th>
-              <th style="border:1px solid #cbd5e1; padding:6px;">نقش</th>
-              <th style="border:1px solid #cbd5e1; padding:6px;">موبایل</th>
-              <th style="border:1px solid #cbd5e1; padding:6px;">بدهکار (${currLabel})</th>
-              <th style="border:1px solid #cbd5e1; padding:6px;">بستانکار (${currLabel})</th>
-              <th style="border:1px solid #cbd5e1; padding:6px;">وضعیت</th>
+            <tr>
+              <th class="center" style="width:34px;">ردیف</th>
+              <th class="center" style="width:68px;">کد حساب</th>
+              <th>نام شخص / شرکت</th>
+              <th class="center" style="width:76px;">نقش</th>
+              <th class="center" style="width:94px;">شماره موبایل</th>
+              <th class="num" style="width:100px;">بدهکار (${escapePrintHtml(currLabel)})</th>
+              <th class="num" style="width:100px;">بستانکار (${escapePrintHtml(currLabel)})</th>
+              <th class="center" style="width:68px;">وضعیت</th>
             </tr>
           </thead>
           <tbody>
-            ${rowsHtml}
+            ${rowsHtml || '<tr><td colspan="8" class="center mrpt-muted" style="padding:16px;">هیچ شخصی با فیلتر انتخاب‌شده یافت نشد.</td></tr>'}
           </tbody>
+          ${sortedParties.length > 0 ? `
+            <tfoot>
+              <tr>
+                <td colspan="5" style="text-align:left;">جمع کل تراز اشخاص (${escapePrintHtml(currLabel)}):</td>
+                <td class="num mrpt-mono mrpt-out">${fmt(filteredSummaryTotals.debtorIrr)}</td>
+                <td class="num mrpt-mono mrpt-in">${fmt(filteredSummaryTotals.creditorIrr)}</td>
+                <td class="center">—</td>
+              </tr>
+            </tfoot>
+          ` : ''}
         </table>
+
+        ${buildPrintSignaturesHtml([
+          { title: 'تنظیم‌کننده / مسئول حسابداری' },
+          { title: 'تأیید و امضاء مدیریت' },
+        ])}
+        ${buildPrintFooterHtml()}
       </div>
     `;
     await printHtmlContent({
@@ -382,24 +441,138 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
     });
   };
 
-  const filteredLedgerTxs = useMemo(() => {
-    if (!viewingPartyDetail?.transactions) return [];
-    return viewingPartyDetail.transactions.filter((tx) => {
-      const matchDate = (!ledgerStartDate || tx.dateJalali >= ledgerStartDate) && (!ledgerEndDate || tx.dateJalali <= ledgerEndDate);
-      const q = (ledgerSearchQuery || '').trim().toLowerCase();
-      const matchSearch = !q || (tx.titleFa || '').toLowerCase().includes(q) || (tx.referenceNumber || '').toLowerCase().includes(q);
-      return matchDate && matchSearch;
-    });
-  }, [viewingPartyDetail, ledgerStartDate, ledgerEndDate, ledgerSearchQuery]);
+  const isPartyLedgerDebit = (recordType?: string) =>
+    recordType === 'SALE_INVOICE' ||
+    recordType === 'PAYMENT' ||
+    recordType === 'CCTV_PROJECT' ||
+    recordType === 'OPENING_DEBIT';
 
-  const handleExportLedgerExcel = (partyName: string, transactions: any[]) => {
-    let csv = '\uFEFFکد/شماره مرجع,تاریخ جلالی,نوع سند,عنوان و شرح,بدهکار (ریال),بستانکار (ریال),وضعیت\n';
-    transactions.forEach((tx) => {
-      const isDebit = tx.recordType === 'SALE_INVOICE' || tx.recordType === 'PAYMENT' || tx.recordType === 'CCTV_PROJECT' || tx.recordType === 'OPENING_DEBIT';
-      const debit = isDebit ? tx.amountIrr : 0;
-      const credit = !isDebit ? tx.amountIrr : 0;
-      const title = (tx.titleFa || '').replace(/,/g, ' ');
-      csv += `${tx.referenceNumber || tx.id},${tx.dateJalali},${tx.recordType},${title},${debit},${credit},${tx.status}\n`;
+  const formatLedgerTxTitle = (tx: PartyTransactionRecord): string => {
+    const baseTitle = tx.titleFa || '';
+    if (tx.recordType !== 'INSTALLATION_CREDIT') return baseTitle;
+    const ref = (tx.referenceNumber || '').trim();
+    const stripped = ref.toUpperCase().startsWith('WAGE-') ? ref.slice(5).trim() : ref;
+    const strippedUpper = stripped.toUpperCase();
+    const matchedSale =
+      (foundationData.salesInvoices || []).find(
+        (i) => i.invoiceNumber.toUpperCase() === strippedUpper
+      ) || (foundationData.salesInvoices || []).find((i) => baseTitle.includes(i.invoiceNumber));
+    const matchedJob = !matchedSale
+      ? (foundationData.installationJobs || []).find(
+          (j) => j.jobCode.toUpperCase() === strippedUpper
+        ) || (foundationData.installationJobs || []).find((j) => baseTitle.includes(j.jobCode))
+      : null;
+    const customerName = (
+      matchedSale?.customerTitleFa ||
+      matchedJob?.customerTitleFa ||
+      ''
+    ).trim();
+    if (customerName && !baseTitle.includes(customerName)) {
+      return `${baseTitle} — مشتری: ${customerName}`;
+    }
+    return baseTitle;
+  };
+
+  const ledgerComputation = useMemo(() => {
+    const allTxs = [...(viewingPartyDetail?.transactions || [])].sort((a, b) => {
+      const da = normalizeJalaliDateString(a.dateJalali);
+      const db = normalizeJalaliDateString(b.dateJalali);
+      if (da !== db) return da.localeCompare(db);
+      const ca = String(a.createdAt || '');
+      const cb = String(b.createdAt || '');
+      if (ca !== cb) return ca.localeCompare(cb);
+      return Number(a.id || 0) - Number(b.id || 0);
+    });
+
+    const startNorm = ledgerStartDate ? normalizeJalaliDateString(ledgerStartDate) : '';
+    const endNorm = ledgerEndDate ? normalizeJalaliDateString(ledgerEndDate) : '';
+    const q = (ledgerSearchQuery || '').trim().toLowerCase();
+
+    let priorDebitIrr = 0;
+    let priorCreditIrr = 0;
+    let priorTxCount = 0;
+
+    const periodTxs: PartyTransactionRecord[] = [];
+    for (const tx of allTxs) {
+      const txDate = normalizeJalaliDateString(tx.dateJalali);
+      if (startNorm && txDate && txDate < startNorm) {
+        priorTxCount += 1;
+        if (isPartyLedgerDebit(tx.recordType)) priorDebitIrr += Number(tx.amountIrr || 0);
+        else priorCreditIrr += Number(tx.amountIrr || 0);
+        continue;
+      }
+      if (endNorm && txDate && txDate > endNorm) {
+        continue;
+      }
+      if (q) {
+        const displayTitle = formatLedgerTxTitle(tx);
+        const matchSearch =
+          displayTitle.toLowerCase().includes(q) ||
+          (tx.referenceNumber || '').toLowerCase().includes(q) ||
+          (tx.notesFa || '').toLowerCase().includes(q);
+        if (!matchSearch) continue;
+      }
+      periodTxs.push(tx);
+    }
+
+    const priorBalanceIrr = priorDebitIrr - priorCreditIrr;
+    let running = priorBalanceIrr;
+    let periodDebitIrr = 0;
+    let periodCreditIrr = 0;
+
+    const rows = periodTxs.map((tx) => {
+      const isDebit = isPartyLedgerDebit(tx.recordType);
+      const amt = Number(tx.amountIrr || 0);
+      const debitIrr = isDebit ? amt : 0;
+      const creditIrr = !isDebit ? amt : 0;
+      periodDebitIrr += debitIrr;
+      periodCreditIrr += creditIrr;
+      running += debitIrr - creditIrr;
+      return {
+        tx,
+        isDebit,
+        debitIrr,
+        creditIrr,
+        runningBalanceIrr: running,
+      };
+    });
+
+    return {
+      priorDebitIrr,
+      priorCreditIrr,
+      priorBalanceIrr,
+      priorTxCount,
+      periodDebitIrr,
+      periodCreditIrr,
+      closingBalanceIrr: running,
+      rows,
+    };
+  }, [
+    viewingPartyDetail,
+    ledgerStartDate,
+    ledgerEndDate,
+    ledgerSearchQuery,
+    foundationData.salesInvoices,
+    foundationData.installationJobs,
+  ]);
+
+  const filteredLedgerTxs = useMemo(
+    () => ledgerComputation.rows.map((r) => r.tx),
+    [ledgerComputation]
+  );
+
+  const balanceTagFa = (balIrr: number) =>
+    balIrr > 0 ? 'بدهکار' : balIrr < 0 ? 'بستانکار' : 'تسویه';
+
+  const handleExportLedgerExcel = (partyName: string) => {
+    let csv = '\uFEFFکد/شماره مرجع,تاریخ جلالی,نوع سند,عنوان و شرح,بدهکار (ریال),بستانکار (ریال),مانده (ریال),تشخیص,وضعیت\n';
+    if (ledgerStartDate && (ledgerComputation.priorTxCount > 0 || ledgerComputation.priorBalanceIrr !== 0)) {
+      const pb = ledgerComputation.priorBalanceIrr;
+      csv += `—,قبل از ${normalizeJalaliDateString(ledgerStartDate)},PRIOR_BALANCE,مانده از دوره قبل (${ledgerComputation.priorTxCount} سند),${pb > 0 ? pb : 0},${pb < 0 ? Math.abs(pb) : 0},${Math.abs(pb)},${balanceTagFa(pb)},OPENING\n`;
+    }
+    ledgerComputation.rows.forEach(({ tx, debitIrr, creditIrr, runningBalanceIrr }) => {
+      const title = normalizeInlineCurrencyText(formatLedgerTxTitle(tx), displayCurrency).replace(/,/g, ' ');
+      csv += `${tx.referenceNumber || tx.id},${tx.dateJalali},${tx.recordType},${title},${debitIrr},${creditIrr},${Math.abs(runningBalanceIrr)},${balanceTagFa(runningBalanceIrr)},${tx.status}\n`;
     });
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
@@ -410,86 +583,134 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
     URL.revokeObjectURL(url);
   };
 
-  const handlePrintLedger = async (party: PartyRecord, transactions: any[]) => {
-    const rowsHtml = transactions
-      .map((tx, idx) => {
-        const isDebit =
-          tx.recordType === 'SALE_INVOICE' ||
-          tx.recordType === 'PAYMENT' ||
-          tx.recordType === 'CCTV_PROJECT' ||
-          tx.recordType === 'OPENING_DEBIT';
-        const debit = isDebit ? tx.amountIrr : 0;
-        const credit = !isDebit ? tx.amountIrr : 0;
+  const handlePrintLedger = async (party: PartyRecord) => {
+    const companyName = foundationData.settings?.companyName || 'مهرگان';
+    const companyPhone = foundationData.settings?.phone || '';
+    const today = new Date().toLocaleDateString('fa-IR');
+    const nowTime = new Date().toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit' });
+    const fmt = (irr: number) => irrToDisplayAmount(irr, displayCurrency).toLocaleString('fa-IR');
+    const startNorm = ledgerStartDate ? normalizeJalaliDateString(ledgerStartDate) : '';
+
+    const priorRowHtml =
+      startNorm && (ledgerComputation.priorTxCount > 0 || ledgerComputation.priorBalanceIrr !== 0)
+        ? (() => {
+            const pb = ledgerComputation.priorBalanceIrr;
+            const pbTag = balanceTagFa(pb);
+            const pbCls = pb > 0 ? 'mrpt-out' : pb < 0 ? 'mrpt-in' : '';
+            return `
+              <tr class="mrpt-row-prior">
+                <td class="center">—</td>
+                <td class="center mrpt-mono">قبل از ${escapePrintHtml(startNorm)}</td>
+                <td class="center mrpt-mono">—</td>
+                <td>مانده از دوره قبل (${ledgerComputation.priorTxCount.toLocaleString('fa-IR')} سند)</td>
+                <td class="num mrpt-mono">${pb > 0 ? fmt(pb) : '۰'}</td>
+                <td class="num mrpt-mono">${pb < 0 ? fmt(Math.abs(pb)) : '۰'}</td>
+                <td class="num mrpt-mono ${pbCls}">${fmt(Math.abs(pb))} <span class="mrpt-muted">(${pbTag})</span></td>
+              </tr>
+            `;
+          })()
+        : '';
+
+    const rowsHtml = ledgerComputation.rows
+      .map(({ tx, debitIrr, creditIrr, runningBalanceIrr }, idx) => {
+        const balTag = balanceTagFa(runningBalanceIrr);
+        const balCls = runningBalanceIrr > 0 ? 'mrpt-out' : runningBalanceIrr < 0 ? 'mrpt-in' : 'mrpt-bal';
         return `
-        <tr>
-          <td style="text-align:center;">${idx + 1}</td>
-          <td style="text-align:center;">${tx.dateJalali}</td>
-          <td style="text-align:center; font-family: monospace;">${tx.referenceNumber || '—'}</td>
-          <td>${tx.titleFa} ${tx.notesFa ? `<br/><small style="color:#666;">${tx.notesFa}</small>` : ''}</td>
-          <td style="text-align:left; font-family: monospace;">${debit ? debit.toLocaleString('fa-IR') : '۰'}</td>
-          <td style="text-align:left; font-family: monospace;">${credit ? credit.toLocaleString('fa-IR') : '۰'}</td>
-        </tr>
-      `;
+          <tr>
+            <td class="center mrpt-mono">${(idx + 1).toLocaleString('fa-IR')}</td>
+            <td class="center mrpt-mono">${escapePrintHtml(tx.dateJalali)}</td>
+            <td class="center mrpt-mono mrpt-ltr">${escapePrintHtml(tx.referenceNumber || '—')}</td>
+            <td>
+              <strong>${escapePrintHtml(normalizeInlineCurrencyText(formatLedgerTxTitle(tx), displayCurrency))}</strong>
+              ${tx.notesFa ? `<div class="mrpt-muted">${escapePrintHtml(normalizeInlineCurrencyText(tx.notesFa, displayCurrency))}</div>` : ''}
+            </td>
+            <td class="num mrpt-mono ${debitIrr ? 'mrpt-out' : 'mrpt-muted'}">${debitIrr ? fmt(debitIrr) : '۰'}</td>
+            <td class="num mrpt-mono ${creditIrr ? 'mrpt-in' : 'mrpt-muted'}">${creditIrr ? fmt(creditIrr) : '۰'}</td>
+            <td class="num mrpt-mono ${balCls}">${fmt(Math.abs(runningBalanceIrr))} <span class="mrpt-muted">(${balTag})</span></td>
+          </tr>
+        `;
       })
       .join('');
 
-    const totalDebit = transactions.reduce(
-      (s, tx) =>
-        tx.recordType === 'SALE_INVOICE' ||
-        tx.recordType === 'PAYMENT' ||
-        tx.recordType === 'CCTV_PROJECT' ||
-        tx.recordType === 'OPENING_DEBIT'
-          ? s + Number(tx.amountIrr)
-          : s,
-      0
-    );
-    const totalCredit = transactions.reduce(
-      (s, tx) =>
-        tx.recordType === 'PURCHASE_INVOICE' ||
-        tx.recordType === 'RECEIPT' ||
-        tx.recordType === 'OPENING_CREDIT' ||
-        tx.recordType === 'INSTALLATION_CREDIT'
-          ? s + Number(tx.amountIrr)
-          : s,
-      0
-    );
-    const balance = totalDebit - totalCredit;
+    const totalDebit = ledgerComputation.periodDebitIrr;
+    const totalCredit = ledgerComputation.periodCreditIrr;
+    const balance = ledgerComputation.closingBalanceIrr;
+    const netTone = balance > 0 ? 'tone-rose' : balance < 0 ? 'tone-emerald' : 'tone-slate';
 
     const bodyHtml = `
-      <div style="font-family: 'Vazirmatn', Tahoma, sans-serif; direction: rtl; text-align: right; color: #111; font-size: 11px;">
-        <div style="text-align: center; border-bottom: 2px solid #0369a1; padding-bottom: 12px; margin-bottom: 16px;">
-          <h2 style="margin:0 0 6px 0; font-size: 16px; font-weight: 800; color: #0369a1;">گروه فنی مهندسی مهرگان - صورت‌حساب تفصیلی طرف تجاری</h2>
-          <p style="margin:0; color:#555; font-size: 11px;">بازه گزارش: ${ledgerStartDate} الی ${ledgerEndDate} · تاریخ چاپ: ${new Date().toLocaleDateString('fa-IR')}</p>
+      <div class="mrpt-doc">
+        ${buildPrintHeaderHtml({
+          companyName,
+          title: 'صورت‌حساب تفصیلی طرف تجاری (گردش حساب)',
+          subtitle: `بازه گزارش: ${ledgerStartDate || 'ابتدا'} الی ${ledgerEndDate || 'امروز'}`,
+          companyMeta: companyPhone ? `تلفن: ${companyPhone}` : undefined,
+          accentColor: '#0369a1',
+          metaRows: [
+            { label: 'تاریخ چاپ', value: today },
+            { label: 'ساعت تهیه', value: nowTime },
+            { label: 'واحد پول', value: currLabel },
+            { label: 'تعداد اسناد', value: `${ledgerComputation.rows.length.toLocaleString('fa-IR')} سند` },
+          ],
+        })}
+
+        <div class="mrpt-info-box cols-3">
+          <div><span class="mrpt-info-lbl">نام شخص / شرکت:</span><strong>${escapePrintHtml(party.fullName)}</strong> <span class="mrpt-mono mrpt-muted">(${escapePrintHtml(party.partyCode)})</span></div>
+          <div><span class="mrpt-info-lbl">شماره همراه:</span><strong class="mrpt-mono mrpt-ltr">${escapePrintHtml(party.mobile || '—')}</strong></div>
+          <div><span class="mrpt-info-lbl">کد ملی / اقتصادی:</span><strong class="mrpt-mono mrpt-ltr">${escapePrintHtml(party.nationalId || party.economicCode || '—')}</strong></div>
         </div>
-        <div style="display: flex; justify-content: space-between; background: #f8fafc; padding: 10px 14px; border-radius: 8px; border: 1px solid #e2e8f0; margin-bottom: 16px; font-size: 11px;">
-          <div><strong>نام شخص / شرکت:</strong> ${party.fullName} (${party.partyCode})</div>
-          <div><strong>شماره همراه:</strong> ${party.mobile || '—'}</div>
-          <div><strong>کد ملی / اقتصادی:</strong> ${party.nationalId || party.economicCode || '—'}</div>
+
+        <div class="mrpt-kpis">
+          <div class="mrpt-kpi tone-amber">
+            <div class="mrpt-kpi-lbl">مانده دوره قبل</div>
+            <div class="mrpt-kpi-val">${fmt(Math.abs(ledgerComputation.priorBalanceIrr))} <span class="mrpt-muted">${escapePrintHtml(currLabel)}</span></div>
+            <div class="mrpt-kpi-sub">${balanceTagFa(ledgerComputation.priorBalanceIrr)}</div>
+          </div>
+          <div class="mrpt-kpi tone-rose">
+            <div class="mrpt-kpi-lbl">گردش بدهکار دوره</div>
+            <div class="mrpt-kpi-val">${fmt(totalDebit)} <span class="mrpt-muted">${escapePrintHtml(currLabel)}</span></div>
+          </div>
+          <div class="mrpt-kpi tone-emerald">
+            <div class="mrpt-kpi-lbl">گردش بستانکار دوره</div>
+            <div class="mrpt-kpi-val">${fmt(totalCredit)} <span class="mrpt-muted">${escapePrintHtml(currLabel)}</span></div>
+          </div>
+          <div class="mrpt-kpi ${netTone}">
+            <div class="mrpt-kpi-lbl">مانده نهایی حساب</div>
+            <div class="mrpt-kpi-val">${fmt(Math.abs(balance))} <span class="mrpt-muted">${escapePrintHtml(currLabel)}</span></div>
+            <div class="mrpt-kpi-sub">${balanceTagFa(balance)}</div>
+          </div>
         </div>
-        <table style="width: 100%; border-collapse: collapse; margin-bottom: 16px; font-size: 11px;">
+
+        <table class="mrpt-table">
           <thead>
-            <tr style="background: #f1f5f9; font-weight: bold;">
-              <th style="border: 1px solid #cbd5e1; padding: 7px; text-align:center; width: 35px;">ردیف</th>
-              <th style="border: 1px solid #cbd5e1; padding: 7px; text-align:center;">تاریخ</th>
-              <th style="border: 1px solid #cbd5e1; padding: 7px; text-align:center;">شماره مرجع</th>
-              <th style="border: 1px solid #cbd5e1; padding: 7px;">شرح تراکنش مالی</th>
-              <th style="border: 1px solid #cbd5e1; padding: 7px; text-align:left;">بدهکار (ریال)</th>
-              <th style="border: 1px solid #cbd5e1; padding: 7px; text-align:left;">بستانکار (ریال)</th>
+            <tr>
+              <th class="center" style="width:34px;">ردیف</th>
+              <th class="center" style="width:76px;">تاریخ</th>
+              <th class="center" style="width:82px;">شماره مرجع</th>
+              <th>شرح تراکنش مالی</th>
+              <th class="num" style="width:94px;">بدهکار (${escapePrintHtml(currLabel)})</th>
+              <th class="num" style="width:94px;">بستانکار (${escapePrintHtml(currLabel)})</th>
+              <th class="num" style="width:118px;">مانده (${escapePrintHtml(currLabel)})</th>
             </tr>
           </thead>
           <tbody>
-            ${rowsHtml || '<tr><td colspan="6" style="text-align:center; padding: 12px;">هیچ تراکنشی در این بازه زمانی یافت نشد</td></tr>'}
+            ${priorRowHtml}
+            ${rowsHtml || '<tr><td colspan="7" class="center mrpt-muted" style="padding:16px;">هیچ تراکنشی در این بازه زمانی یافت نشد.</td></tr>'}
           </tbody>
+          <tfoot>
+            <tr>
+              <td colspan="4" style="text-align:left;">جمع گردش دوره (${escapePrintHtml(currLabel)}):</td>
+              <td class="num mrpt-mono mrpt-out">${fmt(totalDebit)}</td>
+              <td class="num mrpt-mono mrpt-in">${fmt(totalCredit)}</td>
+              <td class="num mrpt-mono ${balance > 0 ? 'mrpt-out' : balance < 0 ? 'mrpt-in' : ''}">${fmt(Math.abs(balance))} (${balanceTagFa(balance)})</td>
+            </tr>
+          </tfoot>
         </table>
-        <div style="display: flex; justify-content: space-between; font-weight: bold; background: #f8fafc; padding: 10px 14px; border-radius: 8px; border: 1px solid #e2e8f0; font-size: 11px;">
-          <span>گردش بدهکار: ${totalDebit.toLocaleString('fa-IR')} ریال</span>
-          <span>گردش بستانکار: ${totalCredit.toLocaleString('fa-IR')} ریال</span>
-          <span style="color: ${balance >= 0 ? '#b91c1c' : '#047857'}">مانده نهایی: ${Math.abs(balance).toLocaleString('fa-IR')} ریال (${balance >= 0 ? 'بدهکار' : 'بستانکار'})</span>
-        </div>
-        <div style="display: flex; justify-content: space-between; margin-top: 40px; text-align: center; font-weight: bold; font-size: 11px;">
-          <div style="width: 45%; border-top: 1px dashed #94a3b8; padding-top: 8px;">امضاء و تایید مسئول حسابداری</div>
-          <div style="width: 45%; border-top: 1px dashed #94a3b8; padding-top: 8px;">امضاء و مهر طرف تجاری</div>
-        </div>
+
+        ${buildPrintSignaturesHtml([
+          { title: 'امضاء و تایید مسئول حسابداری' },
+          { title: 'امضاء و مهر طرف تجاری' },
+        ])}
+        ${buildPrintFooterHtml()}
       </div>
     `;
 
@@ -825,17 +1046,40 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
     setIsCreateModalOpen(true);
   };
 
-  const handleViewPartyDetail = async (partyId: number) => {
+  const handleViewPartyDetail = async (partyId: number, resetTab = true) => {
     try {
       const res = await fetch(`/api/parties/${partyId}`);
       const json = await res.json();
       if (json.ok && json.party) {
         setViewingPartyDetail(json.party);
+        if (resetTab) setPartyDetailTab('STATEMENT');
       }
     } catch {
       // transient
     }
   };
+
+  useEffect(() => {
+    const onPartyUpdated = (e: Event) => {
+      const updatedId = (e as CustomEvent<{ partyId?: number | null }>).detail?.partyId;
+      void fetchPartiesList();
+      if (viewingPartyDetail && (!updatedId || Number(updatedId) === viewingPartyDetail.id)) {
+        void handleViewPartyDetail(viewingPartyDetail.id, false);
+      }
+    };
+    window.addEventListener(PARTY_UPDATED_EVENT, onPartyUpdated);
+    const onOpenProfile = (e: Event) => {
+      const detail = (e as CustomEvent<{ sourceTab?: string; partyId?: number }>).detail;
+      if (detail?.sourceTab === 'PARTIES' && detail?.partyId) {
+        void handleViewPartyDetail(Number(detail.partyId), false);
+      }
+    };
+    window.addEventListener(OPEN_PARTY_PROFILE_EVENT, onOpenProfile);
+    return () => {
+      window.removeEventListener(PARTY_UPDATED_EVENT, onPartyUpdated);
+      window.removeEventListener(OPEN_PARTY_PROFILE_EVENT, onOpenProfile);
+    };
+  }, [viewingPartyDetail]);
 
   const handleToggleStatus = async (partyId: number) => {
     try {
@@ -1030,7 +1274,7 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
     setEditLedgerForm({
       titleFa: tx.titleFa || '',
       amountIrr: Number(tx.amountIrr || 0),
-      dateJalali: tx.dateJalali || getTodayJalali(),
+      dateJalali: normalizeJalaliDateString(tx.dateJalali, getTodayJalali()),
       notesFa: tx.notesFa || '',
     });
   };
@@ -2036,7 +2280,7 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
       {/* 1. CREATE / EDIT PARTY MODAL WITH DUPLICATE CONTROLS                  */}
       {/* ===================================================================== */}
       {isCreateModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-3 sm:p-4 overflow-y-auto">
+        <div className="fixed inset-0 z-60 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-3 sm:p-4 overflow-y-auto">
           <div className="relative w-full max-w-4xl rounded-2xl sm:rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xl p-4 sm:p-6 space-y-5 my-6 max-h-[92vh] overflow-y-auto">
             {/* Header */}
             <div className="flex items-center justify-between border-b border-slate-200/90 dark:border-slate-800 pb-4">
@@ -2444,26 +2688,36 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
       )}
 
       {/* ===================================================================== */}
-      {/* 2. PARTY PROFILE & CONNECTED TRANSACTIONS DRAWER/MODAL                */}
+      {/* 2. PARTY DETAILED STATEMENT — FULL-PAGE WORKSPACE VIEW                */}
       {/* ===================================================================== */}
       {viewingPartyDetail && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 dark:bg-slate-950/75 backdrop-blur-xs p-4 overflow-y-auto">
-          <div className="relative w-full max-w-4xl rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xl p-6 space-y-6 my-8 text-slate-900 dark:text-slate-100">
-            <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-4">
-              <div className="flex items-center gap-3">
-                <div className="rounded-xl bg-blue-50 dark:bg-blue-950/60 p-2.5 text-blue-600 dark:text-blue-400 border border-blue-200 dark:border-blue-900">
-                  <User className="h-6 w-6" />
+        <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-50 dark:bg-[#071115] text-slate-900 dark:text-slate-100">
+          {/* Sticky Top Bar */}
+          <div className="sticky top-0 z-20 border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-[#09161b]/95 backdrop-blur-md shadow-xs">
+            <div className="w-full max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-3 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <button
+                  type="button"
+                  onClick={() => setViewingPartyDetail(null)}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 hover:bg-slate-100 dark:hover:bg-slate-700 px-3 py-2 text-xs font-bold text-slate-700 dark:text-slate-200 transition-colors cursor-pointer shrink-0"
+                  title="بازگشت به لیست اشخاص"
+                >
+                  <ArrowRight className="h-4 w-4" />
+                  <span className="hidden sm:inline">بازگشت به اشخاص</span>
+                </button>
+                <div className="rounded-xl bg-blue-50 dark:bg-blue-950/60 p-2 text-blue-600 dark:text-blue-400 border border-blue-200 dark:border-blue-900 shrink-0 hidden sm:flex">
+                  <User className="h-5 w-5" />
                 </div>
-                <div>
-                  <div className="flex items-center gap-2">
-                    <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="text-sm sm:text-base font-black text-slate-900 dark:text-slate-100 truncate">
                       {viewingPartyDetail.fullName}
                     </h2>
-                    <span className="font-mono text-xs font-bold text-slate-500 dark:text-slate-400" dir="ltr">
+                    <span className="font-mono text-xs font-bold text-slate-500 dark:text-slate-400 shrink-0" dir="ltr">
                       [{viewingPartyDetail.partyCode}]
                     </span>
                     <span
-                      className={`rounded px-2 py-0.5 text-[11px] font-semibold ${
+                      className={`rounded-md px-2 py-0.5 text-[11px] font-bold shrink-0 ${
                         viewingPartyDetail.status === 'ACTIVE'
                           ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
                           : 'bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
@@ -2472,19 +2726,107 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
                       {viewingPartyDetail.status === 'ACTIVE' ? 'فعال' : 'غیرفعال'}
                     </span>
                   </div>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
                     {viewingPartyDetail.roles?.map((r) => TYPE_CONFIG[r]?.labelFa).join(' · ')} ·{' '}
                     {viewingPartyDetail.personType === 'LEGAL' ? 'شخص حقوقی' : 'شخص حقیقی'}
                   </p>
                 </div>
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {(() => {
+                  const netBal = viewingPartyDetail.transactionsSummary?.netBalanceIrr || 0;
+                  return (
+                    <div
+                      className={`hidden md:inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold tabular-nums ${
+                        netBal > 0
+                          ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300'
+                          : netBal < 0
+                          ? 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-300'
+                          : 'bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300'
+                      }`}
+                    >
+                      <span className="font-mono font-black">
+                        {irrToDisplayAmount(Math.abs(netBal), displayCurrency).toLocaleString('fa-IR')}
+                      </span>
+                      <span className="text-[10px]">
+                        {currLabel} ({netBal > 0 ? 'بستانکار' : netBal < 0 ? 'بدهکار' : 'تسویه'})
+                      </span>
+                    </div>
+                  );
+                })()}
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      dispatchPartyAction('SALE', viewingPartyDetail, {
+                        onNavigateTab: (t) => onNavigateTab?.(t),
+                        sourceTab: 'PARTIES',
+                      })
+                    }
+                    className="inline-flex items-center gap-1 rounded-xl bg-teal-600 hover:bg-teal-700 px-3 py-2 text-xs font-bold text-white cursor-pointer shadow-xs"
+                    title="ثبت فاکتور فروش برای این شخص"
+                  >
+                    <ShoppingBag className="h-3.5 w-3.5" />
+                    <span>فروش</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      dispatchPartyAction('PURCHASE', viewingPartyDetail, {
+                        onNavigateTab: (t) => onNavigateTab?.(t),
+                        sourceTab: 'PARTIES',
+                      })
+                    }
+                    className="inline-flex items-center gap-1 rounded-xl bg-amber-600 hover:bg-amber-700 px-3 py-2 text-xs font-bold text-white cursor-pointer shadow-xs"
+                    title="ثبت فاکتور خرید از این شخص"
+                  >
+                    <ShoppingCart className="h-3.5 w-3.5" />
+                    <span>خرید</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      dispatchPartyAction('RECEIPT', viewingPartyDetail, {
+                        onNavigateTab: (t) => onNavigateTab?.(t),
+                        sourceTab: 'PARTIES',
+                      })
+                    }
+                    className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-3 py-2 text-xs font-bold text-white cursor-pointer shadow-xs"
+                    title="باز کردن فرم اصلی دریافت وجه"
+                  >
+                    <ArrowDownLeft className="h-3.5 w-3.5" />
+                    <span>دریافت</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      dispatchPartyAction('PAYMENT', viewingPartyDetail, {
+                        onNavigateTab: (t) => onNavigateTab?.(t),
+                        sourceTab: 'PARTIES',
+                      })
+                    }
+                    className="inline-flex items-center gap-1 rounded-xl bg-rose-600 hover:bg-rose-700 px-3 py-2 text-xs font-bold text-white cursor-pointer shadow-xs"
+                    title="باز کردن فرم اصلی پرداخت وجه"
+                  >
+                    <ArrowUpRight className="h-3.5 w-3.5" />
+                    <span>پرداخت</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShareModalOpen(true)}
+                    className="inline-flex items-center gap-1 rounded-xl bg-teal-50 dark:bg-teal-950/60 hover:bg-teal-100 dark:hover:bg-teal-900/60 text-teal-800 dark:text-teal-200 border border-teal-200 dark:border-teal-800 px-3 py-2 text-xs font-bold cursor-pointer shadow-xs"
+                    title="ارسال صورت‌حساب و یادآوری بدهی در واتساپ یا پیامک"
+                  >
+                    <Send className="h-3.5 w-3.5" />
+                    <span className="hidden sm:inline">واتساپ / پیامک</span>
+                  </button>
+                </div>
                 {isGoldIndustry && (
                   <button
                     type="button"
                     onClick={() => setIsGoldTradeModalOpen(true)}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-700 cursor-pointer shadow-xs"
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-amber-600 px-3 py-2 text-xs font-bold text-white hover:bg-amber-700 cursor-pointer shadow-xs"
                     title="ثبت معامله گرمی همکار، فروش بدون ریال یا بده‌بستان طلا"
                   >
                     <Scale className="h-3.5 w-3.5" />
@@ -2494,85 +2836,131 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setIsAttachRecordOpen(true)}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-slate-800 dark:bg-slate-700 px-3 py-2 text-xs font-bold text-white hover:bg-slate-900 dark:hover:bg-slate-600 cursor-pointer shadow-xs"
                 >
                   <Plus className="h-3.5 w-3.5" />
-                  <span>اتصال سند جدید</span>
+                  <span>سند دستی</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setViewingPartyDetail(null)}
-                  className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+                  className="rounded-xl p-2 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+                  title="بستن"
                 >
                   <X className="h-5 w-5" />
                 </button>
               </div>
             </div>
 
-            {/* Quick Profile Summary Grid */}
-            <div className={`grid grid-cols-2 ${isGoldIndustry ? 'md:grid-cols-5' : 'md:grid-cols-4'} gap-3 text-xs bg-slate-50 dark:bg-slate-800/60 p-4 rounded-xl border border-slate-200 dark:border-slate-700/80`}>
-              <div>
-                <span className="text-slate-500 dark:text-slate-400 block">شماره همراه:</span>
-                <span className="font-mono font-bold text-slate-900 dark:text-slate-100" dir="ltr">
-                  {viewingPartyDetail.mobile || '—'}
-                </span>
-              </div>
-              <div>
-                <span className="text-slate-500 dark:text-slate-400 block">کد / شناسه ملی:</span>
-                <span className="font-mono font-bold text-slate-900 dark:text-slate-100" dir="ltr">
-                  {viewingPartyDetail.nationalId || '—'}
-                </span>
-              </div>
-              <div>
-                <span className="text-slate-500 dark:text-slate-400 block">کد اقتصادی:</span>
-                <span className="font-mono font-bold text-slate-900 dark:text-slate-100" dir="ltr">
-                  {viewingPartyDetail.economicCode || '—'}
-                </span>
-              </div>
-              <div>
-                <span className="text-slate-500 dark:text-slate-400 block">مانده حساب ({currLabel}):</span>
-                {(() => {
-                  const netBal = viewingPartyDetail.transactionsSummary?.netBalanceIrr || 0;
-                  return (
-                    <span
-                      className={`font-bold inline-flex items-baseline gap-1 ${
-                        netBal > 0
-                          ? 'text-emerald-700 dark:text-emerald-400'
-                          : netBal < 0
-                          ? 'text-rose-700 dark:text-rose-400'
-                          : 'text-slate-900 dark:text-slate-100'
-                      }`}
-                    >
-                      <span className="font-mono tabular-nums">
-                        {irrToDisplayAmount(Math.abs(netBal), displayCurrency).toLocaleString('fa-IR')}
-                      </span>
-                      <small className="font-sans text-[10px] font-bold">
-                        {currLabel} {netBal > 0 ? '(بستانکار)' : netBal < 0 ? '(بدهکار)' : '(بی‌حساب)'}
-                      </small>
-                    </span>
-                  );
-                })()}
-              </div>
-              {isGoldIndustry && (
-                <div className="bg-amber-50/80 dark:bg-amber-950/40 p-2 rounded-lg border border-amber-200 dark:border-amber-800/70">
-                  <span className="text-amber-800 dark:text-amber-300 font-bold block text-[11px]">🪙 مانده طلا (۷۵۰):</span>
-                  <span className="font-mono font-black text-amber-950 dark:text-amber-200 text-xs" dir="ltr">
-                    {(viewingPartyDetail.goldBalanceGrams || 0).toFixed(3)} گرم
+            {/* Internal Workspace Tabs Bar */}
+            {(() => {
+              const pId = viewingPartyDetail.id;
+              const pSalesCount = (foundationData.salesInvoices || []).filter((i) => i.customerId === pId && i.status !== 'CANCELLED').length;
+              const pPurchCount = (foundationData.purchaseInvoices || []).filter((i) => i.supplierId === pId && i.status !== 'CANCELLED').length;
+              const pChequeCount = (foundationData.cheques || []).filter((c) => c.partyId === pId).length;
+              const tabs: Array<{ key: 'STATEMENT' | 'INVOICES' | 'CHEQUES' | 'CONTACT'; label: string; count?: number }> = [
+                { key: 'STATEMENT', label: 'صورت‌حساب تفصیلی', count: ledgerComputation.rows.length },
+                { key: 'INVOICES', label: 'فاکتورها (فروش / خرید)', count: pSalesCount + pPurchCount },
+                { key: 'CHEQUES', label: 'چک‌ها', count: pChequeCount },
+                { key: 'CONTACT', label: 'اطلاعات تماس و پرونده' },
+              ];
+              return (
+                <div className="w-full max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 flex items-center gap-1 overflow-x-auto border-t border-slate-100 dark:border-slate-800/80">
+                  {tabs.map((t) => {
+                    const active = partyDetailTab === t.key;
+                    return (
+                      <button
+                        key={t.key}
+                        type="button"
+                        onClick={() => setPartyDetailTab(t.key)}
+                        className={`relative px-4 py-2.5 text-xs font-extrabold whitespace-nowrap shrink-0 cursor-pointer transition-colors inline-flex items-center gap-1.5 border-b-2 ${
+                          active
+                            ? 'border-teal-600 dark:border-teal-400 text-teal-700 dark:text-teal-300 bg-teal-50/50 dark:bg-teal-950/30'
+                            : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800/40'
+                        }`}
+                      >
+                        <span>{t.label}</span>
+                        {t.count !== undefined && (
+                          <span
+                            className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold tabular-nums ${
+                              active
+                                ? 'bg-teal-600 text-white'
+                                : 'bg-slate-200/80 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                            }`}
+                          >
+                            {t.count.toLocaleString('fa-IR')}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              );
+            })()}
+          </div>
+
+          {/* Spacious Main Content */}
+          <div className="w-full max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-4 sm:py-5 space-y-4">
+            {/* Compact Live Balance Strip (Shown on Statement tab) */}
+            {partyDetailTab === 'STATEMENT' && (
+              <div className={`grid grid-cols-2 ${isGoldIndustry ? 'md:grid-cols-5' : 'md:grid-cols-4'} gap-3 text-xs bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs`}>
+                <div>
+                  <span className="text-slate-500 dark:text-slate-400 block mb-0.5">شماره همراه:</span>
+                  <span className="font-mono font-bold text-slate-900 dark:text-slate-100" dir="ltr">
+                    {viewingPartyDetail.mobile || '—'}
                   </span>
                 </div>
-              )}
-              <div className={`col-span-2 ${isGoldIndustry ? 'md:col-span-5' : 'md:col-span-4'} pt-1 border-t border-slate-200 dark:border-slate-700/80 text-slate-600 dark:text-slate-300`}>
-                <span className="font-semibold text-slate-900 dark:text-slate-100">نشانی: </span>
-                <span>
-                  {viewingPartyDetail.province}، {viewingPartyDetail.city}،{' '}
-                  {viewingPartyDetail.addressFa || 'بدون نشانی ثبت‌شده'}
-                </span>
+                <div>
+                  <span className="text-slate-500 dark:text-slate-400 block mb-0.5">کد / شناسه ملی:</span>
+                  <span className="font-mono font-bold text-slate-900 dark:text-slate-100" dir="ltr">
+                    {viewingPartyDetail.nationalId || '—'}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-slate-500 dark:text-slate-400 block mb-0.5">کد اقتصادی:</span>
+                  <span className="font-mono font-bold text-slate-900 dark:text-slate-100" dir="ltr">
+                    {viewingPartyDetail.economicCode || '—'}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-slate-500 dark:text-slate-400 block mb-0.5">مانده حساب ({currLabel}):</span>
+                  {(() => {
+                    const netBal = viewingPartyDetail.transactionsSummary?.netBalanceIrr || 0;
+                    return (
+                      <span
+                        className={`font-bold inline-flex flex-wrap items-baseline gap-1 ${
+                          netBal > 0
+                            ? 'text-emerald-700 dark:text-emerald-400'
+                            : netBal < 0
+                            ? 'text-rose-700 dark:text-rose-400'
+                            : 'text-slate-900 dark:text-slate-100'
+                        }`}
+                      >
+                        <span className="font-mono tabular-nums">
+                          {irrToDisplayAmount(Math.abs(netBal), displayCurrency).toLocaleString('fa-IR')}
+                        </span>
+                        <small className="font-sans text-[10px] font-bold">
+                          {currLabel} {netBal > 0 ? '(بستانکار)' : netBal < 0 ? '(بدهکار)' : '(بی‌حساب)'}
+                        </small>
+                      </span>
+                    );
+                  })()}
+                </div>
+                {isGoldIndustry && (
+                  <div className="bg-amber-50/80 dark:bg-amber-950/40 p-2 rounded-lg border border-amber-200 dark:border-amber-800/70">
+                    <span className="text-amber-800 dark:text-amber-300 font-bold block text-[11px]">🪙 مانده طلا (۷۵۰):</span>
+                    <span className="font-mono font-black text-amber-950 dark:text-amber-200 text-xs" dir="ltr">
+                      {(viewingPartyDetail.goldBalanceGrams || 0).toFixed(3)} گرم
+                    </span>
+                  </div>
+                )}
               </div>
-            </div>
+            )}
 
-            {/* Connected Records & Detailed Ledger Table */}
-            <div className="space-y-4 pt-2">
-              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 dark:border-slate-800 pt-4">
+            {/* TAB 1: DETAILED LEDGER STATEMENT */}
+            {partyDetailTab === 'STATEMENT' && (
+            <div className="space-y-4 pt-1">
+              <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2">
                   <FileCheck2 className="h-5 w-5 text-blue-600 dark:text-blue-400" />
                   <h3 className="font-bold text-sm text-slate-900 dark:text-slate-100">
@@ -2584,27 +2972,14 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
                   <button
                     type="button"
                     onClick={() => {
-                      const isDebitTx = (rt: string) =>
-                        rt === 'SALE_INVOICE' ||
-                        rt === 'PAYMENT' ||
-                        rt === 'CCTV_PROJECT' ||
-                        rt === 'OPENING_DEBIT';
-                      const totDebit = filteredLedgerTxs.reduce(
-                        (a, t) => (isDebitTx(t.recordType) ? a + Number(t.amountIrr || 0) : a),
-                        0
-                      );
-                      const totCredit = filteredLedgerTxs.reduce(
-                        (a, t) => (!isDebitTx(t.recordType) ? a + Number(t.amountIrr || 0) : a),
-                        0
-                      );
                       void printBalanceConfirmationSheet({
                         companyName: foundationData.settings?.companyName || 'مجموعه تجاری',
                         companyPhone: foundationData.settings?.phone || '',
                         companyAddress: foundationData.settings?.addressFa || '',
                         party: viewingPartyDetail,
-                        totalDebitIrr: totDebit,
-                        totalCreditIrr: totCredit,
-                        netBalanceIrr: totCredit - totDebit,
+                        totalDebitIrr: ledgerComputation.priorDebitIrr + ledgerComputation.periodDebitIrr,
+                        totalCreditIrr: ledgerComputation.priorCreditIrr + ledgerComputation.periodCreditIrr,
+                        netBalanceIrr: -ledgerComputation.closingBalanceIrr,
                         dateFrom: ledgerStartDate,
                         dateTo: ledgerEndDate,
                         displayCurrency,
@@ -2617,7 +2992,7 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => handlePrintLedger(viewingPartyDetail, filteredLedgerTxs)}
+                    onClick={() => handlePrintLedger(viewingPartyDetail)}
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 text-xs font-bold transition-colors cursor-pointer"
                   >
                     <Printer className="h-3.5 w-3.5 text-slate-700 dark:text-slate-300" />
@@ -2625,7 +3000,7 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => handleExportLedgerExcel(viewingPartyDetail.fullName, filteredLedgerTxs)}
+                    onClick={() => handleExportLedgerExcel(viewingPartyDetail.fullName)}
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-colors cursor-pointer"
                   >
                     <FileSpreadsheet className="h-3.5 w-3.5" />
@@ -2698,111 +3073,196 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
                 </div>
               </div>
 
-              {/* Turnover Metrics Cards */}
+              {/* Turnover Metrics Cards + Prior Balance + Running Balance Table */}
               {(() => {
-                const txs = (viewingPartyDetail.transactions || []).filter((tx) => {
-                  const matchDate = (!ledgerStartDate || tx.dateJalali >= ledgerStartDate) && (!ledgerEndDate || tx.dateJalali <= ledgerEndDate);
-                  const q = (ledgerSearchQuery || '').trim().toLowerCase();
-                  const matchSearch = !q || (tx.titleFa || '').toLowerCase().includes(q) || (tx.referenceNumber || '').toLowerCase().includes(q);
-                  return matchDate && matchSearch;
-                });
-
-                const totalDebit = txs.reduce((s, tx) => (tx.recordType === 'SALE_INVOICE' || tx.recordType === 'PAYMENT' || tx.recordType === 'CCTV_PROJECT' || tx.recordType === 'OPENING_DEBIT' ? s + Number(tx.amountIrr) : s), 0);
-                const totalCredit = txs.reduce((s, tx) => (tx.recordType === 'PURCHASE_INVOICE' || tx.recordType === 'RECEIPT' || tx.recordType === 'OPENING_CREDIT' || tx.recordType === 'INSTALLATION_CREDIT' ? s + Number(tx.amountIrr) : s), 0);
-                const netBalance = totalDebit - totalCredit;
+                const {
+                  priorBalanceIrr,
+                  priorTxCount,
+                  periodDebitIrr,
+                  periodCreditIrr,
+                  closingBalanceIrr,
+                  rows,
+                } = ledgerComputation;
+                const startNorm = ledgerStartDate ? normalizeJalaliDateString(ledgerStartDate) : '';
+                const showPriorRow = Boolean(startNorm) && (priorTxCount > 0 || priorBalanceIrr !== 0);
 
                 return (
                   <>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+                      <div className="p-3 bg-amber-50 dark:bg-amber-950/35 border border-amber-200 dark:border-amber-800/70 rounded-xl">
+                        <span className="text-amber-800 dark:text-amber-300 font-semibold block mb-1">
+                          مانده از دوره قبل {startNorm ? `(قبل از ${startNorm})` : ''}:
+                        </span>
+                        <div className="flex items-baseline gap-1.5 text-amber-950 dark:text-amber-100">
+                          <span className="text-base font-mono font-extrabold tabular-nums">
+                            {irrToDisplayAmount(Math.abs(priorBalanceIrr), displayCurrency).toLocaleString('fa-IR')}
+                          </span>
+                          <small className="text-[11px] font-bold">
+                            {currLabel} ({balanceTagFa(priorBalanceIrr)})
+                          </small>
+                        </div>
+                        {priorTxCount > 0 && (
+                          <div className="text-[10px] text-amber-700/80 dark:text-amber-300/80 mt-0.5 tabular-nums">
+                            حاصل {priorTxCount.toLocaleString('fa-IR')} سند قبل از تاریخ شروع
+                          </div>
+                        )}
+                      </div>
                       <div className="p-3 bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-900/70 rounded-xl">
-                        <span className="text-blue-700 dark:text-blue-300 font-semibold block mb-1">مجموع گردش بدهکار:</span>
+                        <span className="text-blue-700 dark:text-blue-300 font-semibold block mb-1">گردش بدهکار دوره:</span>
                         <div className="flex items-baseline gap-1.5 text-blue-950 dark:text-blue-100">
                           <span className="text-base font-mono font-extrabold tabular-nums">
-                            {irrToDisplayAmount(totalDebit, displayCurrency).toLocaleString('fa-IR')}
+                            {irrToDisplayAmount(periodDebitIrr, displayCurrency).toLocaleString('fa-IR')}
                           </span>
                           <small className="text-[11px] font-bold">{currLabel}</small>
                         </div>
                       </div>
                       <div className="p-3 bg-purple-50 dark:bg-purple-950/40 border border-purple-200 dark:border-purple-900/70 rounded-xl">
-                        <span className="text-purple-700 dark:text-purple-300 font-semibold block mb-1">مجموع گردش بستانکار:</span>
+                        <span className="text-purple-700 dark:text-purple-300 font-semibold block mb-1">گردش بستانکار دوره:</span>
                         <div className="flex items-baseline gap-1.5 text-purple-950 dark:text-purple-100">
                           <span className="text-base font-mono font-extrabold tabular-nums">
-                            {irrToDisplayAmount(totalCredit, displayCurrency).toLocaleString('fa-IR')}
+                            {irrToDisplayAmount(periodCreditIrr, displayCurrency).toLocaleString('fa-IR')}
                           </span>
                           <small className="text-[11px] font-bold">{currLabel}</small>
                         </div>
                       </div>
-                      <div className={`p-3 border rounded-xl ${netBalance > 0 ? 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-900/70 text-rose-950 dark:text-rose-100' : netBalance < 0 ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-900/70 text-emerald-950 dark:text-emerald-100' : 'bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100'}`}>
+                      <div className={`p-3 border rounded-xl ${closingBalanceIrr > 0 ? 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-900/70 text-rose-950 dark:text-rose-100' : closingBalanceIrr < 0 ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-900/70 text-emerald-950 dark:text-emerald-100' : 'bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100'}`}>
                         <span className="font-semibold block mb-1">مانده نهایی حساب:</span>
                         <div className="flex items-baseline gap-1.5">
                           <span className="text-base font-mono font-extrabold tabular-nums">
-                            {irrToDisplayAmount(Math.abs(netBalance), displayCurrency).toLocaleString('fa-IR')}
+                            {irrToDisplayAmount(Math.abs(closingBalanceIrr), displayCurrency).toLocaleString('fa-IR')}
                           </span>
                           <small className="text-[11px] font-bold">
-                            {currLabel} ({netBalance > 0 ? 'بدهکار' : netBalance < 0 ? 'بستانکار' : 'بی‌حساب'})
+                            {currLabel} ({balanceTagFa(closingBalanceIrr)})
                           </small>
                         </div>
                       </div>
                     </div>
 
-                    {/* Table with Debit / Credit / Actions Columns */}
-                    <div className="rounded-xl border border-slate-200 dark:border-slate-700/80 overflow-x-auto">
-                      <table className="w-full text-right text-xs">
-                        <thead className="bg-slate-100 dark:bg-slate-800 border-b border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 font-bold">
+                    {/* Table with Prior Balance Row + Debit / Credit / Running Balance / Actions Columns */}
+                    <div className="rounded-2xl border border-slate-200 dark:border-slate-700/80 bg-white dark:bg-slate-900 shadow-xs max-h-[64vh] min-h-[200px] overflow-y-auto overflow-x-auto">
+                      <table className="w-full min-w-[860px] lg:min-w-0 table-fixed text-right text-xs border-collapse">
+                        <colgroup>
+                          <col className="w-[12%]" />
+                          <col className="w-[10%]" />
+                          <col />
+                          <col className="w-[10%]" />
+                          <col className="w-[10%]" />
+                          <col className="w-[12%]" />
+                          <col className="w-[8%]" />
+                          <col className="w-[9%]" />
+                        </colgroup>
+                        <thead className="sticky top-0 z-10 bg-slate-100/95 dark:bg-slate-800/95 backdrop-blur-sm border-b border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 font-bold">
                           <tr>
-                            <th className="py-2.5 px-3">نوع سند</th>
-                            <th className="py-2.5 px-3">شماره مرجع</th>
+                            <th className="py-2.5 px-3 whitespace-nowrap">نوع سند</th>
+                            <th className="py-2.5 px-2.5 whitespace-nowrap">شماره مرجع</th>
                             <th className="py-2.5 px-3">عنوان و شرح تراکنش</th>
-                            <th className="py-2.5 px-3 text-left">بدهکار ({currLabel})</th>
-                            <th className="py-2.5 px-3 text-left">بستانکار ({currLabel})</th>
-                            <th className="py-2.5 px-3 text-center">تاریخ</th>
-                            <th className="py-2.5 px-3 text-center">عملیات</th>
+                            <th className="py-2.5 px-2.5 text-left whitespace-nowrap">بدهکار ({currLabel})</th>
+                            <th className="py-2.5 px-2.5 text-left whitespace-nowrap">بستانکار ({currLabel})</th>
+                            <th className="py-2.5 px-2.5 text-left whitespace-nowrap">مانده ({currLabel})</th>
+                            <th className="py-2.5 px-2 text-center whitespace-nowrap">تاریخ</th>
+                            <th className="py-2.5 px-2 text-center whitespace-nowrap">عملیات</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                          {txs.length === 0 ? (
+                          {showPriorRow && (
+                            <tr className="bg-amber-50/80 dark:bg-amber-950/35 font-bold align-top">
+                              <td className="py-2.5 px-3 text-amber-800 dark:text-amber-300 leading-snug">
+                                مانده دوره قبل
+                              </td>
+                              <td className="py-2.5 px-2.5 font-mono text-slate-500 dark:text-slate-400 text-center">—</td>
+                              <td className="py-2.5 px-3 text-amber-900 dark:text-amber-100 leading-relaxed break-words">
+                                مانده تجمعی اسناد قبل از تاریخ {startNorm}
+                                {priorTxCount > 0 && (
+                                  <span className="text-[10px] font-normal text-amber-700 dark:text-amber-300 mr-1.5 tabular-nums">
+                                    ({priorTxCount.toLocaleString('fa-IR')} سند)
+                                  </span>
+                                )}
+                              </td>
+                              <td className="py-2.5 px-2.5 font-mono text-blue-900 dark:text-blue-300 text-left whitespace-nowrap tabular-nums" dir="ltr">
+                                {priorBalanceIrr > 0 ? irrToDisplayAmount(priorBalanceIrr, displayCurrency).toLocaleString('fa-IR') : '—'}
+                              </td>
+                              <td className="py-2.5 px-2.5 font-mono text-purple-900 dark:text-purple-300 text-left whitespace-nowrap tabular-nums" dir="ltr">
+                                {priorBalanceIrr < 0 ? irrToDisplayAmount(Math.abs(priorBalanceIrr), displayCurrency).toLocaleString('fa-IR') : '—'}
+                              </td>
+                              <td className="py-2.5 px-2.5 font-mono text-left whitespace-nowrap tabular-nums">
+                                <span
+                                  className={
+                                    priorBalanceIrr > 0
+                                      ? 'text-rose-700 dark:text-rose-300'
+                                      : priorBalanceIrr < 0
+                                      ? 'text-emerald-700 dark:text-emerald-300'
+                                      : 'text-slate-600 dark:text-slate-300'
+                                  }
+                                >
+                                  {irrToDisplayAmount(Math.abs(priorBalanceIrr), displayCurrency).toLocaleString('fa-IR')}
+                                </span>
+                                <span className="text-[10px] font-sans mr-1 text-slate-500 dark:text-slate-400">
+                                  {balanceTagFa(priorBalanceIrr)}
+                                </span>
+                              </td>
+                              <td className="py-2.5 px-2 font-mono text-amber-800 dark:text-amber-300 text-center whitespace-nowrap tabular-nums" dir="ltr">
+                                {`< ${startNorm}`}
+                              </td>
+                              <td className="py-2.5 px-2 text-center text-slate-400">—</td>
+                            </tr>
+                          )}
+
+                          {rows.length === 0 ? (
                             <tr>
-                              <td colSpan={7} className="py-6 text-center text-slate-500 dark:text-slate-400">
+                              <td colSpan={8} className="py-6 text-center text-slate-500 dark:text-slate-400">
                                 هیچ سند یا تراکنشی بر اساس فیلترهای انتخابی یافت نشد.
                               </td>
                             </tr>
                           ) : (
-                            txs.map((tx) => {
-                              const isDebit = tx.recordType === 'SALE_INVOICE' || tx.recordType === 'PAYMENT' || tx.recordType === 'CCTV_PROJECT' || tx.recordType === 'OPENING_DEBIT';
-                              const debitVal = isDebit ? tx.amountIrr : 0;
-                              const creditVal = !isDebit ? tx.amountIrr : 0;
-
+                            rows.map(({ tx, debitIrr, creditIrr, runningBalanceIrr }) => {
+                              const runTag = runningBalanceIrr > 0 ? 'بد' : runningBalanceIrr < 0 ? 'بس' : 'تسویه';
                               return (
-                                <tr key={tx.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/50">
-                                  <td className="py-2.5 px-3 font-semibold whitespace-nowrap">
+                                <tr key={tx.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/50 align-top">
+                                  <td className="py-2.5 px-3 font-semibold leading-snug break-words">
                                     {tx.recordType === 'SALE_INVOICE' && <span className="text-blue-700 dark:text-blue-400">📑 فاکتور فروش</span>}
                                     {tx.recordType === 'PURCHASE_INVOICE' && <span className="text-purple-700 dark:text-purple-400">📦 فاکتور خرید</span>}
                                     {tx.recordType === 'RECEIPT' && <span className="text-emerald-700 dark:text-emerald-400">💳 دریافت / تسویه</span>}
                                     {tx.recordType === 'PAYMENT' && <span className="text-red-700 dark:text-red-400">💸 پرداخت / حواله</span>}
                                     {tx.recordType === 'CCTV_PROJECT' && <span className="text-amber-800 dark:text-amber-400">📹 پروژه دوربین</span>}
-                                    {tx.recordType === 'OPENING_DEBIT' && <span className="text-blue-800 dark:text-blue-300">📌 مانده افتتاحیه (بدهکار)</span>}
-                                    {tx.recordType === 'OPENING_CREDIT' && <span className="text-purple-800 dark:text-purple-300">📌 مانده افتتاحیه (بستانکار)</span>}
-                                    {tx.recordType === 'INSTALLATION_CREDIT' && <span className="text-emerald-700 dark:text-emerald-400">🛠️ اجرت نصب و خدمات فنی</span>}
+                                    {tx.recordType === 'OPENING_DEBIT' && <span className="text-blue-800 dark:text-blue-300">📌 افتتاحیه (بد)</span>}
+                                    {tx.recordType === 'OPENING_CREDIT' && <span className="text-purple-800 dark:text-purple-300">📌 افتتاحیه (بس)</span>}
+                                    {tx.recordType === 'INSTALLATION_CREDIT' && <span className="text-emerald-700 dark:text-emerald-400">🛠️ اجرت نصب</span>}
                                     {tx.recordType === 'INSTALLMENT_PLAN' && <span className="text-indigo-700 dark:text-indigo-400">🗓️ طرح اقساطی</span>}
                                   </td>
-                                  <td className="py-2.5 px-3 font-mono font-bold text-slate-900 dark:text-slate-100 whitespace-nowrap" dir="ltr">
+                                  <td className="py-2.5 px-2.5 font-mono text-[11px] font-bold text-slate-900 dark:text-slate-100 truncate" dir="ltr" title={tx.referenceNumber}>
                                     {tx.referenceNumber}
                                   </td>
-                                  <td className="py-2.5 px-3">
-                                    <div className="font-medium text-slate-900 dark:text-slate-100">{tx.titleFa}</div>
-                                    {tx.notesFa && <div className="text-[11px] text-slate-500 dark:text-slate-400">{tx.notesFa}</div>}
+                                  <td className="py-2.5 px-3 leading-relaxed break-words">
+                                    <div className="font-medium text-slate-900 dark:text-slate-100 break-words">{normalizeInlineCurrencyText(formatLedgerTxTitle(tx), displayCurrency)}</div>
+                                    {tx.notesFa && <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 break-words">{normalizeInlineCurrencyText(tx.notesFa, displayCurrency)}</div>}
                                   </td>
-                                  <td className="py-2.5 px-3 font-mono font-bold text-blue-900 dark:text-blue-300 text-left whitespace-nowrap tabular-nums" dir="ltr">
-                                    {debitVal > 0 ? irrToDisplayAmount(debitVal, displayCurrency).toLocaleString('fa-IR') : '—'}
+                                  <td className="py-2.5 px-2.5 font-mono font-bold text-blue-900 dark:text-blue-300 text-left whitespace-nowrap tabular-nums" dir="ltr">
+                                    {debitIrr > 0 ? irrToDisplayAmount(debitIrr, displayCurrency).toLocaleString('fa-IR') : '—'}
                                   </td>
-                                  <td className="py-2.5 px-3 font-mono font-bold text-purple-900 dark:text-purple-300 text-left whitespace-nowrap tabular-nums" dir="ltr">
-                                    {creditVal > 0 ? irrToDisplayAmount(creditVal, displayCurrency).toLocaleString('fa-IR') : '—'}
+                                  <td className="py-2.5 px-2.5 font-mono font-bold text-purple-900 dark:text-purple-300 text-left whitespace-nowrap tabular-nums" dir="ltr">
+                                    {creditIrr > 0 ? irrToDisplayAmount(creditIrr, displayCurrency).toLocaleString('fa-IR') : '—'}
                                   </td>
-                                  <td className="py-2.5 px-3 font-mono text-slate-600 dark:text-slate-300 text-center whitespace-nowrap tabular-nums" dir="ltr">
+                                  <td className="py-2.5 px-2.5 font-mono font-extrabold text-left whitespace-nowrap tabular-nums">
+                                    <span
+                                      className={
+                                        runningBalanceIrr > 0
+                                          ? 'text-rose-700 dark:text-rose-300'
+                                          : runningBalanceIrr < 0
+                                          ? 'text-emerald-700 dark:text-emerald-300'
+                                          : 'text-slate-600 dark:text-slate-300'
+                                      }
+                                    >
+                                      {irrToDisplayAmount(Math.abs(runningBalanceIrr), displayCurrency).toLocaleString('fa-IR')}
+                                    </span>
+                                    <span className="text-[10px] font-sans font-bold mr-1 text-slate-500 dark:text-slate-400">
+                                      {runTag}
+                                    </span>
+                                  </td>
+                                  <td className="py-2.5 px-2 font-mono text-[11px] text-slate-600 dark:text-slate-300 text-center whitespace-nowrap tabular-nums" dir="ltr">
                                     {tx.dateJalali}
                                   </td>
-                                  <td className="py-2.5 px-3 text-center whitespace-nowrap">
-                                    <div className="inline-flex items-center gap-1">
+                                  <td className="py-2.5 px-2 text-center whitespace-nowrap">
+                                    <div className="inline-flex items-center gap-0.5">
                                       <button
                                         type="button"
                                         onClick={() => setViewingLedgerTx(tx)}
@@ -2843,18 +3303,331 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
                 );
               })()}
             </div>
+            )}
 
-            {/* Close Button */}
-            <div className="flex justify-end pt-3 border-t border-slate-200 dark:border-slate-800">
+            {/* TAB 2: PARTY INVOICES (فروش و خرید) */}
+            {partyDetailTab === 'INVOICES' && (() => {
+              const pId = viewingPartyDetail.id;
+              const salesList = (foundationData.salesInvoices || []).filter(
+                (inv) => inv.customerId === pId
+              );
+              const purchList = (foundationData.purchaseInvoices || []).filter(
+                (inv) => inv.supplierId === pId
+              );
+              const totalSales = salesList.filter((i) => i.status !== 'CANCELLED').reduce((s, i) => s + Number(i.totalInvoiceAmountIrr || 0), 0);
+              const totalPurch = purchList.filter((i) => i.status !== 'CANCELLED').reduce((s, i) => s + Number(i.totalInvoicePayableToSupplierIrr || 0), 0);
+              const unpaidSales = salesList.filter((i) => i.status !== 'CANCELLED').reduce((s, i) => s + Math.max(0, Number(i.totalInvoiceAmountIrr || 0) - Number(i.paidAmountIrr || 0)), 0);
+              const unpaidPurch = purchList.filter((i) => i.status !== 'CANCELLED').reduce((s, i) => s + Math.max(0, Number(i.totalInvoicePayableToSupplierIrr || 0) - Number(i.paidAmountIrr || 0)), 0);
+              const combined = [
+                ...salesList.map((inv) => ({
+                  id: `s_${inv.id}`,
+                  kind: 'SALE' as const,
+                  invoiceNumber: inv.invoiceNumber,
+                  dateJalali: inv.dateJalali,
+                  totalIrr: Number(inv.totalInvoiceAmountIrr || 0),
+                  paidIrr: Number(inv.paidAmountIrr || 0),
+                  status: inv.status,
+                  linesCount: inv.lines?.length || 0,
+                })),
+                ...purchList.map((inv) => ({
+                  id: `p_${inv.id}`,
+                  kind: 'PURCHASE' as const,
+                  invoiceNumber: inv.invoiceNumber,
+                  dateJalali: inv.dateJalali,
+                  totalIrr: Number(inv.totalInvoicePayableToSupplierIrr || 0),
+                  paidIrr: Number(inv.paidAmountIrr || 0),
+                  status: inv.status,
+                  linesCount: inv.lines?.length || 0,
+                })),
+              ].sort((a, b) => (b.dateJalali || '').localeCompare(a.dateJalali || ''));
+
+              return (
+                <div className="space-y-4">
+                  <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs tabular-nums">
+                    <div className="p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-teal-200/80 dark:border-teal-900/60">
+                      <span className="text-slate-500 block mb-1">جمع کل فروش</span>
+                      <span className="font-mono text-base font-black text-teal-700 dark:text-teal-300">
+                        {irrToDisplayAmount(totalSales, displayCurrency).toLocaleString('fa-IR')}
+                      </span>
+                      <span className="text-[10px] mr-1 text-slate-500">{currLabel}</span>
+                    </div>
+                    <div className="p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-rose-200/80 dark:border-rose-900/60">
+                      <span className="text-slate-500 block mb-1">مانده دریافتنی فاکتور فروش</span>
+                      <span className="font-mono text-base font-black text-rose-700 dark:text-rose-300">
+                        {irrToDisplayAmount(unpaidSales, displayCurrency).toLocaleString('fa-IR')}
+                      </span>
+                      <span className="text-[10px] mr-1 text-slate-500">{currLabel}</span>
+                    </div>
+                    <div className="p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-amber-200/80 dark:border-amber-900/60">
+                      <span className="text-slate-500 block mb-1">جمع کل خرید</span>
+                      <span className="font-mono text-base font-black text-amber-700 dark:text-amber-300">
+                        {irrToDisplayAmount(totalPurch, displayCurrency).toLocaleString('fa-IR')}
+                      </span>
+                      <span className="text-[10px] mr-1 text-slate-500">{currLabel}</span>
+                    </div>
+                    <div className="p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-purple-200/80 dark:border-purple-900/60">
+                      <span className="text-slate-500 block mb-1">مانده پرداختنی فاکتور خرید</span>
+                      <span className="font-mono text-base font-black text-purple-700 dark:text-purple-300">
+                        {irrToDisplayAmount(unpaidPurch, displayCurrency).toLocaleString('fa-IR')}
+                      </span>
+                      <span className="text-[10px] mr-1 text-slate-500">{currLabel}</span>
+                    </div>
+                  </div>
+
+                  <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs overflow-x-auto">
+                    <table className="w-full min-w-[760px] text-right text-xs tabular-nums">
+                      <thead className="bg-slate-100/95 dark:bg-slate-800/95 border-b border-slate-200 dark:border-slate-700 font-bold text-slate-700 dark:text-slate-200">
+                        <tr>
+                          <th className="py-2.5 px-3">نوع فاکتور</th>
+                          <th className="py-2.5 px-3">شماره فاکتور</th>
+                          <th className="py-2.5 px-3 text-center">تاریخ</th>
+                          <th className="py-2.5 px-3 text-center">اقلام</th>
+                          <th className="py-2.5 px-3 text-left">مبلغ کل ({currLabel})</th>
+                          <th className="py-2.5 px-3 text-left">تسویه‌شده</th>
+                          <th className="py-2.5 px-3 text-left">باقی‌مانده</th>
+                          <th className="py-2.5 px-3 text-center">وضعیت</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                        {combined.length === 0 ? (
+                          <tr>
+                            <td colSpan={8} className="py-10 text-center text-slate-500">
+                              هنوز فاکتور فروش یا خریدی برای این شخص ثبت نشده است.
+                            </td>
+                          </tr>
+                        ) : (
+                          combined.map((row) => {
+                            const rem = Math.max(0, row.totalIrr - row.paidIrr);
+                            return (
+                              <tr key={row.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
+                                <td className="py-2.5 px-3 font-bold">
+                                  {row.kind === 'SALE' ? (
+                                    <span className="text-teal-700 dark:text-teal-300">📑 فاکتور فروش</span>
+                                  ) : (
+                                    <span className="text-amber-700 dark:text-amber-300">📦 فاکتور خرید</span>
+                                  )}
+                                </td>
+                                <td className="py-2.5 px-3 font-mono font-bold" dir="ltr">{row.invoiceNumber}</td>
+                                <td className="py-2.5 px-3 text-center font-mono text-slate-600 dark:text-slate-300" dir="ltr">{row.dateJalali}</td>
+                                <td className="py-2.5 px-3 text-center">{row.linesCount.toLocaleString('fa-IR')} قلم</td>
+                                <td className="py-2.5 px-3 text-left font-mono font-bold">{irrToDisplayAmount(row.totalIrr, displayCurrency).toLocaleString('fa-IR')}</td>
+                                <td className="py-2.5 px-3 text-left font-mono text-emerald-700 dark:text-emerald-300">{irrToDisplayAmount(row.paidIrr, displayCurrency).toLocaleString('fa-IR')}</td>
+                                <td className={`py-2.5 px-3 text-left font-mono font-black ${rem > 0 ? 'text-rose-700 dark:text-rose-300' : 'text-slate-400'}`}>
+                                  {irrToDisplayAmount(rem, displayCurrency).toLocaleString('fa-IR')}
+                                </td>
+                                <td className="py-2.5 px-3 text-center">
+                                  <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${row.status === 'CANCELLED' ? 'bg-slate-200 text-slate-600 dark:bg-slate-800 dark:text-slate-400' : rem === 0 ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300' : 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'}`}>
+                                    {row.status === 'CANCELLED' ? 'لغو شده' : rem === 0 ? 'تسویه کامل' : 'باز / مانده‌دار'}
+                                  </span>
+                                </td>
+                              </tr>
+                            );
+                          })
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              );
+            })()}
+
+            {/* TAB 3: PARTY CHEQUES (چک‌ها) */}
+            {partyDetailTab === 'CHEQUES' && (() => {
+              const pCheques = (foundationData.cheques || []).filter((c) => c.partyId === viewingPartyDetail.id);
+              const inTotal = pCheques.filter((c) => c.chequeType === 'INBOUND' && (c.status === 'IN_HAND' || c.status === 'DEPOSITED')).reduce((s, c) => s + Number(c.amountIrr || 0), 0);
+              const outTotal = pCheques.filter((c) => c.chequeType === 'OUTBOUND' && (c.status === 'IN_HAND' || c.status === 'DEPOSITED')).reduce((s, c) => s + Number(c.amountIrr || 0), 0);
+              const statusLabel = (st: string) =>
+                st === 'IN_HAND' ? 'نزد صندوق' : st === 'DEPOSITED' ? 'در جریان وصول' : st === 'CLEARED' ? 'پاس شده' : st === 'BOUNCED' ? 'برگشتی' : 'لغو شده';
+              const statusCls = (st: string) =>
+                st === 'CLEARED'
+                  ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                  : st === 'BOUNCED'
+                  ? 'bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300'
+                  : st === 'CANCELLED'
+                  ? 'bg-slate-200 text-slate-600 dark:bg-slate-800 dark:text-slate-400'
+                  : 'bg-sky-100 text-sky-800 dark:bg-sky-950/60 dark:text-sky-300';
+
+              return (
+                <div className="space-y-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs tabular-nums">
+                    <div className="p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+                      <span className="text-slate-500 block mb-1">تعداد کل چک‌های این شخص</span>
+                      <span className="font-mono text-base font-black">{pCheques.length.toLocaleString('fa-IR')} فقره</span>
+                    </div>
+                    <div className="p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-emerald-200/80 dark:border-emerald-900/60">
+                      <span className="text-slate-500 block mb-1">چک دریافتی در جریان</span>
+                      <span className="font-mono text-base font-black text-emerald-700 dark:text-emerald-300">
+                        {irrToDisplayAmount(inTotal, displayCurrency).toLocaleString('fa-IR')} {currLabel}
+                      </span>
+                    </div>
+                    <div className="p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-rose-200/80 dark:border-rose-900/60">
+                      <span className="text-slate-500 block mb-1">چک پرداختی در جریان</span>
+                      <span className="font-mono text-base font-black text-rose-700 dark:text-rose-300">
+                        {irrToDisplayAmount(outTotal, displayCurrency).toLocaleString('fa-IR')} {currLabel}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs overflow-x-auto">
+                    <table className="w-full min-w-[740px] text-right text-xs tabular-nums">
+                      <thead className="bg-slate-100/95 dark:bg-slate-800/95 border-b border-slate-200 dark:border-slate-700 font-bold text-slate-700 dark:text-slate-200">
+                        <tr>
+                          <th className="py-2.5 px-3">نوع چک</th>
+                          <th className="py-2.5 px-3">شماره صیادی / چک</th>
+                          <th className="py-2.5 px-3">بانک</th>
+                          <th className="py-2.5 px-3 text-center">تاریخ صدور</th>
+                          <th className="py-2.5 px-3 text-center">سررسید</th>
+                          <th className="py-2.5 px-3 text-left">مبلغ ({currLabel})</th>
+                          <th className="py-2.5 px-3 text-center">وضعیت</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                        {pCheques.length === 0 ? (
+                          <tr>
+                            <td colSpan={7} className="py-10 text-center text-slate-500">
+                              هیچ چکی برای این شخص ثبت نشده است.
+                            </td>
+                          </tr>
+                        ) : (
+                          pCheques.map((ch) => (
+                            <tr key={ch.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
+                              <td className="py-2.5 px-3 font-bold">
+                                {ch.chequeType === 'INBOUND' ? (
+                                  <span className="text-emerald-700 dark:text-emerald-300">دریافتی</span>
+                                ) : (
+                                  <span className="text-rose-700 dark:text-rose-300">پرداختی</span>
+                                )}
+                              </td>
+                              <td className="py-2.5 px-3 font-mono font-bold" dir="ltr">{ch.chequeNumber}</td>
+                              <td className="py-2.5 px-3">{ch.bankNameFa || '—'}</td>
+                              <td className="py-2.5 px-3 text-center font-mono text-slate-500" dir="ltr">{ch.issueDateJalali}</td>
+                              <td className="py-2.5 px-3 text-center font-mono font-bold" dir="ltr">{ch.dueDateJalali}</td>
+                              <td className="py-2.5 px-3 text-left font-mono font-black">{irrToDisplayAmount(Number(ch.amountIrr || 0), displayCurrency).toLocaleString('fa-IR')}</td>
+                              <td className="py-2.5 px-3 text-center">
+                                <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${statusCls(ch.status)}`}>
+                                  {statusLabel(ch.status)}
+                                </span>
+                              </td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              );
+            })()}
+
+            {/* TAB 4: CONTACT & PROFILE DETAILS (اطلاعات تماس) */}
+            {partyDetailTab === 'CONTACT' && (() => {
+              const copyVal = (key: string, val?: string | null) => {
+                if (!val) return;
+                navigator.clipboard?.writeText(val).catch(() => {});
+                setCopiedContactField(key);
+                window.setTimeout(() => setCopiedContactField(null), 1600);
+              };
+              const infoRows = [
+                { key: 'mobile', label: 'شماره همراه', value: viewingPartyDetail.mobile, ltr: true },
+                { key: 'phone', label: 'تلفن ثابت', value: viewingPartyDetail.phone, ltr: true },
+                { key: 'email', label: 'ایمیل', value: viewingPartyDetail.email, ltr: true },
+                { key: 'nationalId', label: 'کد / شناسه ملی', value: viewingPartyDetail.nationalId, ltr: true },
+                { key: 'economicCode', label: 'کد اقتصادی', value: viewingPartyDetail.economicCode, ltr: true },
+                { key: 'postalCode', label: 'کد پستی', value: viewingPartyDetail.postalCode, ltr: true },
+                { key: 'companyTitle', label: 'نام شرکت / مجموعه', value: viewingPartyDetail.companyTitle, ltr: false },
+                { key: 'registrationNumber', label: 'شماره ثبت', value: viewingPartyDetail.registrationNumber, ltr: true },
+              ];
+              return (
+                <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+                  <div className="lg:col-span-2 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
+                    <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
+                      <h3 className="font-bold text-sm text-slate-900 dark:text-slate-100">مشخصات هویتی و اطلاعات تماس</h3>
+                      <button
+                        type="button"
+                        onClick={() => handleOpenEditModal(viewingPartyDetail)}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300 px-3 py-1.5 text-xs font-bold hover:bg-amber-100 cursor-pointer"
+                      >
+                        <Edit2 className="w-3.5 h-3.5" />
+                        <span>ویرایش اطلاعات شخص</span>
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                      {infoRows.map((row) => (
+                        <div key={row.key} className="flex items-center justify-between gap-2 p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-100 dark:border-slate-800">
+                          <div className="min-w-0">
+                            <span className="text-[11px] text-slate-500 block">{row.label}</span>
+                            <span className={`font-bold text-slate-900 dark:text-slate-100 ${row.ltr ? 'font-mono' : ''}`} dir={row.ltr ? 'ltr' : 'rtl'}>
+                              {row.value || 'ثبت نشده'}
+                            </span>
+                          </div>
+                          {row.value && (
+                            <button
+                              type="button"
+                              onClick={() => copyVal(row.key, row.value)}
+                              className="p-1.5 rounded-lg text-slate-400 hover:text-teal-600 hover:bg-white dark:hover:bg-slate-700 cursor-pointer shrink-0"
+                              title="کپی"
+                            >
+                              {copiedContactField === row.key ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4 text-xs">
+                    <h3 className="font-bold text-sm text-slate-900 dark:text-slate-100 border-b border-slate-100 dark:border-slate-800 pb-3">نشانی و یادداشت</h3>
+                    <div className="space-y-1.5">
+                      <span className="text-slate-500 block font-semibold">استان و شهر:</span>
+                      <p className="font-bold text-slate-900 dark:text-slate-100">{viewingPartyDetail.province || '—'}، {viewingPartyDetail.city || '—'}</p>
+                    </div>
+                    <div className="space-y-1.5">
+                      <span className="text-slate-500 block font-semibold">نشانی کامل:</span>
+                      <p className="leading-relaxed text-slate-700 dark:text-slate-300">{viewingPartyDetail.addressFa || 'نشانی ثبت نشده است.'}</p>
+                    </div>
+                    <div className="space-y-1.5 pt-2 border-t border-slate-100 dark:border-slate-800">
+                      <span className="text-slate-500 block font-semibold">یادداشت پرونده:</span>
+                      <p className="leading-relaxed text-slate-700 dark:text-slate-300">{viewingPartyDetail.notes || 'بدون یادداشت.'}</p>
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
+
+            {/* Bottom Navigation Footer */}
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 pb-4">
+              <button
+                type="button"
+                onClick={() => setShareModalOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2.5 text-xs font-bold cursor-pointer shadow-xs"
+              >
+                <Send className="h-4 w-4" />
+                <span>ارسال صورت‌حساب در واتساپ / پیامک</span>
+              </button>
               <button
                 type="button"
                 onClick={() => setViewingPartyDetail(null)}
-                className="rounded-lg bg-slate-900 dark:bg-slate-700 text-white px-5 py-2 text-xs font-semibold hover:bg-slate-800 dark:hover:bg-slate-600 cursor-pointer"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 dark:bg-slate-700 text-white px-5 py-2.5 text-xs font-bold hover:bg-slate-800 dark:hover:bg-slate-600 cursor-pointer shadow-xs"
               >
-                بستن پرونده
+                <ArrowRight className="h-4 w-4" />
+                <span>بازگشت به لیست اشخاص</span>
               </button>
             </div>
           </div>
+
+          <PartyShareModal
+            isOpen={shareModalOpen}
+            onClose={() => setShareModalOpen(false)}
+            companyName={foundationData.settings?.companyName || undefined}
+            party={viewingPartyDetail}
+            netBalanceIrr={viewingPartyDetail.transactionsSummary?.netBalanceIrr || 0}
+            displayCurrency={displayCurrency}
+            recentLines={ledgerComputation.rows.map((r) => ({
+              dateJalali: r.tx.dateJalali,
+              titleFa: normalizeInlineCurrencyText(formatLedgerTxTitle(r.tx), displayCurrency),
+              debitIrr: r.debitIrr,
+              creditIrr: r.creditIrr,
+            }))}
+            dateJalali={getTodayJalali()}
+          />
         </div>
       )}
 
@@ -3474,7 +4247,7 @@ export const PartiesManagementView: React.FC<PartiesManagementViewProps> = ({
                 </div>
                 <div className="col-span-2 sm:col-span-3">
                   <span className="text-slate-500 dark:text-slate-400 block">عنوان سند:</span>
-                  <span className="font-bold text-slate-900 dark:text-slate-100">{viewingLedgerTx.titleFa}</span>
+                  <span className="font-bold text-slate-900 dark:text-slate-100">{formatLedgerTxTitle(viewingLedgerTx)}</span>
                 </div>
                 {viewingLedgerTx.notesFa && (
                   <div className="col-span-2 sm:col-span-3">

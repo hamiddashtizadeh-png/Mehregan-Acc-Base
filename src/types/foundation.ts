@@ -294,6 +294,7 @@ export interface SystemSettingsRecord {
   addressFa: string;
   baseCurrencyCode: 'IRR';
   displayCurrencyCode: 'IRT' | 'IRR';
+  defaultPurchaseCurrencyCode?: ForeignCurrencyCode;
   inventoryCostingMethod: 'SPECIFIC_OR_FIFO' | 'WEIGHTED_AVERAGE';
   landedCostAllocationDefault: 'BY_VALUE' | 'BY_WEIGHT' | 'BY_QUANTITY';
   activeFiscalYearCode: string;
@@ -413,6 +414,9 @@ export interface FoundationDataResponse {
   installments?: InstallmentRecord[];
   operationalExpenses?: OperationalExpenseRecord[];
   operationalIncomes?: OperationalIncomeRecord[];
+  loans?: LoanRecord[];
+  shareholders?: ShareholderRecord[];
+  shareholderPayouts?: ShareholderPayoutRecord[];
   itemSerials?: ItemSerialRecord[];
   accountsChart?: AccountRecord[];
   accountingDocuments?: AccountingDocumentRecord[];
@@ -435,6 +439,7 @@ export interface FoundationDataResponse {
   mobileRepairTickets?: MobileRepairTicketRecord[];
   inventoryTransfers?: InventoryTransferRecord[];
   mehreganInvoiceData?: MehreganInvoiceAddonState | null;
+  actionDrafts?: ActionDraftRecord[];
   executiveBi?: ExecutiveBiMetrics;
   remoteTunnelConfig?: RemoteTunnelConfig;
   googleSheetsSyncConfig?: GoogleSheetsSyncConfig;
@@ -1041,6 +1046,8 @@ export interface SalesInvoiceRecord {
   };
   notesFa?: string | null;
   actorUserId: number;
+  salespersonId?: number | null;
+  salespersonNameFa?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -1199,6 +1206,7 @@ export interface TreasuryTransactionRecord {
   targetBankAccountId?: number | null;
   chequeId?: number | null;
   notesFa?: string | null;
+  isInternalNonOperating?: boolean;
   allocatedPurchaseInvoices?: Array<{ invoiceId: number; amountIrr: number }>;
   allocatedSalesInvoices?: Array<{ invoiceId: number; amountIrr: number }>;
   actorUserId: number;
@@ -1225,6 +1233,8 @@ export interface InstallmentRecord {
   createdAt: string;
 }
 
+export type ExpensePaymentMethod = 'CASH' | 'BANK_TRANSFER' | 'POS' | 'CHEQUE' | 'CREDIT';
+
 export interface OperationalExpenseRecord {
   id: number;
   expenseCode: string; // e.g. EXP-1405-1001
@@ -1232,8 +1242,15 @@ export interface OperationalExpenseRecord {
   titleFa: string;
   amountIrr: number;
   dateJalali: string;
-  paymentMethod: 'CASH' | 'BANK_TRANSFER' | 'POS';
+  paymentMethod: ExpensePaymentMethod;
   sourceBankOrCash: string;
+  sourceCashBoxId?: number | null;
+  sourceBankAccountId?: number | null;
+  partyId?: number | null;
+  partyNameFa?: string | null;
+  trackingReference?: string | null;
+  chequeId?: number | null;
+  chequeDueDateJalali?: string | null;
   treasuryTxId?: number | null;
   notesFa?: string | null;
   actorUserId?: number;
@@ -1247,12 +1264,153 @@ export interface OperationalIncomeRecord {
   titleFa: string;
   amountIrr: number;
   dateJalali: string;
-  receiptMethod: 'CASH' | 'BANK_TRANSFER' | 'POS';
+  receiptMethod: ExpensePaymentMethod;
   targetBankOrCash: string;
+  targetCashBoxId?: number | null;
+  targetBankAccountId?: number | null;
+  partyId?: number | null;
+  partyNameFa?: string | null;
+  trackingReference?: string | null;
+  chequeId?: number | null;
+  chequeDueDateJalali?: string | null;
   treasuryTxId?: number | null;
   notesFa?: string | null;
   actorUserId: number;
   createdAt: string;
+}
+
+export interface LoanInstallmentRecord {
+  id: number;
+  installmentNumber: number;
+  dueDateJalali: string;
+  amountIrr: number;
+  status: 'PENDING' | 'PAID';
+  paidDateJalali?: string | null;
+  paidAmountIrr?: number | null;
+  penaltyAmountIrr?: number | null;
+  isHistoricalPayment?: boolean;
+  paidBankAccountId?: number | null;
+  paidCashBoxId?: number | null;
+  paidSourceLabel?: string | null;
+  treasuryTxId?: number | null;
+  notesFa?: string | null;
+}
+
+export interface LoanMozarebehEventRecord {
+  id: number;
+  eventType: 'RENEWAL' | 'SETTLEMENT';
+  dateJalali: string;
+  previousDueDateJalali?: string | null;
+  newDueDateJalali?: string | null;
+  principalAmountIrr: number;
+  profitAmountIrr: number;
+  penaltyAmountIrr: number;
+  totalPaidIrr: number;
+  isHistoricalPayment: boolean;
+  bankAccountId?: number | null;
+  cashBoxId?: number | null;
+  sourceLabel: string;
+  treasuryTxId?: number | null;
+  notesFa?: string | null;
+  createdAt: string;
+}
+
+export interface LoanPenaltyPaymentRecord {
+  id: number;
+  dateJalali: string;
+  amountIrr: number;
+  isHistoricalPayment: boolean;
+  bankAccountId?: number | null;
+  cashBoxId?: number | null;
+  sourceLabel: string;
+  treasuryTxId?: number | null;
+  notesFa?: string | null;
+  createdAt: string;
+}
+
+export interface LoanRecord {
+  id: number;
+  loanCode: string; // e.g. LN-1405-1001
+  loanType?: 'INSTALLMENT' | 'MOZAREBEH';
+  titleFa: string;
+  lenderNameFa: string;
+  principalAmountIrr: number;
+  interestRatePct: number;
+  totalRepaymentIrr: number;
+  installmentCount: number;
+  installmentAmountIrr: number;
+  paidInstallmentsCount?: number;
+  renewalMonths?: number | null;
+  nextRenewalDateJalali?: string | null;
+  cycleProfitAmountIrr?: number | null;
+  startDateJalali: string;
+  firstDueDateJalali: string;
+  status: 'ACTIVE' | 'CLOSED';
+  importedAsCapital: boolean;
+  capitalBankAccountId?: number | null;
+  capitalBankAccountLabel?: string | null;
+  capitalDateJalali?: string | null;
+  capitalTreasuryTxId?: number | null;
+  capitalAccountingDocId?: number | null;
+  installments: LoanInstallmentRecord[];
+  mozarebehEvents?: LoanMozarebehEventRecord[];
+  penaltyPayments?: LoanPenaltyPaymentRecord[];
+  notesFa?: string | null;
+  actorUserId?: number;
+  createdAt: string;
+}
+
+export interface ShareholderRecord {
+  id: number;
+  shareholderCode: string; // e.g. SH-1001
+  partyId?: number | null;
+  fullNameFa: string;
+  mobile?: string | null;
+  sharePercent: number; // 0..100
+  startDateJalali: string;
+  status: 'ACTIVE' | 'INACTIVE';
+  notesFa?: string | null;
+  createdAt: string;
+}
+
+export interface ShareholderPayoutRecord {
+  id: number;
+  payoutCode: string; // e.g. SHP-1405-1001
+  shareholderId: number;
+  shareholderNameFa: string;
+  monthJalali: string; // e.g. 1405/09
+  dateJalali: string;
+  amountIrr: number;
+  bankAccountId?: number | null;
+  cashBoxId?: number | null;
+  sourceLabel: string;
+  treasuryTxId?: number | null;
+  notesFa?: string | null;
+  actorUserId?: number;
+  createdAt: string;
+}
+
+export interface ShareholderMonthlySummaryRow {
+  shareholderId: number;
+  shareholderCode: string;
+  fullNameFa: string;
+  sharePercent: number;
+  status: 'ACTIVE' | 'INACTIVE';
+  calculatedShareIrr: number;
+  paidInMonthIrr: number;
+  remainingShareIrr: number;
+}
+
+export interface ShareholderMonthlySummary {
+  monthJalali: string; // e.g. 1405/09
+  salesRevenueIrr: number;
+  salesCogsIrr: number;
+  grossProfitIrr: number;
+  operationalIncomeIrr: number;
+  operationalExpenseIrr: number;
+  netProfitIrr: number;
+  totalActivePercent: number;
+  rows: ShareholderMonthlySummaryRow[];
 }
 
 export interface SimpleOpeningBalancePayload {
@@ -1303,7 +1461,8 @@ export type AccountingSourceDocType =
   | 'PROJECT_CONSUMPTION'
   | 'INVENTORY_TRANSFER'
   | 'CLOSING_PERIOD'
-  | 'FIXED_ASSET_DEPRECIATION';
+  | 'FIXED_ASSET_DEPRECIATION'
+  | 'LOAN_CAPITAL_IMPORT';
 
 export interface AccountingDocumentLine {
   id: number;
@@ -2051,4 +2210,35 @@ export interface MobileRepairTicketRecord {
   invoiceNumber?: string;
   notesFa?: string;
   createdAt: string;
+}
+
+export type ActionDraftType =
+  | 'SALE_DRAFT'
+  | 'PURCHASE_DRAFT'
+  | 'TREASURY_DRAFT'
+  | 'CHEQUE_DRAFT'
+  | 'TASK'
+  | 'NOTE';
+
+export type ActionDraftPriority = 'NORMAL' | 'HIGH' | 'URGENT';
+export type ActionDraftStatus = 'OPEN' | 'DONE' | 'CONVERTED';
+
+export interface ActionDraftRecord {
+  id: number;
+  draftType: ActionDraftType;
+  textFa: string;
+  partyId?: number | null;
+  partyNameFa?: string | null;
+  estimatedAmountIrr?: number | null;
+  goodsHandedOver?: boolean;
+  priority: ActionDraftPriority;
+  dueDateJalali: string;
+  status: ActionDraftStatus;
+  convertedTargetType?: string | null;
+  convertedRefId?: number | null;
+  convertedRefLabel?: string | null;
+  createdByUserId: number;
+  createdAt: string;
+  updatedAt: string;
+  completedAt?: string | null;
 }

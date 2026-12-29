@@ -67,3 +67,35 @@ export function formatCounterUnitEquivalent(
   }
   return `معادل ${(n / 10).toLocaleString('fa-IR')} تومان`;
 }
+
+function toAsciiDigits(input: string): string {
+  return input
+    .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+    .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)));
+}
+
+/**
+ * Converts inline "940,000,000 ریال" / "۴۶۰٬۰۰۰٬۰۰۰ ریال" expressions inside
+ * transaction notes/titles and printouts to the active display currency (Toman when IRT).
+ * Never mutates stored backend data — pure display formatting only.
+ */
+export function normalizeInlineCurrencyText(
+  text: string | null | undefined,
+  mode: DisplayCurrencyMode
+): string {
+  if (!text) return '';
+  if (mode === 'IRR') return text;
+  // Skip explicit "(معادل ... ریال)" helper notes if someone intentionally wrote a counter-unit
+  return text.replace(
+    /([0-9۰-۹٠-٩][0-9۰-۹٠-٩,٬٫،\s]*[0-9۰-۹٠-٩]|[0-9۰-۹٠-٩])\s*(?:ریال|ريال)/g,
+    (match, rawNum: string) => {
+      // Preserve explicit negative sign handled before number naturally; skip tiny non-currency fragments
+      const ascii = toAsciiDigits(rawNum).replace(/[,٬،\s]/g, '').replace(/٫/g, '.');
+      const val = Number(ascii);
+      if (!Number.isFinite(val) || val < 10) return match;
+      const tomanVal = Math.round(val / 10);
+      return `${tomanVal.toLocaleString('fa-IR')} تومان`;
+    }
+  );
+}
+

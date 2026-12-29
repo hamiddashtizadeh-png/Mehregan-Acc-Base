@@ -30,6 +30,8 @@ import {
   Bot,
   FileCheck2,
   BarChart3,
+  TrendingUp,
+  Menu,
 } from 'lucide-react';
 import { WorkspaceTab } from './types';
 import { FoundationDataResponse, resolveIndustryUiLabels } from '../../types/foundation';
@@ -164,17 +166,33 @@ export const MobileNavigation: React.FC<MobileNavigationProps> = ({
       {
         id: 'DASHBOARD',
         titleFa: 'داشبورد مدیریتی',
-        subFa: 'شاخص‌های کلیدی عملکرد و سود',
+        subFa: 'شاخص‌های کلیدی و سود',
         icon: LayoutDashboard,
-        groupFa: 'پیشخوان و امکانات',
+        groupFa: 'پیشخوان',
         visible: true,
+      },
+      {
+        id: 'SMART_AGENT',
+        titleFa: 'ایجنت هوشمند',
+        subFa: 'تحلیل، صدا و اجرای دستورات',
+        icon: Bot,
+        groupFa: 'پیشخوان',
+        visible: true,
+      },
+      {
+        id: 'SALES_PERFORMANCE',
+        titleFa: 'عملکرد کاربران و فروش',
+        subFa: 'مقایسه فروش، سود و وصولی',
+        icon: TrendingUp,
+        groupFa: 'عملیات تجاری',
+        visible: !activeUser?.assignedRoles?.includes('GUEST'),
       },
       {
         id: 'BUSINESS_FEATURES_HUB',
         titleFa: 'مرکز امکانات و افزونه‌ها',
-        subFa: 'درگاه یکپارچه ابزارهای پیشرفته',
+        subFa: 'ابزارهای پیشرفته سیستم',
         icon: Boxes,
-        groupFa: 'پیشخوان و امکانات',
+        groupFa: 'پیشخوان',
         visible: true,
       },
       {
@@ -222,6 +240,38 @@ export const MobileNavigation: React.FC<MobileNavigationProps> = ({
         titleFa: uiLabels.treasuryTabTitleFa || 'خزانه‌داری و چک‌ها',
         subFa: 'حساب‌های بانکی، صندوق و صیاد',
         icon: Landmark,
+        groupFa: 'مالی و خزانه',
+        visible: true,
+      },
+      {
+        id: 'BANKS_CASH_REPORT',
+        titleFa: 'بانک‌ها و صندوق‌ها',
+        subFa: 'موجودی و دفتر تفصیلی گردش بانک و صندوق',
+        icon: Landmark,
+        groupFa: 'مالی و خزانه',
+        visible: true,
+      },
+      {
+        id: 'EXPENSES_INCOMES',
+        titleFa: 'ثبت هزینه و درآمد',
+        subFa: 'ثبت با نحوه پرداخت و گزارش جامع سود و زیان',
+        icon: BarChart3,
+        groupFa: 'مالی و خزانه',
+        visible: true,
+      },
+      {
+        id: 'LOANS',
+        titleFa: 'وام‌ها و اقساط',
+        subFa: 'پرداخت قسط از بانک/صندوق و ورود اختیاری به‌عنوان سرمایه',
+        icon: Landmark,
+        groupFa: 'مالی و خزانه',
+        visible: true,
+      },
+      {
+        id: 'SHAREHOLDERS',
+        titleFa: 'سهامداران و سود ماهانه',
+        subFa: 'محاسبه فقط‌خواندنی سهم سود ماهانه هر شریک',
+        icon: Users,
         groupFa: 'مالی و خزانه',
         visible: true,
       },
@@ -359,125 +409,139 @@ export const MobileNavigation: React.FC<MobileNavigationProps> = ({
 
   return (
     <>
-      {/* 1. Dycato-Style 5-Tab Fixed Bottom Bar (< 768px) */}
+      {/* 1. Mobile 5-Tab Fixed Bottom Bar (< 768px) */}
       <nav
         aria-label="ناوبری همراه"
-        className="fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200/90 dark:border-slate-800 px-2 pt-1.5 pb-[calc(env(safe-area-inset-bottom,0px)+0.5rem)] shadow-[0_-4px_25px_rgba(0,0,0,0.07)] grid grid-cols-5 items-end justify-items-center md:hidden select-none"
+        className="fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200/90 dark:border-slate-800 px-1.5 pt-1.5 pb-[calc(env(safe-area-inset-bottom,0px)+0.5rem)] shadow-[0_-4px_25px_rgba(0,0,0,0.07)] grid grid-cols-5 items-end justify-items-center md:hidden select-none"
       >
-        {/* Tab 1: داشبورد (Dashboard / Reports) */}
+        {/* Tab 1: خانه (Dashboard) */}
         <button
           type="button"
           onClick={() => {
             onCloseMobileDrawer();
             onNavigateTab('DASHBOARD');
           }}
-          className={`w-full flex flex-col items-center justify-center py-1 rounded-xl transition-all min-h-[50px] touch-manipulation active:scale-95 cursor-pointer ${
+          className={`w-full flex flex-col items-center justify-center py-1 rounded-xl transition-all min-h-[48px] touch-manipulation active:scale-95 cursor-pointer ${
             activeTab === 'DASHBOARD' && !isMobileDrawerOpen
-              ? 'text-emerald-600 dark:text-emerald-400 font-black'
-              : 'text-slate-500 dark:text-slate-400 hover:text-slate-800'
+              ? 'text-teal-600 dark:text-teal-400 font-black'
+              : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
           }`}
         >
-          <LayoutDashboard
+          <Home
             className={`w-5 h-5 mb-0.5 ${
               activeTab === 'DASHBOARD' && !isMobileDrawerOpen
-                ? 'text-emerald-600 dark:text-emerald-400 stroke-[2.5]'
+                ? 'text-teal-600 dark:text-teal-400 stroke-[2.5]'
                 : 'text-slate-500 dark:text-slate-400'
             }`}
           />
-          <span className="text-[10px] tracking-tight">داشبورد</span>
+          <span className="text-[10px] tracking-tight">خانه</span>
         </button>
 
-        {/* Tab 2: مخاطبین (Parties / Contacts) */}
-        <button
-          type="button"
-          onClick={() => {
-            onCloseMobileDrawer();
-            onNavigateTab('PARTIES');
-          }}
-          className={`w-full flex flex-col items-center justify-center py-1 rounded-xl transition-all min-h-[50px] touch-manipulation active:scale-95 cursor-pointer ${
-            activeTab === 'PARTIES' && !isMobileDrawerOpen
-              ? 'text-emerald-600 dark:text-emerald-400 font-black'
-              : 'text-slate-500 dark:text-slate-400 hover:text-slate-800'
-          }`}
-        >
-          <Users
-            className={`w-5 h-5 mb-0.5 ${
-              activeTab === 'PARTIES' && !isMobileDrawerOpen
-                ? 'text-emerald-600 dark:text-emerald-400 stroke-[2.5]'
-                : 'text-slate-500 dark:text-slate-400'
-            }`}
-          />
-          <span className="text-[10px] tracking-tight">مخاطبین</span>
-        </button>
-
-        {/* Tab 3: خانه (Elevated Center Home Button - Emerald Circle mirroring Dycato) */}
-        <div className="relative -mt-6 flex flex-col items-center justify-center">
-          <button
-            type="button"
-            onClick={() => {
-              onCloseMobileDrawer();
-              onNavigateTab('DASHBOARD');
-            }}
-            aria-label="صفحه اصلی"
-            className="w-13 h-13 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white shadow-lg shadow-emerald-600/30 ring-4 ring-white dark:ring-slate-900 flex items-center justify-center active:scale-90 transition-transform cursor-pointer touch-manipulation"
-          >
-            <Home className="w-6 h-6 stroke-[2.5]" />
-          </button>
-          <span className="text-[10px] font-black text-emerald-600 dark:text-emerald-400 mt-1 tracking-tight">
-            خانه
-          </span>
-        </div>
-
-        {/* Tab 4: فاکتور فروش (Sales Invoices) */}
+        {/* Tab 2: فروش (Sales Invoices) */}
         <button
           type="button"
           onClick={() => {
             onCloseMobileDrawer();
             onNavigateTab('SALES');
           }}
-          className={`w-full flex flex-col items-center justify-center py-1 rounded-xl transition-all min-h-[50px] touch-manipulation active:scale-95 cursor-pointer ${
+          className={`w-full flex flex-col items-center justify-center py-1 rounded-xl transition-all min-h-[48px] touch-manipulation active:scale-95 cursor-pointer ${
             activeTab === 'SALES' && !isMobileDrawerOpen
-              ? 'text-emerald-600 dark:text-emerald-400 font-black'
-              : 'text-slate-500 dark:text-slate-400 hover:text-slate-800'
+              ? 'text-teal-600 dark:text-teal-400 font-black'
+              : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
           }`}
         >
           <ShoppingCart
             className={`w-5 h-5 mb-0.5 ${
               activeTab === 'SALES' && !isMobileDrawerOpen
-                ? 'text-emerald-600 dark:text-emerald-400 stroke-[2.5]'
+                ? 'text-teal-600 dark:text-teal-400 stroke-[2.5]'
                 : 'text-slate-500 dark:text-slate-400'
             }`}
           />
-          <span className="text-[10px] tracking-tight">فاکتور فروش</span>
+          <span className="text-[10px] tracking-tight">فروش</span>
         </button>
 
-        {/* Tab 5: انبار (Inventory) */}
+        {/* Tab 3: ایجنت هوشمند (Elevated Center Action) */}
+        <div className="relative -mt-6 flex flex-col items-center justify-center">
+          <button
+            type="button"
+            onClick={() => {
+              onCloseMobileDrawer();
+              onNavigateTab('SMART_AGENT');
+            }}
+            aria-label="ایجنت هوشمند"
+            className={`w-13 h-13 rounded-full text-white shadow-lg ring-4 ring-white dark:ring-slate-900 flex items-center justify-center active:scale-90 transition-transform cursor-pointer touch-manipulation ${
+              activeTab === 'SMART_AGENT'
+                ? 'bg-cyan-600 shadow-cyan-600/35'
+                : 'bg-teal-600 hover:bg-teal-700 shadow-teal-600/30'
+            }`}
+          >
+            <Bot className="w-6 h-6 stroke-[2.2]" />
+          </button>
+          <span
+            className={`text-[10px] font-black mt-1 tracking-tight ${
+              activeTab === 'SMART_AGENT'
+                ? 'text-cyan-600 dark:text-cyan-400'
+                : 'text-teal-600 dark:text-teal-400'
+            }`}
+          >
+            ایجنت
+          </span>
+        </div>
+
+        {/* Tab 4: اشخاص (Parties) */}
         <button
           type="button"
           onClick={() => {
             onCloseMobileDrawer();
-            onNavigateTab('INVENTORY');
+            onNavigateTab('PARTIES');
           }}
-          className={`w-full flex flex-col items-center justify-center py-1 rounded-xl transition-all min-h-[50px] touch-manipulation active:scale-95 cursor-pointer ${
-            activeTab === 'INVENTORY' && !isMobileDrawerOpen
-              ? 'text-emerald-600 dark:text-emerald-400 font-black'
-              : 'text-slate-500 dark:text-slate-400 hover:text-slate-800'
+          className={`w-full flex flex-col items-center justify-center py-1 rounded-xl transition-all min-h-[48px] touch-manipulation active:scale-95 cursor-pointer ${
+            activeTab === 'PARTIES' && !isMobileDrawerOpen
+              ? 'text-teal-600 dark:text-teal-400 font-black'
+              : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
           }`}
         >
-          <Package
+          <Users
             className={`w-5 h-5 mb-0.5 ${
-              activeTab === 'INVENTORY' && !isMobileDrawerOpen
-                ? 'text-emerald-600 dark:text-emerald-400 stroke-[2.5]'
+              activeTab === 'PARTIES' && !isMobileDrawerOpen
+                ? 'text-teal-600 dark:text-teal-400 stroke-[2.5]'
                 : 'text-slate-500 dark:text-slate-400'
             }`}
           />
-          <span className="text-[10px] tracking-tight">انبار</span>
+          <span className="text-[10px] tracking-tight">اشخاص</span>
+        </button>
+
+        {/* Tab 5: منو (Open Full Mobile Drawer) */}
+        <button
+          type="button"
+          onClick={() => {
+            if (isMobileDrawerOpen) onCloseMobileDrawer();
+            else onOpenMobileDrawer();
+          }}
+          aria-label="منوی کامل"
+          className={`w-full flex flex-col items-center justify-center py-1 rounded-xl transition-all min-h-[48px] touch-manipulation active:scale-95 cursor-pointer ${
+            isMobileDrawerOpen
+              ? 'text-teal-600 dark:text-teal-400 font-black'
+              : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+          }`}
+        >
+          <Menu
+            className={`w-5 h-5 mb-0.5 ${
+              isMobileDrawerOpen
+                ? 'text-teal-600 dark:text-teal-400 stroke-[2.5]'
+                : 'text-slate-500 dark:text-slate-400'
+            }`}
+          />
+          <span className="text-[10px] tracking-tight">منو</span>
         </button>
       </nav>
 
-      {/* 2. Comprehensive Mobile Drawer (Slide-over from top/bottom covering all 17 modules) */}
+      {/* 2. Comprehensive Mobile Drawer */}
       {isMobileDrawerOpen && (
-        <div className="fixed inset-0 z-50 flex flex-col justify-end bg-slate-900/60 backdrop-blur-sm md:hidden animate-in fade-in duration-200">
+        <div
+          className="fixed inset-0 z-50 flex flex-col justify-end bg-slate-900/60 backdrop-blur-sm md:hidden animate-in fade-in duration-200"
+          onClick={onCloseMobileDrawer}
+        >
           <div
             className="w-full max-h-[88vh] bg-white dark:bg-slate-900 rounded-t-3xl border-t border-slate-200 dark:border-slate-800 shadow-2xl flex flex-col overflow-hidden text-right dir-rtl animate-in slide-in-from-bottom duration-250"
             onClick={(e) => e.stopPropagation()}
@@ -488,10 +552,10 @@ export const MobileNavigation: React.FC<MobileNavigationProps> = ({
               <div className="flex items-center justify-between">
                 <div>
                   <h2 className="text-sm font-black text-slate-900 dark:text-white">
-                    تمام ماژول‌ها و بخش‌های سیستم
+                    منوی کامل سیستم
                   </h2>
                   <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                    دسترسی کامل به ۱۷ ماژول ERP، ابزارها و تنظیمات کاربر
+                    دسترسی سریع به همه بخش‌ها و ابزارها
                   </p>
                 </div>
                 <button

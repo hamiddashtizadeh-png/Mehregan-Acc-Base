@@ -105,3 +105,66 @@ export function diffJalaliDays(fromJalali: string | null | undefined, toJalali?:
   if (fromDay === null || toDay === null) return null;
   return toDay - fromDay;
 }
+
+export function addJalaliDays(dateStr: string | null | undefined, daysToAdd: number): string {
+  const base = (dateStr || getTodayJalali()).trim();
+  const normalized = base
+    .replace(/[۰-۹]/g, (c) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(c)))
+    .replace(/[٠-٩]/g, (c) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(c)));
+  const parts = normalized.split(/[/-]/).map((p) => Number(p));
+  if (parts.length !== 3 || parts.some((n) => !Number.isFinite(n) || n <= 0)) {
+    return getTodayJalali();
+  }
+  let [y, m, d] = parts;
+  let remaining = Math.trunc(daysToAdd);
+  while (remaining > 0) {
+    const dim = getJalaliMonthDays(y, m);
+    if (d + remaining <= dim) {
+      d += remaining;
+      remaining = 0;
+    } else {
+      remaining -= (dim - d + 1);
+      d = 1;
+      m += 1;
+      if (m > 12) {
+        m = 1;
+        y += 1;
+      }
+    }
+  }
+  while (remaining < 0) {
+    if (d + remaining >= 1) {
+      d += remaining;
+      remaining = 0;
+    } else {
+      remaining += d;
+      m -= 1;
+      if (m < 1) {
+        m = 12;
+        y -= 1;
+      }
+      d = getJalaliMonthDays(y, m);
+    }
+  }
+  return `${y}/${String(m).padStart(2, '0')}/${String(d).padStart(2, '0')}`;
+}
+
+/**
+ * Normalizes Persian/Arabic numerals, hyphens, and single-digit month/day segments
+ * into canonical YYYY/MM/DD format for reliable comparison and JalaliDatePicker display.
+ */
+export function normalizeJalaliDateString(
+  raw: string | null | undefined,
+  fallback = ''
+): string {
+  if (!raw) return fallback;
+  const cleaned = String(raw)
+    .trim()
+    .replace(/[۰-۹]/g, (c) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(c)))
+    .replace(/[٠-٩]/g, (c) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(c)))
+    .replace(/-/g, '/');
+  const match = cleaned.match(/^(\d{4})\/(\d{1,2})\/(\d{1,2})/);
+  if (!match) return fallback || cleaned;
+  const [, y, m, d] = match;
+  return `${y}/${m.padStart(2, '0')}/${d.padStart(2, '0')}`;
+}

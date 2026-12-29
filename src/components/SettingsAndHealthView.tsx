@@ -337,7 +337,43 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
 }) => {
   const activeCurrency = getDisplayCurrencyMode(foundationData.settings);
   const currLabel = getCurrencyLabel(activeCurrency);
-  const [activeTab, setActiveTab] = useState<SettingsTab>('profile_ai');
+  const [activeTab, setActiveTab] = useState<SettingsTab>(() => {
+    try {
+      const requested = sessionStorage.getItem('mehregan_settings_subtab') as SettingsTab | null;
+      if (requested) {
+        return requested;
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return 'profile_ai';
+  });
+
+  useEffect(() => {
+    try {
+      const requested = sessionStorage.getItem('mehregan_settings_subtab') as SettingsTab | null;
+      if (requested) {
+        setActiveTab(requested);
+        sessionStorage.removeItem('mehregan_settings_subtab');
+      }
+    } catch {
+      // ignore storage errors
+    }
+
+    const onOpenSubTab = (e: Event) => {
+      const detail = (e as CustomEvent<{ tab?: SettingsTab }>).detail;
+      if (detail?.tab) {
+        try {
+          sessionStorage.removeItem('mehregan_settings_subtab');
+        } catch {
+          // ignore
+        }
+        setActiveTab(detail.tab);
+      }
+    };
+    window.addEventListener('mehregan:open-settings-tab', onOpenSubTab);
+    return () => window.removeEventListener('mehregan:open-settings-tab', onOpenSubTab);
+  }, []);
 
   // Database Backup & Restore state
   const [isDownloadingBackup, setIsDownloadingBackup] = useState(false);
@@ -451,6 +487,9 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
   const [displayCurrency, setDisplayCurrency] = useState<'IRT' | 'IRR'>(
     foundationData.settings.displayCurrencyCode
   );
+  const [defaultPurchaseCurrency, setDefaultPurchaseCurrency] = useState<
+    'IRT' | 'IRR' | 'USD' | 'AED' | 'EUR' | 'CNY'
+  >(foundationData.settings.defaultPurchaseCurrencyCode || foundationData.settings.displayCurrencyCode || 'IRT');
 
   // Document Numbering Prefixes
   const cfg = foundationData.settings.documentNumbering || {
@@ -719,6 +758,7 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
           phone,
           addressFa,
           displayCurrencyCode: displayCurrency,
+          defaultPurchaseCurrencyCode: defaultPurchaseCurrency,
           enableDoubleEntryAccounting,
           industryProfileCode: selectedIndustryProfile,
           documentNumbering: {
@@ -1099,7 +1139,7 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
 
           <form onSubmit={handleSaveSettings} className="space-y-6">
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div className="md:col-span-2">
+              <div>
                 <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                   نام رسمی فروشگاه / شرکت در اسناد
                 </label>
@@ -1122,6 +1162,27 @@ export const SettingsAndHealthView: React.FC<SettingsAndHealthViewProps> = ({
                 >
                   <option value="IRT">تومان (IRT — ضریب ۱ به ۱۰ ریال)</option>
                   <option value="IRR">ریال (IRR — واحد پایه دفاتر قانونی)</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  ارز پیش‌فرض فاکتور خرید
+                </label>
+                <select
+                  value={defaultPurchaseCurrency}
+                  onChange={(e) =>
+                    setDefaultPurchaseCurrency(
+                      e.target.value as 'IRT' | 'IRR' | 'USD' | 'AED' | 'EUR' | 'CNY'
+                    )
+                  }
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2 text-xs font-semibold text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                >
+                  <option value="IRT">تومان (IRT)</option>
+                  <option value="IRR">ریال (IRR)</option>
+                  <option value="USD">دلار آمریکا (USD)</option>
+                  <option value="AED">درهم امارات (AED)</option>
+                  <option value="EUR">یورو (EUR)</option>
+                  <option value="CNY">یوان چین (CNY)</option>
                 </select>
               </div>
             </div>

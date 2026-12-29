@@ -313,71 +313,149 @@ export function normalizePersianText(str: string): string {
     .trim();
 }
 
+const PARTY_QUERY_STOP_WORDS = new Set([
+  'بدهکاره', 'بستانکاره', 'بدهکار', 'بستانکار', 'بدهی', 'طلب', 'طلبکار', 'حساب', 'حسابش',
+  'وضعیت', 'مانده', 'صورتحساب', 'صورت', 'تفصیلی', 'تفصيلي', 'گردش', 'معین', 'دفتر',
+  'شخص', 'اشخاص', 'اقا', 'آقا', 'آقای', 'اقای', 'خانم', 'مهندس', 'دکتر', 'شرکت', 'فروشگاه',
+  'مشتری', 'تامین', 'تأمین', 'کننده', 'چقدر', 'چقدره', 'داره', 'دارد', 'چطوریه', 'چطوره',
+  'چطور', 'چیه', 'است', 'هست', 'هستش', 'روی', 'را', 'رو', 'بگو', 'بده', 'نشون', 'نشان',
+  'صادر', 'چک', 'کن', 'ایا', 'آیا', 'پیدا', 'سرچ', 'نمایش', 'اطلاعات', 'گزارش', 'ریز',
+  'لیست', 'کامل', 'دقیق', 'برام', 'برایم', 'لطفا', 'لطفاً', 'از', 'به', 'در', 'با', 'و',
+  'که', 'این', 'آن', 'اون', 'هم', 'تا', 'برای', 'توی', 'مربوط', 'کارکرد', 'تراکنش',
+  'تراکنشها', 'تراکنش‌ها', 'اسناد', 'سند', 'فقط', 'مبلغ', 'چند', 'میخوام', 'می‌خوام',
+]);
+
+function tokenizePersianStrict(text: string): string[] {
+  return normalizePersianText(text)
+    .replace(/[\u200c\u200d]/g, ' ')
+    .replace(/[،؛:.!؟?()\[\]{}"'«»\/\\\-_|]/g, ' ')
+    .split(/\s+/)
+    .map((t) => t.trim())
+    .filter((t) => t.length >= 2);
+}
+
+export interface PartyMatchResult {
+  bestMatch: PartyRecord | null;
+  candidates: PartyRecord[];
+  isAmbiguous: boolean;
+  cleanedQuery: string;
+}
+
 /**
- * Fuzzy Party Search Engine
+ * Strict Unicode-safe Persian Party Matching Engine.
+ * Fixes JS `\b` word-boundary failure on Persian text and avoids loose substring noise.
  */
-export function findMatchedParties(input: string, parties: PartyRecord[]): PartyRecord[] {
-  const normInput = normalizePersianText(input);
-  if (!normInput || !parties || parties.length === 0) return [];
+export function matchPartiesStrict(input: string, parties: PartyRecord[]): PartyMatchResult {
+  const normInput = normalizePersianText(input).replace(/[،؛:.!؟?()\[\]{}"'«»]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!normInput || !parties || parties.length === 0) {
+    return { bestMatch: null, candidates: [], isAmbiguous: false, cleanedQuery: '' };
+  }
 
-  const stopWords = [
-    'بدهکاره', 'بستانکاره', 'بدهکار', 'بستانکار', 'بدهی', 'طلب', 'حساب', 'وضعیت',
-    'مانده', 'صورتحساب', 'صورت', 'معین', 'دفتر', 'شخص', 'اشخاص', 'اقا', 'آقا',
-    'خانم', 'مهندس', 'دکتر', 'شرکت', 'چقدر', 'داره', 'دارد', 'چطوریه', 'چیه',
-    'است', 'هست', 'روی', 'را', 'رو', 'بگو', 'بده', 'چک', 'کن', 'ایا', 'آیا',
-    'پیدا', 'سرچ', 'نمایش', 'اطلاعات'
-  ];
+  // Filter out Persian stop words using token Set (works cleanly with Unicode!)
+  const rawTokens = tokenizePersianStrict(normInput);
+  const meaningfulTokens = rawTokens.filter((t) => !PARTY_QUERY_STOP_WORDS.has(t));
+  const cleanedQuery = meaningfulTokens.join(' ').trim();
 
-  let cleanedQuery = normInput;
-  stopWords.forEach((sw) => {
-    cleanedQuery = cleanedQuery.replace(new RegExp(`\\b${sw}\\b`, 'g'), ' ');
-  });
-  cleanedQuery = cleanedQuery.replace(/\s+/g, ' ').trim();
+  // Extract potential digits (party code or mobile)
+  const inputDigits = normInput.replace(/[^\d]/g, '');
 
-  const queryTokens = cleanedQuery.split(' ').filter((t) => t.length >= 2);
-
-  const scoredParties: { party: PartyRecord; score: number }[] = [];
+  const scored: { party: PartyRecord; score: number }[] = [];
 
   for (const party of parties) {
-    const normFull = normalizePersianText(party.fullName);
-    const normComp = party.companyTitle ? normalizePersianText(party.companyTitle) : '';
-    const normCode = party.partyCode ? normalizePersianText(party.partyCode) : '';
-    const mobile = party.mobile || '';
+    const normFull = normalizePersianText(party.fullName).replace(/[،؛:.!؟?()\[\]{}"'«»]/g, ' ').replace(/\s+/g, ' ').trim();
+    const normComp = party.companyTitle
+      ? normalizePersianText(party.companyTitle).replace(/[،؛:.!؟?()\[\]{}"'«»]/g, ' ').replace(/\s+/g, ' ').trim()
+      : '';
+    const normCode = party.partyCode ? normalizePersianText(party.partyCode).trim() : '';
+    const normMobile = (party.mobile || '').replace(/[^\d]/g, '');
+    const paddedInput = ` ${normInput} `;
+    const paddedFull = ` ${normFull} `;
 
     let score = 0;
 
-    if (cleanedQuery.length >= 2 && normFull.includes(cleanedQuery)) {
-      score += 100;
-    } else if (normInput.includes(normFull)) {
-      score += 90;
-    } else if (normComp && (cleanedQuery.includes(normComp) || normComp.includes(cleanedQuery))) {
-      score += 85;
-    } else if (cleanedQuery && normCode.includes(cleanedQuery)) {
-      score += 95;
-    } else if (mobile && normInput.includes(mobile)) {
-      score += 95;
+    // 1. Exact full name match against cleaned query
+    if (cleanedQuery && normFull === cleanedQuery) {
+      score = Math.max(score, 1000);
+    }
+    // 2. Complete full name appears as whole phrase inside original query
+    if (normFull.length >= 2 && paddedInput.includes(paddedFull)) {
+      score = Math.max(score, 960 + normFull.length);
+    }
+    // 3. Exact partyCode or mobile match
+    if (normCode && (paddedInput.includes(` ${normCode} `) || (cleanedQuery && cleanedQuery === normCode))) {
+      score = Math.max(score, 950);
+    }
+    if (normMobile.length >= 7 && inputDigits.includes(normMobile)) {
+      score = Math.max(score, 950);
+    }
+    // 4. Exact company title match
+    if (normComp.length >= 2 && (normComp === cleanedQuery || paddedInput.includes(` ${normComp} `))) {
+      score = Math.max(score, 880 + normComp.length);
     }
 
-    if (queryTokens.length > 0) {
-      const partyTokens = normFull.split(' ').concat(normComp ? normComp.split(' ') : []).filter((t) => t.length >= 2);
-      let matchCount = 0;
-      for (const qToken of queryTokens) {
-        if (partyTokens.some((pToken) => pToken.includes(qToken) || qToken.includes(pToken))) {
-          matchCount++;
+    // 5. Token-level strict matching (no short 2-char arbitrary substring overlaps!)
+    if (meaningfulTokens.length > 0 && score < 880) {
+      const partyTokens = tokenizePersianStrict(`${normFull} ${normComp}`);
+      const partyTokenSet = new Set(partyTokens);
+      let exactMatches = 0;
+      let prefixMatches = 0;
+
+      for (const qt of meaningfulTokens) {
+        if (partyTokenSet.has(qt)) {
+          exactMatches += 1;
+        } else if (
+          qt.length >= 3 &&
+          partyTokens.some((pt) => pt.startsWith(qt) || (pt.length >= 3 && qt.startsWith(pt)))
+        ) {
+          prefixMatches += 1;
         }
       }
-      if (matchCount > 0) {
-        score += matchCount * 30;
+
+      const totalMatched = exactMatches + prefixMatches;
+      if (totalMatched > 0) {
+        // Reward matching ALL query tokens, penalize extra unmatched tokens on party name
+        const allMatchedBonus = totalMatched === meaningfulTokens.length ? 300 : 0;
+        const extraTokensPenalty = Math.max(0, partyTokens.length - exactMatches) * 18;
+        const tokenScore =
+          allMatchedBonus + exactMatches * 140 + prefixMatches * 60 - extraTokensPenalty;
+        if (tokenScore > 0) {
+          score = Math.max(score, tokenScore);
+        }
       }
     }
 
-    if (score > 0) {
-      scoredParties.push({ party, score });
+    if (score >= 100) {
+      scored.push({ party, score });
     }
   }
 
-  scoredParties.sort((a, b) => b.score - a.score);
-  return scoredParties.map((sp) => sp.party);
+  if (scored.length === 0) {
+    return { bestMatch: null, candidates: [], isAmbiguous: false, cleanedQuery };
+  }
+
+  scored.sort((a, b) => b.score - a.score);
+  const topScore = scored[0].score;
+
+  // Keep only strong contenders close to the top score
+  const strongThreshold = topScore >= 850 ? topScore - 40 : Math.max(120, topScore - 110);
+  const topCandidates = scored.filter((s) => s.score >= strongThreshold).map((s) => s.party);
+
+  // If the top match is dramatically stronger (e.g. exact full name vs partial first name), pick it cleanly!
+  const isAmbiguous = topCandidates.length > 1;
+  return {
+    bestMatch: isAmbiguous ? null : topCandidates[0],
+    candidates: topCandidates.slice(0, 8),
+    isAmbiguous,
+    cleanedQuery,
+  };
+}
+
+/**
+ * Fuzzy Party Search Engine (now delegates to strict Unicode-safe matcher)
+ */
+export function findMatchedParties(input: string, parties: PartyRecord[]): PartyRecord[] {
+  const res = matchPartiesStrict(input, parties);
+  return res.bestMatch ? [res.bestMatch] : res.candidates;
 }
 
 /**
@@ -660,28 +738,26 @@ export function processAgentCommand(
   if (isPartyQuery && !amount && !isActionVerb) {
     if (matchedParties.length === 1) {
       const p = matchedParties[0];
-      const bal = Number(p.transactionsSummary?.netBalanceIrr || 0);
+      const balToman = Math.round(Number(p.transactionsSummary?.netBalanceIrr || 0) / 10);
 
       let statusBadge = 'تسویه کامل';
       let statusDesc = 'دارای مانده حساب صفر بوده و کاملاً تسویه است (بی‌حساب)';
       let amtFormatted = '۰ تومان';
 
-      if (bal < 0) {
+      if (balToman < 0) {
         statusBadge = 'بدهکار';
-        amtFormatted = `${format3Digit(Math.abs(bal))} تومان`;
+        amtFormatted = `${format3Digit(Math.abs(balToman))} تومان`;
         statusDesc = `به مبلغ **${amtFormatted} بدهکار است** (بدهی به مجموعه شما)`;
-      } else if (bal > 0) {
+      } else if (balToman > 0) {
         statusBadge = 'بستانکار';
-        amtFormatted = `${format3Digit(bal)} تومان`;
+        amtFormatted = `${format3Digit(balToman)} تومان`;
         statusDesc = `به مبلغ **${amtFormatted} بستانکار است** (طلبکار از مجموعه شما)`;
       }
 
       return {
         id: msgId,
         sender: 'AGENT',
-        text: `گزارش حسابدار ارشد بر اساس دفتر معین اشخاص:\n\nطرف تجاری **«${p.fullName}»** (کد معین: \`${p.partyCode}\` | همراه: \`${
-          p.mobile || '-'
-        }\`) ${statusDesc}.`,
+        text: `طرف تجاری **«${p.fullName}»** (کد معین: \`${p.partyCode}\`) ${statusDesc}.`,
         timestamp: timeStr,
         intent: 'QUERY_PARTY_LEDGER',
         cardAction: {
@@ -698,8 +774,8 @@ export function processAgentCommand(
             { label: 'کد معین حسابداری', value: p.partyCode },
             { label: 'شماره همراه', value: p.mobile || '-' },
             { label: 'وضعیت بدهکار/بستانکار', value: `${statusBadge}: ${amtFormatted}`, badge: statusBadge },
-            { label: 'جمع فروش ثبت‌شده', value: `${format3Digit(p.transactionsSummary?.totalSalesIrr || 0)} تومان` },
-            { label: 'جمع دریافتی‌های ثبت‌شده', value: `${format3Digit(p.transactionsSummary?.totalReceiptsIrr || 0)} تومان` },
+            { label: 'جمع فروش ثبت‌شده', value: `${format3Digit(Math.round((p.transactionsSummary?.totalSalesIrr || 0) / 10))} تومان` },
+            { label: 'جمع دریافتی‌های ثبت‌شده', value: `${format3Digit(Math.round((p.transactionsSummary?.totalReceiptsIrr || 0) / 10))} تومان` },
             { label: 'مانده نهایی حساب', value: `${amtFormatted} (${statusBadge})`, badge: statusBadge },
           ],
         },
@@ -707,9 +783,9 @@ export function processAgentCommand(
     } else {
       // Multiple matched parties
       const reportItems = matchedParties.slice(0, 5).map((p) => {
-        const bal = Number(p.transactionsSummary?.netBalanceIrr || 0);
-        const bBadge = bal < 0 ? 'بدهکار' : bal > 0 ? 'طلبکار' : 'تسویه';
-        const bVal = bal < 0 ? `${format3Digit(Math.abs(bal))} تومان بدهکار` : bal > 0 ? `${format3Digit(bal)} تومان بستانکار` : 'تسویه (۰)';
+        const balToman = Math.round(Number(p.transactionsSummary?.netBalanceIrr || 0) / 10);
+        const bBadge = balToman < 0 ? 'بدهکار' : balToman > 0 ? 'طلبکار' : 'تسویه';
+        const bVal = balToman < 0 ? `${format3Digit(Math.abs(balToman))} تومان بدهکار` : balToman > 0 ? `${format3Digit(balToman)} تومان بستانکار` : 'تسویه (۰)';
         return {
           label: `${p.fullName} (کد: ${p.partyCode})`,
           value: bVal,
@@ -740,7 +816,9 @@ export function processAgentCommand(
   // =========================================================================
   // 2. SPECIFIC INVENTORY ITEM QUERY (استعلام موجودی کالا - حتی با اسم ناقص)
   // =========================================================================
+  const isProfitLossPhrase = /(سود\s*و?\s*زیان|صورت\s*سود|سود\s*خالص|زیان\s*دوره)/.test(lower);
   const isInventoryQuery =
+    !isProfitLossPhrase &&
     (lower.includes('موجودی') ||
       lower.includes('کالا') ||
       lower.includes('انبار') ||
@@ -808,12 +886,12 @@ export function processAgentCommand(
   if (isBankQuery && !amount && !isActionVerb) {
     if (matchedBanks.length === 1 && matchedCashBoxes.length === 0) {
       const ba = matchedBanks[0];
-      const bal = Number(ba.balanceIrr || 0);
+      const balToman = Math.round(Number(ba.balanceIrr || 0) / 10);
       return {
         id: msgId,
         sender: 'AGENT',
         text: `استعلام حساب بانکی از دفتر کل:\n\n🏦 **«${ba.bankNameFa}»** (شماره حساب: \`${ba.accountNumber}\`):\nمانده فعلی نقدینگی: **${format3Digit(
-          bal
+          balToman
         )} تومان**`,
         timestamp: timeStr,
         intent: 'QUERY_BANK_BALANCES',
@@ -829,7 +907,7 @@ export function processAgentCommand(
             { label: 'نام بانک', value: ba.bankNameFa },
             { label: 'شماره حساب', value: ba.accountNumber },
             { label: 'وضعیت حساب', value: ba.status === 'ACTIVE' ? 'فعال' : 'غیرفعال', badge: 'فعال' },
-            { label: 'مانده موجودی نقد', value: `${format3Digit(bal)} تومان`, badge: 'حساب بانکی' },
+            { label: 'مانده موجودی نقد', value: `${format3Digit(balToman)} تومان`, badge: 'حساب بانکی' },
           ],
         },
       };
@@ -837,12 +915,12 @@ export function processAgentCommand(
 
     if (matchedCashBoxes.length === 1 && matchedBanks.length === 0) {
       const cb = matchedCashBoxes[0];
-      const bal = Number(cb.balanceIrr || 0);
+      const balToman = Math.round(Number(cb.balanceIrr || 0) / 10);
       return {
         id: msgId,
         sender: 'AGENT',
         text: `استعلام موجودی صندوق از دفتر کل:\n\n💵 **«${cb.titleFa}»** (کد صندوق: \`${cb.boxCode}\`):\nمانده نهایی صندوق: **${format3Digit(
-          bal
+          balToman
         )} تومان**`,
         timestamp: timeStr,
         intent: 'QUERY_BANK_BALANCES',
@@ -857,63 +935,63 @@ export function processAgentCommand(
           items: [
             { label: 'عنوان صندوق', value: cb.titleFa },
             { label: 'کد صندوق', value: cb.boxCode },
-            { label: 'مانده نقدینگی', value: `${format3Digit(bal)} تومان`, badge: 'صندوق' },
+            { label: 'مانده نقدینگی', value: `${format3Digit(balToman)} تومان`, badge: 'صندوق' },
           ],
         },
       };
     }
 
-    // Comprehensive liquidity breakdown: Cash Boxes + Bank Accounts + Grand Total
-    let totalCashBoxesIrr = 0;
-    let totalBankAccountsIrr = 0;
+    // Comprehensive liquidity breakdown: Cash Boxes + Bank Accounts + Grand Total (in Toman)
+    let totalCashBoxesToman = 0;
+    let totalBankAccountsToman = 0;
 
     const cashLines = cashBoxes.map((cb) => {
-      const bal = Number(cb.balanceIrr || 0);
-      totalCashBoxesIrr += bal;
-      return `- 💵 **«${cb.titleFa}»**: **${format3Digit(bal)} تومان**`;
+      const balToman = Math.round(Number(cb.balanceIrr || 0) / 10);
+      totalCashBoxesToman += balToman;
+      return `- 💵 **«${cb.titleFa}»**: **${format3Digit(balToman)} تومان**`;
     });
 
     const bankLines = bankAccounts.map((ba) => {
-      const bal = Number(ba.balanceIrr || 0);
-      totalBankAccountsIrr += bal;
-      return `- 🏦 **«${ba.bankNameFa}»** (${ba.accountNumber}): **${format3Digit(bal)} تومان**`;
+      const balToman = Math.round(Number(ba.balanceIrr || 0) / 10);
+      totalBankAccountsToman += balToman;
+      return `- 🏦 **«${ba.bankNameFa}»** (${ba.accountNumber}): **${format3Digit(balToman)} تومان**`;
     });
 
-    const grandTotalIrr = totalCashBoxesIrr + totalBankAccountsIrr;
+    const grandTotalToman = totalCashBoxesToman + totalBankAccountsToman;
 
     const reportItems: { label: string; value: string; badge?: string }[] = [];
 
     cashBoxes.forEach((cb) => {
-      const bal = Number(cb.balanceIrr || 0);
+      const balToman = Math.round(Number(cb.balanceIrr || 0) / 10);
       reportItems.push({
         label: `صندوق: ${cb.titleFa}`,
-        value: `${format3Digit(bal)} تومان`,
+        value: `${format3Digit(balToman)} تومان`,
         badge: 'صندوق',
       });
     });
     reportItems.push({
       label: '🔹 جمع کل موجودی صندوق‌ها',
-      value: `${format3Digit(totalCashBoxesIrr)} تومان`,
+      value: `${format3Digit(totalCashBoxesToman)} تومان`,
       badge: 'جمع صندوق‌ها',
     });
 
     bankAccounts.forEach((ba) => {
-      const bal = Number(ba.balanceIrr || 0);
+      const balToman = Math.round(Number(ba.balanceIrr || 0) / 10);
       reportItems.push({
         label: `بانک: ${ba.bankNameFa} (${ba.accountNumber})`,
-        value: `${format3Digit(bal)} تومان`,
+        value: `${format3Digit(balToman)} تومان`,
         badge: 'حساب بانکی',
       });
     });
     reportItems.push({
       label: '🔹 جمع کل موجودی بانک‌ها',
-      value: `${format3Digit(totalBankAccountsIrr)} تومان`,
+      value: `${format3Digit(totalBankAccountsToman)} تومان`,
       badge: 'جمع بانک‌ها',
     });
 
     reportItems.push({
       label: '⭐️ مجموع کل نقدینگی (صندوق + بانک)',
-      value: `${format3Digit(grandTotalIrr)} تومان`,
+      value: `${format3Digit(grandTotalToman)} تومان`,
       badge: 'کل نقدینگی',
     });
 
@@ -922,16 +1000,14 @@ export function processAgentCommand(
       `💵 **۱. موجودی صندوق‌های نقدی:**\n${
         cashLines.length > 0 ? cashLines.join('\n') : '- صندوقی ثبت نشده'
       }\n` +
-      `📌 **جمع کل صندوق‌ها:** **${format3Digit(totalCashBoxesIrr)} تومان**\n\n` +
+      `📌 **جمع کل صندوق‌ها:** **${format3Digit(totalCashBoxesToman)} تومان**\n\n` +
       `🏦 **۲. موجودی حساب‌های بانکی:**\n${
         bankLines.length > 0 ? bankLines.join('\n') : '- حساب بانکی ثبت نشده'
       }\n` +
-      `📌 **جمع کل بانک‌ها:** **${format3Digit(totalBankAccountsIrr)} تومان**\n\n` +
+      `📌 **جمع کل بانک‌ها:** **${format3Digit(totalBankAccountsToman)} تومان**\n\n` +
       `━━━━━━━━━━━━━━━━━━━━━\n` +
-      `⭐️ **مجموع کل نقدینگی دسترس (صندوق‌ها + بانک‌ها):**\n` +
-      `💰 **${format3Digit(grandTotalIrr)} تومان** (معادل \`${(
-        grandTotalIrr * 10
-      ).toLocaleString('fa-IR')}\` ریال)`;
+      `⭐️ **مجموع کل نقدینگی در دسترس (صندوق‌ها + بانک‌ها):**\n` +
+      `💰 **${format3Digit(grandTotalToman)} تومان**`;
 
     return {
       id: msgId,
@@ -1519,8 +1595,9 @@ export async function processAgentCommandOnline(
 
   try {
     const summary = {
-      cashBoxes: foundationData?.cashBoxes?.map((c) => ({ id: c.id, title: c.titleFa, boxCode: c.boxCode, balance: c.balanceIrr })),
-      bankAccounts: foundationData?.bankAccounts?.map((b) => ({ id: b.id, name: b.bankNameFa, accountNumber: b.accountNumber, balance: b.balanceIrr })),
+      currencyUnit: 'تومان (همه مبالغ زیر بر حسب تومان تبدیل شده‌اند)',
+      cashBoxes: foundationData?.cashBoxes?.map((c) => ({ id: c.id, title: c.titleFa, boxCode: c.boxCode, balanceToman: Math.round(Number(c.balanceIrr || 0) / 10) })),
+      bankAccounts: foundationData?.bankAccounts?.map((b) => ({ id: b.id, name: b.bankNameFa, accountNumber: b.accountNumber, balanceToman: Math.round(Number(b.balanceIrr || 0) / 10) })),
       totalItemsCount: foundationData?.items?.length || 0,
       allItems: foundationData?.items?.map((i) => ({ code: i.itemCode, title: i.titleFa, model: i.model, stock: i.totalStock, unit: i.unitNameFa })),
       partiesCount: foundationData?.parties?.length || 0,
@@ -1529,22 +1606,33 @@ export async function processAgentCommandOnline(
         code: p.partyCode,
         name: p.fullName,
         mobile: p.mobile,
-        netBalanceIrr: p.transactionsSummary?.netBalanceIrr || 0,
-        salesIrr: p.transactionsSummary?.totalSalesIrr || 0,
-        receiptsIrr: p.transactionsSummary?.totalReceiptsIrr || 0,
+        netBalanceToman: Math.round(Number(p.transactionsSummary?.netBalanceIrr || 0) / 10),
+        salesToman: Math.round(Number(p.transactionsSummary?.totalSalesIrr || 0) / 10),
+        receiptsToman: Math.round(Number(p.transactionsSummary?.totalReceiptsIrr || 0) / 10),
       })),
       intentSummaryFa: preprocessed.summaryFa,
     };
 
     const promptWithIntentPrefix = `${preprocessed.structuredPromptPrefix}${input}`;
 
-    const response = await fetch('/api/agent/chat', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ input: promptWithIntentPrefix, foundationDataSummary: summary }),
-    });
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      return processAgentCommand(input, foundationData);
+    }
 
-    const data = await response.json();
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timeoutId = controller ? setTimeout(() => controller.abort(), 6000) : null;
+    let data: any;
+    try {
+      const response = await fetch('/api/agent/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ input: promptWithIntentPrefix, foundationDataSummary: summary }),
+        signal: controller?.signal,
+      });
+      data = await response.json();
+    } finally {
+      if (timeoutId) clearTimeout(timeoutId);
+    }
 
     if (data.ok && data.mode === 'GEMINI_AI' && data.aiResult) {
       const res = data.aiResult;
@@ -1562,9 +1650,9 @@ export async function processAgentCommandOnline(
 
       if (res.intent === 'QUERY_PARTY_LEDGER' && matchedParties.length > 0) {
         const p = matchedParties[0];
-        const bal = Number(p.transactionsSummary?.netBalanceIrr || 0);
-        const statusBadge = bal < 0 ? 'بدهکار' : bal > 0 ? 'طلبکار' : 'تسویه';
-        const amtFormatted = `${format3Digit(Math.abs(bal))} تومان`;
+        const balToman = Math.round(Number(p.transactionsSummary?.netBalanceIrr || 0) / 10);
+        const statusBadge = balToman < 0 ? 'بدهکار' : balToman > 0 ? 'طلبکار' : 'تسویه';
+        const amtFormatted = `${format3Digit(Math.abs(balToman))} تومان`;
 
         cardAction = {
           type: 'PARTY_LEDGER',
@@ -1605,7 +1693,7 @@ export async function processAgentCommandOnline(
             items: [
               { label: 'نام بانک', value: ba.bankNameFa },
               { label: 'شماره حساب', value: ba.accountNumber },
-              { label: 'مانده موجودی نقد', value: `${format3Digit(ba.balanceIrr)} تومان`, badge: 'حساب بانکی' },
+              { label: 'مانده موجودی نقد', value: `${format3Digit(Math.round(Number(ba.balanceIrr || 0) / 10))} تومان`, badge: 'حساب بانکی' },
             ],
           };
         } else if (matchedCashBoxes.length > 0) {
@@ -1616,7 +1704,7 @@ export async function processAgentCommandOnline(
             items: [
               { label: 'عنوان صندوق', value: cb.titleFa },
               { label: 'کد صندوق', value: cb.boxCode },
-              { label: 'مانده نقدینگی', value: `${format3Digit(cb.balanceIrr)} تومان`, badge: 'صندوق' },
+              { label: 'مانده نقدینگی', value: `${format3Digit(Math.round(Number(cb.balanceIrr || 0) / 10))} تومان`, badge: 'صندوق' },
             ],
           };
         }

@@ -44,8 +44,16 @@ import {
   Upload,
   Barcode,
 } from 'lucide-react';
-import { printHtmlContent, downloadInvoiceHtml } from '../utils/printUtils';
+import {
+  printHtmlContent,
+  downloadInvoiceHtml,
+  escapePrintHtml,
+  buildPrintHeaderHtml,
+  buildPrintSignaturesHtml,
+  buildPrintFooterHtml,
+} from '../utils/printUtils';
 import { exportToExcel } from '../utils/exportUtils';
+import { InvoiceTabsBar, InvoiceTabChip } from './InvoiceTabsBar';
 import {
   getDisplayCurrencyMode,
   getCurrencyLabel,
@@ -68,7 +76,7 @@ import { PurchaseItemCombobox, getPurchaseItemStockMeta } from './purchases/Purc
 import { QuickCreateItemModal } from './purchases/QuickCreateItemModal';
 import { useColumnResizable } from '../hooks/useColumnResizable';
 import { ResizableTh } from './ui/ResizableTh';
-import { getTodayJalali, addJalaliMonths } from '../utils/jalaliDate';
+import { getTodayJalali, addJalaliMonths, normalizeJalaliDateString } from '../utils/jalaliDate';
 import {
   Button,
   Card,
@@ -81,15 +89,28 @@ import {
   JalaliDatePicker,
 } from './ui';
 import { showToast } from './ui/ToastProvider';
+import {
+  ItemPriceHistoryContextMenu,
+  ItemPriceHistoryMenuState,
+} from './shared/ItemPriceHistoryContextMenu';
+import {
+  PARTY_ACTION_EVENT,
+  PartyActionPayload,
+  consumePendingPartyAction,
+  OPEN_PARTY_PROFILE_EVENT,
+} from '../utils/partyActionBridge';
+import { WorkspaceTab } from './layout/types';
+import { ReturnToPartyBanner } from './shared/ReturnToPartyBanner';
 
 interface PurchasesManagementViewProps {
   foundationData: FoundationDataResponse;
   onRefresh: () => void;
+  onNavigateTab?: (tab: WorkspaceTab) => void;
 }
 
 type TabType = 'INVOICES' | 'PROFORMAS' | 'LANDED_COST_ENGINE' | 'CREATE_INVOICE' | 'PAYMENTS_DEBT' | 'RETURNS';
 
-export function PurchasesManagementView({ foundationData, onRefresh }: PurchasesManagementViewProps) {
+export function PurchasesManagementView({ foundationData, onRefresh, onNavigateTab }: PurchasesManagementViewProps) {
   const industryProfile = foundationData.industryProfile;
   const profileCode = industryProfile?.code || 'CCTV_SECURITY';
   const enableInstallersRole = industryProfile?.features?.enableInstallersRole ?? true;
@@ -204,7 +225,12 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
   const [formWarehouseId, setFormWarehouseId] = useState<number>(
     foundationData.warehouses?.find((w) => w.isDefault)?.id || foundationData.warehouses?.[0]?.id || 1
   );
-  const [formCurrency, setFormCurrency] = useState<ForeignCurrencyCode>('IRR');
+  const [formCurrency, setFormCurrency] = useState<ForeignCurrencyCode>(
+    () =>
+      foundationData.settings?.defaultPurchaseCurrencyCode ||
+      foundationData.settings?.displayCurrencyCode ||
+      'IRT'
+  );
   const [formExchangeRate, setFormExchangeRate] = useState<number>(1);
   const [formAllocationMethod, setFormAllocationMethod] = useState<CostAllocationMethod>('BY_VALUE');
   const [formSupplierInvNum, setFormSupplierInvNum] = useState('');
@@ -255,6 +281,341 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
     Record<number, { newSalePriceIrr: number; marginPct: number; applyOnSave: boolean }>
   >({});
 
+  // --------------------------------------------------------------------------
+  // CONCURRENT MULTI-TAB PURCHASE INVOICES (ثبت چند فاکتور خرید هم‌زمان)
+  // --------------------------------------------------------------------------
+  type PurchaseLineDraft = {
+    itemId: number;
+    quantity: number;
+    unitPriceForeign: number;
+    discountIrr: number;
+    vatAmountIrr: number;
+    serialNumbersText: string;
+    macAddressesText: string;
+    notesFa: string;
+  };
+  type PurchaseChequeTermDraft = {
+    chequeNumber: string;
+    bankNameFa: string;
+    accountNumber: string;
+    amountIrr: number;
+    issueDateJalali: string;
+    dueDateJalali: string;
+    notesFa: string;
+  };
+  interface PurchaseInvoiceDraftTab {
+    id: string;
+    seq: number;
+    editingInvoiceId: number | null;
+    editingInvoiceNumber: string | null;
+    formSupplierId: number;
+    formWarehouseId: number;
+    formCurrency: ForeignCurrencyCode;
+    formExchangeRate: number;
+    formAllocationMethod: CostAllocationMethod;
+    formSupplierInvNum: string;
+    formDateJalali: string;
+    formDueDateJalali: string;
+    formNotes: string;
+    landedFreight: number;
+    landedInsurance: number;
+    landedPackaging: number;
+    landedCustoms: number;
+    landedNonRefundableTax: number;
+    landedOther: number;
+    invoiceLines: PurchaseLineDraft[];
+    salePriceOverrides: Record<number, { newSalePriceIrr: number; marginPct: number; applyOnSave: boolean }>;
+    invoicePaymentTermsMode: 'CREDIT' | 'CHEQUES';
+    chequeTermsCount: number;
+    chequeTermsFirstDueDate: string;
+    chequeTermsRows: PurchaseChequeTermDraft[];
+  }
+
+  const PURCHASE_TABS_STORAGE_KEY = 'mehregan_purchase_invoice_tabs_v1';
+
+  const makeBlankPurchaseLine = (): PurchaseLineDraft => ({
+    itemId: 0,
+    quantity: 1,
+    unitPriceForeign: 0,
+    discountIrr: 0,
+    vatAmountIrr: 0,
+    serialNumbersText: '',
+    macAddressesText: '',
+    notesFa: '',
+  });
+
+  const makeBlankPurchaseTab = (seq: number): PurchaseInvoiceDraftTab => ({
+    id: `ptab-${Date.now()}-${seq}-${Math.random().toString(36).slice(2, 5)}`,
+    seq,
+    editingInvoiceId: null,
+    editingInvoiceNumber: null,
+    formSupplierId:
+      foundationData.parties?.find((p) => p.primaryType === 'SUPPLIER' || p.roles?.includes('SUPPLIER'))?.id || 0,
+    formWarehouseId:
+      foundationData.warehouses?.find((w) => w.isDefault)?.id || foundationData.warehouses?.[0]?.id || 1,
+    formCurrency:
+      foundationData.settings?.defaultPurchaseCurrencyCode ||
+      foundationData.settings?.displayCurrencyCode ||
+      'IRT',
+    formExchangeRate: 1,
+    formAllocationMethod: 'BY_VALUE',
+    formSupplierInvNum: '',
+    formDateJalali: getTodayJalali(),
+    formDueDateJalali: addJalaliMonths(getTodayJalali(), 1),
+    formNotes: '',
+    landedFreight: 0,
+    landedInsurance: 0,
+    landedPackaging: 0,
+    landedCustoms: 0,
+    landedNonRefundableTax: 0,
+    landedOther: 0,
+    invoiceLines: [makeBlankPurchaseLine()],
+    salePriceOverrides: {},
+    invoicePaymentTermsMode: 'CREDIT',
+    chequeTermsCount: 4,
+    chequeTermsFirstDueDate: addJalaliMonths(getTodayJalali(), 1),
+    chequeTermsRows: [],
+  });
+
+  const [purchaseInvoiceTabs, setPurchaseInvoiceTabs] = useState<PurchaseInvoiceDraftTab[]>(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const raw = window.localStorage.getItem(PURCHASE_TABS_STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed?.tabs) && parsed.tabs.length > 0) {
+            return parsed.tabs as PurchaseInvoiceDraftTab[];
+          }
+        }
+      } catch {
+        // ignore invalid cache
+      }
+    }
+    return [makeBlankPurchaseTab(1)];
+  });
+
+  const [activePurchaseTabId, setActivePurchaseTabId] = useState<string>(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const raw = window.localStorage.getItem(PURCHASE_TABS_STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (typeof parsed?.activeTabId === 'string') return parsed.activeTabId;
+        }
+      } catch {
+        // ignore
+      }
+    }
+    return purchaseInvoiceTabs[0]?.id || 'ptab-init';
+  });
+
+  const purchaseTabsHydratedRef = useRef(false);
+
+  const captureCurrentPurchaseTabFields = (
+    existing: PurchaseInvoiceDraftTab
+  ): PurchaseInvoiceDraftTab => ({
+    ...existing,
+    editingInvoiceId,
+    editingInvoiceNumber,
+    formSupplierId,
+    formWarehouseId,
+    formCurrency,
+    formExchangeRate,
+    formAllocationMethod,
+    formSupplierInvNum,
+    formDateJalali,
+    formDueDateJalali,
+    formNotes,
+    landedFreight,
+    landedInsurance,
+    landedPackaging,
+    landedCustoms,
+    landedNonRefundableTax,
+    landedOther,
+    invoiceLines: invoiceLines.map((l) => ({ ...l })),
+    salePriceOverrides: { ...salePriceOverrides },
+    invoicePaymentTermsMode,
+    chequeTermsCount,
+    chequeTermsFirstDueDate,
+    chequeTermsRows: chequeTermsRows.map((c) => ({ ...c })),
+  });
+
+  const applyPurchaseTabToForm = (tab: PurchaseInvoiceDraftTab) => {
+    setEditingInvoiceId(tab.editingInvoiceId ?? null);
+    setEditingInvoiceNumber(tab.editingInvoiceNumber ?? null);
+    setFormSupplierId(tab.formSupplierId || 0);
+    setFormWarehouseId(tab.formWarehouseId || foundationData.warehouses?.[0]?.id || 1);
+    setFormCurrency(tab.formCurrency || 'IRR');
+    setFormExchangeRate(tab.formExchangeRate || 1);
+    setFormAllocationMethod(tab.formAllocationMethod || 'BY_VALUE');
+    setFormSupplierInvNum(tab.formSupplierInvNum || '');
+    setFormDateJalali(normalizeJalaliDateString(tab.formDateJalali) || getTodayJalali());
+    setFormDueDateJalali(
+      normalizeJalaliDateString(tab.formDueDateJalali) || addJalaliMonths(getTodayJalali(), 1)
+    );
+    setFormNotes(tab.formNotes || '');
+    setLandedFreight(tab.landedFreight || 0);
+    setLandedInsurance(tab.landedInsurance || 0);
+    setLandedPackaging(tab.landedPackaging || 0);
+    setLandedCustoms(tab.landedCustoms || 0);
+    setLandedNonRefundableTax(tab.landedNonRefundableTax || 0);
+    setLandedOther(tab.landedOther || 0);
+    setInvoiceLines(
+      tab.invoiceLines && tab.invoiceLines.length > 0
+        ? tab.invoiceLines.map((l) => ({ ...l }))
+        : [makeBlankPurchaseLine()]
+    );
+    setSalePriceOverrides(tab.salePriceOverrides || {});
+    setInvoicePaymentTermsMode(tab.invoicePaymentTermsMode || 'CREDIT');
+    setChequeTermsCount(tab.chequeTermsCount || 4);
+    setChequeTermsFirstDueDate(
+      normalizeJalaliDateString(tab.chequeTermsFirstDueDate) || addJalaliMonths(getTodayJalali(), 1)
+    );
+    setChequeTermsRows((tab.chequeTermsRows || []).map((c) => ({ ...c })));
+  };
+
+  useEffect(() => {
+    if (purchaseTabsHydratedRef.current) return;
+    purchaseTabsHydratedRef.current = true;
+    const initial =
+      purchaseInvoiceTabs.find((t) => t.id === activePurchaseTabId) || purchaseInvoiceTabs[0];
+    if (
+      initial &&
+      (initial.editingInvoiceId ||
+        initial.invoiceLines.some((l) => l.itemId > 0) ||
+        initial.formNotes ||
+        initial.formSupplierInvNum)
+    ) {
+      applyPurchaseTabToForm(initial);
+    } else if (initial && initial.id !== activePurchaseTabId) {
+      setActivePurchaseTabId(initial.id);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    if (!purchaseTabsHydratedRef.current) return;
+    setPurchaseInvoiceTabs((prev) => {
+      const idx = prev.findIndex((t) => t.id === activePurchaseTabId);
+      if (idx === -1) return prev;
+      const next = [...prev];
+      next[idx] = captureCurrentPurchaseTabFields(next[idx]);
+      if (typeof window !== 'undefined') {
+        try {
+          window.localStorage.setItem(
+            PURCHASE_TABS_STORAGE_KEY,
+            JSON.stringify({ activeTabId: activePurchaseTabId, tabs: next })
+          );
+        } catch {
+          // ignore quota error
+        }
+      }
+      return next;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    editingInvoiceId,
+    editingInvoiceNumber,
+    formSupplierId,
+    formWarehouseId,
+    formCurrency,
+    formExchangeRate,
+    formAllocationMethod,
+    formSupplierInvNum,
+    formDateJalali,
+    formDueDateJalali,
+    formNotes,
+    landedFreight,
+    landedInsurance,
+    landedPackaging,
+    landedCustoms,
+    landedNonRefundableTax,
+    landedOther,
+    invoiceLines,
+    salePriceOverrides,
+    invoicePaymentTermsMode,
+    chequeTermsCount,
+    chequeTermsFirstDueDate,
+    chequeTermsRows,
+    activePurchaseTabId,
+  ]);
+
+  const handleSelectPurchaseTab = (targetId: string) => {
+    if (targetId === activePurchaseTabId) return;
+    const target = purchaseInvoiceTabs.find((t) => t.id === targetId);
+    if (!target) return;
+    setPurchaseInvoiceTabs((prev) =>
+      prev.map((t) => (t.id === activePurchaseTabId ? captureCurrentPurchaseTabFields(t) : t))
+    );
+    setActivePurchaseTabId(targetId);
+    applyPurchaseTabToForm(target);
+  };
+
+  const handleCreatePurchaseTab = () => {
+    if (purchaseInvoiceTabs.length >= 12) return;
+    const maxSeq = purchaseInvoiceTabs.reduce((m, t) => Math.max(m, t.seq || 1), 0);
+    const newTab = makeBlankPurchaseTab(maxSeq + 1);
+    setPurchaseInvoiceTabs((prev) => [
+      ...prev.map((t) => (t.id === activePurchaseTabId ? captureCurrentPurchaseTabFields(t) : t)),
+      newTab,
+    ]);
+    setActivePurchaseTabId(newTab.id);
+    applyPurchaseTabToForm(newTab);
+  };
+
+  const handleClosePurchaseTab = (tabId: string) => {
+    if (purchaseInvoiceTabs.length <= 1) {
+      const fresh = makeBlankPurchaseTab(1);
+      setPurchaseInvoiceTabs([fresh]);
+      setActivePurchaseTabId(fresh.id);
+      applyPurchaseTabToForm(fresh);
+      return;
+    }
+    const idx = purchaseInvoiceTabs.findIndex((t) => t.id === tabId);
+    const remaining = purchaseInvoiceTabs.filter((t) => t.id !== tabId);
+    setPurchaseInvoiceTabs(remaining);
+    if (tabId === activePurchaseTabId) {
+      const nextTab = remaining[Math.max(0, idx - 1)] || remaining[0];
+      setActivePurchaseTabId(nextTab.id);
+      applyPurchaseTabToForm(nextTab);
+    }
+  };
+
+  const purchaseTabChips: InvoiceTabChip[] = useMemo(
+    () =>
+      purchaseInvoiceTabs.map((t) => {
+        const isCurrent = t.id === activePurchaseTabId;
+        const lines = isCurrent ? invoiceLines : t.invoiceLines;
+        const validCount = lines.filter((l) => l.itemId > 0).length;
+        const editNum = isCurrent ? editingInvoiceNumber : t.editingInvoiceNumber;
+        const supId = isCurrent ? formSupplierId : t.formSupplierId;
+        const supName = (foundationData.parties || []).find((p) => p.id === supId)?.fullName;
+        const hasExtra = isCurrent
+          ? Boolean(formNotes.trim() || formSupplierInvNum.trim())
+          : Boolean(t.formNotes?.trim() || t.formSupplierInvNum?.trim());
+        return {
+          id: t.id,
+          label: editNum
+            ? `ویرایش ${editNum}`
+            : `فاکتور خرید ${(t.seq || 1).toLocaleString('fa-IR')}`,
+          subLabel: supName || undefined,
+          itemCount: validCount,
+          isDirty: validCount > 0 || Boolean(editNum) || hasExtra,
+          isEditing: Boolean(editNum),
+        };
+      }),
+    [
+      purchaseInvoiceTabs,
+      activePurchaseTabId,
+      invoiceLines,
+      editingInvoiceNumber,
+      formSupplierId,
+      formNotes,
+      formSupplierInvNum,
+      foundationData.parties,
+    ]
+  );
+
   // Landed Cost Engine Interactive Calculator State
   const [calcMethod, setCalcMethod] = useState<CostAllocationMethod>('BY_VALUE');
   const [calcFreight, setCalcFreight] = useState<number>(15000000);
@@ -277,6 +638,16 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
     foundationData.parties?.filter(
       (p) => p.primaryType === 'SUPPLIER' || (p.roles && p.roles.includes('SUPPLIER'))
     ) || [];
+
+  const [priceHistoryMenu, setPriceHistoryMenu] = useState<ItemPriceHistoryMenuState | null>(null);
+  const invoicesRef = useRef<PurchaseInvoiceRecord[]>(invoices);
+  invoicesRef.current = invoices;
+  const openItemPriceHistoryMenu = (e: React.MouseEvent, itemId: number) => {
+    if (!itemId) return;
+    e.preventDefault();
+    e.stopPropagation();
+    setPriceHistoryMenu({ itemId, x: e.clientX, y: e.clientY });
+  };
 
   // Last & average purchase price per item (from non-cancelled purchase invoices)
   const purchaseHistoryStatsByItemId = useMemo(() => {
@@ -662,6 +1033,18 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
     setTimeout(() => purchaseSearchInputRef.current?.focus(), 10);
   };
 
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (activeTab !== 'CREATE_INVOICE') return;
+      if (e.key === 'F2') {
+        e.preventDefault();
+        purchaseSearchInputRef.current?.focus();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [activeTab]);
+
   // Handle Add Item Line in Form
   const handleAddLine = () => {
     setInvoiceLines((prev) => [
@@ -758,6 +1141,9 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
 
   // Populate Invoice for Edit
   const handleEditInvoice = (inv: PurchaseInvoiceRecord) => {
+    const today = getTodayJalali();
+    const loadedDate = normalizeJalaliDateString(inv.dateJalali, today);
+    const loadedDueDate = normalizeJalaliDateString(inv.dueDateJalali, addJalaliMonths(loadedDate, 1));
     setEditingInvoiceId(inv.id);
     setEditingInvoiceNumber(inv.invoiceNumber);
     setFormSupplierId(inv.supplierId);
@@ -766,8 +1152,8 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
     setFormCurrency(inv.currency);
     setFormExchangeRate(inv.exchangeRateToIrr || 1);
     setFormAllocationMethod(inv.costAllocationMethod || 'BY_VALUE');
-    setFormDateJalali(inv.dateJalali || '1405/01/25');
-    setFormDueDateJalali(inv.dueDateJalali || '1405/02/25');
+    setFormDateJalali(loadedDate);
+    setFormDueDateJalali(loadedDueDate);
     setFormNotes(inv.notesFa || '');
 
     // Landed costs
@@ -777,6 +1163,32 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
     setLandedCustoms(inv.landedCosts?.customsCostIrr || 0);
     setLandedNonRefundableTax(inv.landedCosts?.nonRefundableTaxIrr || 0);
     setLandedOther(inv.landedCosts?.otherLandedCostIrr || 0);
+
+    // Restore linked outbound cheques if any
+    const linkedCheques = (foundationData.cheques || []).filter(
+      (c) => c.purchaseInvoiceId === inv.id && c.chequeType === 'OUTBOUND' && c.status !== 'CANCELLED'
+    );
+    if (linkedCheques.length > 0) {
+      setInvoicePaymentTermsMode('CHEQUES');
+      setChequeTermsCount(linkedCheques.length);
+      setChequeTermsFirstDueDate(
+        normalizeJalaliDateString(linkedCheques[0].dueDateJalali, addJalaliMonths(loadedDate, 1))
+      );
+      setChequeTermsRows(
+        linkedCheques.map((c) => ({
+          chequeNumber: c.chequeNumber || '',
+          bankNameFa: c.bankNameFa === 'ثبت‌نشده' ? '' : c.bankNameFa || '',
+          accountNumber: c.accountNumber || '',
+          amountIrr: Number(c.amountIrr || 0),
+          issueDateJalali: normalizeJalaliDateString(c.issueDateJalali, loadedDate),
+          dueDateJalali: normalizeJalaliDateString(c.dueDateJalali, addJalaliMonths(loadedDate, 1)),
+          notesFa: c.notesFa || '',
+        }))
+      );
+    } else {
+      setInvoicePaymentTermsMode('CREDIT');
+      setChequeTermsRows([]);
+    }
 
     // Lines
     if (inv.lines && inv.lines.length > 0) {
@@ -792,15 +1204,38 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
           notesFa: l.notesFa || '',
         }))
       );
+    } else {
+      setInvoiceLines([
+        {
+          itemId: 0,
+          quantity: 1,
+          unitPriceForeign: 0,
+          discountIrr: 0,
+          vatAmountIrr: 0,
+          serialNumbersText: '',
+          macAddressesText: '',
+          notesFa: '',
+        },
+      ]);
     }
+    setSalePriceOverrides({});
     setActiveTab('CREATE_INVOICE');
-    setActionSuccess(`اطلاعات فاکتور خرید [${inv.invoiceNumber}] برای ویرایش بارگذاری شد.`);
+    setActionSuccess(`اطلاعات فاکتور خرید [${inv.invoiceNumber}] مورخ ${loadedDate} برای ویرایش بارگذاری شد.`);
   };
 
+  const handleEditInvoiceRef = useRef(handleEditInvoice);
+  handleEditInvoiceRef.current = handleEditInvoice;
+
   const handleCancelEdit = () => {
+    const today = getTodayJalali();
     setEditingInvoiceId(null);
     setEditingInvoiceNumber(null);
     setFormSupplierInvNum('');
+    setFormCurrency('IRR');
+    setFormExchangeRate(1);
+    setFormAllocationMethod('BY_VALUE');
+    setFormDateJalali(today);
+    setFormDueDateJalali(addJalaliMonths(today, 1));
     setFormNotes('');
     setLandedFreight(0);
     setLandedInsurance(0);
@@ -808,6 +1243,9 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
     setLandedCustoms(0);
     setLandedNonRefundableTax(0);
     setLandedOther(0);
+    setInvoicePaymentTermsMode('CREDIT');
+    setChequeTermsRows([]);
+    setSalePriceOverrides({});
     setPurchaseItemSearch('');
     setQuickAddFeedbackFa(null);
     setInvoiceLines([
@@ -1299,13 +1737,13 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
 
     const applyOpenEdit = (detail: any) => {
       if (detail?.target !== 'PURCHASE_INVOICE') return;
-      const target = invoices.find(
+      const target = invoicesRef.current.find(
         (inv) =>
           (detail.id && inv.id === Number(detail.id)) ||
           (detail.invoiceNumber && inv.invoiceNumber === detail.invoiceNumber)
       );
       if (target) {
-        handleEditInvoice(target);
+        handleEditInvoiceRef.current(target);
       }
     };
     const pendingOpenEdit = (window as any).__mehreganPendingOpenEdit;
@@ -1321,15 +1759,35 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
       }
     };
 
+    const applyPartyAction = (detail: PartyActionPayload | null) => {
+      if (!detail || detail.action !== 'PURCHASE') return;
+      setActiveTab('CREATE_INVOICE');
+      setEditingInvoiceNumber(null);
+      if (detail.partyId > 0) {
+        setFormSupplierId(Number(detail.partyId));
+      }
+      setActionSuccess(`فاکتور خرید برای تأمین‌کننده «${detail.partyNameFa}» آماده ثبت است.`);
+    };
+    const pendingPartyPurchase = consumePendingPartyAction(['PURCHASE']);
+    if (pendingPartyPurchase) {
+      applyPartyAction(pendingPartyPurchase);
+    }
+    const partyPurchaseListener = (e: Event) => {
+      const consumed = consumePendingPartyAction(['PURCHASE']);
+      applyPartyAction(consumed || ((e as CustomEvent<PartyActionPayload>).detail ?? null));
+    };
+
     window.addEventListener('mehregan:voice-purchase-invoice', purchaseListener);
     window.addEventListener('mehregan:voice-subtab', subTabListener);
     window.addEventListener('mehregan:document-committed', docCommitListener);
     window.addEventListener('mehregan:open-edit-doc', openEditListener);
+    window.addEventListener(PARTY_ACTION_EVENT, partyPurchaseListener);
     return () => {
       window.removeEventListener('mehregan:voice-purchase-invoice', purchaseListener);
       window.removeEventListener('mehregan:voice-subtab', subTabListener);
       window.removeEventListener('mehregan:document-committed', docCommitListener);
       window.removeEventListener('mehregan:open-edit-doc', openEditListener);
+      window.removeEventListener(PARTY_ACTION_EVENT, partyPurchaseListener);
     };
   }, []);
 
@@ -1441,88 +1899,97 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
 
   // Print & Export Invoice Helpers
   const handlePrintPurchaseInvoice = async (inv: PurchaseInvoiceRecord) => {
+    const companyName = foundationData.settings?.companyName || 'سامانه حسابداری مهرگان';
+    const companyPhone = foundationData.settings?.phone || '';
+    const fmt = (irr: number) => irrToDisplayAmount(irr, displayCurrency).toLocaleString('fa-IR');
+
+    const rowsHtml = inv.lines
+      .map(
+        (l, idx) => `
+          <tr>
+            <td class="center mrpt-mono">${(idx + 1).toLocaleString('fa-IR')}</td>
+            <td>
+              <strong>${escapePrintHtml(l.itemTitleFa)}</strong>
+              <span class="mrpt-mono mrpt-muted">(${escapePrintHtml(l.itemCode)})</span>
+              ${
+                l.serialNumbers && l.serialNumbers.length > 0
+                  ? `<div class="mrpt-muted mrpt-ltr" style="text-align:right;">سریال: ${escapePrintHtml(l.serialNumbers.join(', '))}</div>`
+                  : ''
+              }
+            </td>
+            <td class="center mrpt-mono mrpt-bal">${Number(l.quantity).toLocaleString('fa-IR')}</td>
+            <td class="num mrpt-mono">${fmt(l.unitPriceIrr)}</td>
+            <td class="num mrpt-mono" style="color:#4338ca;">+${fmt(l.allocatedLandedCostPerUnitIrr)}</td>
+            <td class="num mrpt-mono mrpt-bal">${fmt(l.finalLandedCostPerUnitIrr)}</td>
+            <td class="num mrpt-mono mrpt-bal">${fmt(l.quantity * l.finalLandedCostPerUnitIrr)}</td>
+          </tr>
+        `
+      )
+      .join('');
+
     const invHtml = `
-      <div style="font-family: 'Vazirmatn', Tahoma, sans-serif; direction: rtl; padding: 12px; color: #0f172a;">
-        <div style="display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #2563eb; padding-bottom: 8px; margin-bottom: 12px;">
-          <div>
-            <div style="font-size: 16px; font-weight: 900; color: #1e3a8a;">فاکتور رسمی خرید کالا و تجهیزات</div>
-            <div style="font-size: 11px; color: #64748b; margin-top: 3px;">فروشگاه سیستم‌های امنیتی و نظارت تصویری مهرگان</div>
-          </div>
-          <div style="text-align: left; font-size: 11px; font-family: monospace;">
-            <div><strong>شماره فاکتور:</strong> ${inv.invoiceNumber}</div>
-            <div><strong>تاریخ سند:</strong> ${inv.dateJalali}</div>
-            <div><strong>رسید انبار ورود:</strong> ${inv.inventoryDocNumber || '-'}</div>
-          </div>
+      <div class="mrpt-doc">
+        ${buildPrintHeaderHtml({
+          companyName,
+          title: 'فاکتور رسمی خرید کالا و تجهیزات',
+          companyMeta: companyPhone ? `تلفن: ${companyPhone}` : undefined,
+          accentColor: '#1e3a8a',
+          metaRows: [
+            { label: 'شماره فاکتور', value: inv.invoiceNumber, mono: true },
+            { label: 'تاریخ سند', value: inv.dateJalali },
+            { label: 'رسید انبار', value: inv.inventoryDocNumber || '—', mono: true },
+            { label: 'واحد پول', value: currLabel },
+          ],
+        })}
+
+        <div class="mrpt-info-box">
+          <div><span class="mrpt-info-lbl">فروشنده / تأمین‌کننده:</span><strong>${escapePrintHtml(inv.supplierTitleFa)}</strong></div>
+          <div><span class="mrpt-info-lbl">انبار مقصد:</span><strong>${escapePrintHtml(inv.targetWarehouseTitleFa)}</strong></div>
+          <div><span class="mrpt-info-lbl">ارز و نرخ تسعیر:</span><strong class="mrpt-mono">${escapePrintHtml(inv.currency)} @ ${fmt(inv.exchangeRateToIrr)} ${escapePrintHtml(currLabel)}</strong></div>
+          <div><span class="mrpt-info-lbl">شماره فاکتور فروشنده:</span><strong class="mrpt-mono mrpt-ltr">${escapePrintHtml(inv.supplierInvoiceNumber || '—')}</strong></div>
         </div>
 
-        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px; margin-bottom: 12px; font-size: 11px;">
-          <div><strong>فروشنده / تأمین‌کننده:</strong> ${inv.supplierTitleFa}</div>
-          <div><strong>انبار مقصد:</strong> ${inv.targetWarehouseTitleFa}</div>
-          <div><strong>ارز و نرخ تسعیر:</strong> ${inv.currency} @ ${inv.exchangeRateToIrr.toLocaleString()} ریال</div>
-          <div><strong>شماره فاکتور فروشنده:</strong> ${inv.supplierInvoiceNumber || '-'}</div>
-        </div>
-
-        <table style="width: 100%; border-collapse: collapse; font-size: 10px; margin-bottom: 12px;">
+        <table class="mrpt-table">
           <thead>
-            <tr style="background: #f1f5f9; font-weight: 800;">
-              <th style="border: 1px solid #cbd5e1; padding: 6px; text-align: center; width: 30px;">#</th>
-              <th style="border: 1px solid #cbd5e1; padding: 6px; text-align: right;">کد و شرح کالا</th>
-              <th style="border: 1px solid #cbd5e1; padding: 6px; text-align: center; width: 50px;">تعداد</th>
-              <th style="border: 1px solid #cbd5e1; padding: 6px; text-align: left;">قیمت واحد پایه (ریال)</th>
-              <th style="border: 1px solid #cbd5e1; padding: 6px; text-align: left;">سهم سربار واحد</th>
-              <th style="border: 1px solid #cbd5e1; padding: 6px; text-align: left;">بهای تمام‌شده واحد</th>
-              <th style="border: 1px solid #cbd5e1; padding: 6px; text-align: left;">جمع کل (ریال)</th>
+            <tr>
+              <th class="center" style="width:32px;">ردیف</th>
+              <th>کد و شرح کالا</th>
+              <th class="center" style="width:52px;">تعداد</th>
+              <th class="num" style="width:94px;">قیمت پایه (${escapePrintHtml(currLabel)})</th>
+              <th class="num" style="width:88px;">سربار واحد</th>
+              <th class="num" style="width:94px;">بهای تمام‌شده</th>
+              <th class="num" style="width:102px;">جمع کل (${escapePrintHtml(currLabel)})</th>
             </tr>
           </thead>
           <tbody>
-            ${inv.lines
-              .map(
-                (l, idx) => `
-              <tr>
-                <td style="border: 1px solid #cbd5e1; padding: 6px; text-align: center;">${idx + 1}</td>
-                <td style="border: 1px solid #cbd5e1; padding: 6px;">
-                  <strong>${l.itemTitleFa}</strong> (${l.itemCode})
-                  ${l.serialNumbers && l.serialNumbers.length > 0 ? `<br/><small style="color: #64748b;">سریال: ${l.serialNumbers.join(', ')}</small>` : ''}
-                </td>
-                <td style="border: 1px solid #cbd5e1; padding: 6px; text-align: center; font-weight: bold;">${l.quantity}</td>
-                <td style="border: 1px solid #cbd5e1; padding: 6px; text-align: left;">${l.unitPriceIrr.toLocaleString()}</td>
-                <td style="border: 1px solid #cbd5e1; padding: 6px; text-align: left; color: #4338ca;">+${l.allocatedLandedCostPerUnitIrr.toLocaleString()}</td>
-                <td style="border: 1px solid #cbd5e1; padding: 6px; text-align: left; font-weight: bold; color: #1e3a8a;">${l.finalLandedCostPerUnitIrr.toLocaleString()}</td>
-                <td style="border: 1px solid #cbd5e1; padding: 6px; text-align: left; font-weight: bold;">${(l.quantity * l.finalLandedCostPerUnitIrr).toLocaleString()}</td>
-              </tr>
-            `
-              )
-              .join('')}
+            ${rowsHtml || '<tr><td colspan="7" class="center mrpt-muted">ردیفی ثبت نشده است.</td></tr>'}
           </tbody>
         </table>
 
-        <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px; font-size: 11px; line-height: 1.8;">
-          <div style="display: flex; justify-content: space-between;">
-            <span>ارزش خالص اقلام:</span>
-            <strong>${inv.subtotalNetItemsIrr.toLocaleString()} ریال (${(inv.subtotalNetItemsIrr / 10).toLocaleString()} تومان)</strong>
+        <div class="mrpt-summary-box">
+          <div class="mrpt-summary-row">
+            <span>ارزش خالص اقلام خریداری‌شده:</span>
+            <strong class="mrpt-mono">${fmt(inv.subtotalNetItemsIrr)} ${escapePrintHtml(currLabel)}</strong>
           </div>
-          <div style="display: flex; justify-content: space-between; color: #4338ca;">
+          <div class="mrpt-summary-row" style="color:#4338ca;">
             <span>مجموع هزینه‌های سربار تخصیص‌یافته:</span>
-            <strong>+${inv.landedCosts.totalLandedCostsIrr.toLocaleString()} ریال</strong>
+            <strong class="mrpt-mono">+${fmt(inv.landedCosts.totalLandedCostsIrr)} ${escapePrintHtml(currLabel)}</strong>
           </div>
-          <div style="display: flex; justify-content: space-between; border-top: 1px dashed #cbd5e1; padding-top: 4px; font-size: 12px; font-weight: 900; color: #1e3a8a;">
+          <div class="mrpt-summary-row total" style="color:#1e3a8a;">
             <span>بهای تمام‌شده کل محموله وارده به انبار:</span>
-            <span>${inv.totalInventoryValuationIrr.toLocaleString()} ریال (${(inv.totalInventoryValuationIrr / 10).toLocaleString()} تومان)</span>
+            <span class="mrpt-mono">${fmt(inv.totalInventoryValuationIrr)} ${escapePrintHtml(currLabel)}</span>
           </div>
-          <div style="display: flex; justify-content: space-between; color: #b45309; font-weight: bold;">
+          <div class="mrpt-summary-row" style="color:#b45309; font-weight:700;">
             <span>مانده بدهی به تأمین‌کننده:</span>
-            <span>${inv.remainingDebtIrr.toLocaleString()} ریال</span>
+            <span class="mrpt-mono">${fmt(inv.remainingDebtIrr)} ${escapePrintHtml(currLabel)}</span>
           </div>
         </div>
 
-        <div style="display: flex; justify-content: space-between; margin-top: 30px; font-size: 11px; text-align: center;">
-          <div style="width: 45%; border: 1px dashed #94a3b8; padding: 10px; border-radius: 6px;">
-            امضا و تایید مسئول انبار<br/><br/><br/>
-          </div>
-          <div style="width: 45%; border: 1px dashed #94a3b8; padding: 10px; border-radius: 6px;">
-            امضا و تایید مدیریت تدارکات و حسابداری<br/><br/><br/>
-          </div>
-        </div>
+        ${buildPrintSignaturesHtml([
+          { title: 'امضا و تأیید مسئول انبار' },
+          { title: 'امضا و تأیید مدیریت تدارکات و حسابداری' },
+        ])}
+        ${buildPrintFooterHtml()}
       </div>
     `;
 
@@ -1579,6 +2046,7 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
 
   return (
     <div className="space-y-6 text-slate-900 dark:text-slate-100">
+      <ReturnToPartyBanner actions={['PURCHASE']} onNavigateTab={onNavigateTab} />
       {/* Top Header & Command Dashboard Banner */}
       <Card variant="default" padding="lg" className="bg-gradient-to-br from-slate-900 via-slate-800 to-blue-950 text-white border-slate-800 shadow-md">
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-700/80 pb-5">
@@ -2288,7 +2756,16 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
 
       {/* TAB 4: CREATE / EDIT PURCHASE INVOICE FORM */}
       {activeTab === 'CREATE_INVOICE' && (
-        <form onSubmit={handleSubmitInvoice} className="space-y-6">
+        <form onSubmit={handleSubmitInvoice} className="space-y-4">
+          <InvoiceTabsBar
+            tabs={purchaseTabChips}
+            activeTabId={activePurchaseTabId}
+            onSelectTab={handleSelectPurchaseTab}
+            onCreateTab={handleCreatePurchaseTab}
+            onCloseTab={handleClosePurchaseTab}
+            accent="blue"
+            newTabLabel="فاکتور خرید جدید"
+          />
           <Card variant="default" padding="md" className="space-y-6">
             <div className="flex flex-wrap items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-4 gap-3">
               <div className="flex items-center gap-2.5">
@@ -2298,11 +2775,13 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
                 <div>
                   <h3 className="text-sm font-black text-slate-900 dark:text-slate-100">
                     {editingInvoiceNumber
-                      ? `ویرایش و اصلاح فاکتور خرید [${editingInvoiceNumber}]`
+                      ? `ویرایش و اصلاح فاکتور خرید [${editingInvoiceNumber}] — مورخ ${formDateJalali || '—'}`
                       : 'ثبت فاکتور قطعی خرید و صدور خودکار رسید انبار'}
                   </h3>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    تولید سند حسابداری دوبل، ورود قطعی کالا به کاردکس انبار و ثبت مطالبات تأمین‌کننده
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
+                    {editingInvoiceNumber
+                      ? `تاریخ فاکتور: ${formDateJalali || '—'} | سررسید: ${formDueDateJalali || '—'} — تمام اقلام، هزینه‌های جانبی و چک‌های مرتبط بارگذاری شدند.`
+                      : 'تولید سند حسابداری دوبل، ورود قطعی کالا به کاردکس انبار و ثبت مطالبات تأمین‌کننده'}
                   </p>
                 </div>
               </div>
@@ -2319,6 +2798,10 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
                     انصراف از ویرایش
                   </Button>
                 )}
+                <span className="hidden sm:inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[10px] font-bold text-slate-600 dark:text-slate-300">
+                  <kbd className="font-mono">F2</kbd>
+                  <span>جستجوی سریع کالا</span>
+                </span>
                 <Badge variant="primary" size="sm" className="font-mono">
                   Inventory & Accounting Sync
                 </Badge>
@@ -2371,6 +2854,64 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
                     />
                   </div>
                 </div>
+                {(() => {
+                  const sup = suppliers.find((s) => s.id === formSupplierId);
+                  if (!sup) return null;
+                  const netBal = Number(sup.transactionsSummary?.netBalanceIrr || 0);
+                  const lastPur = (foundationData.purchaseInvoices || [])
+                    .filter((inv) => inv.supplierId === sup.id && inv.status !== 'CANCELLED')
+                    .sort((a, b) => (b.dateJalali || '').localeCompare(a.dateJalali || '') || b.id - a.id)[0];
+                  return (
+                    <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/80 dark:border-slate-700/80 bg-white/80 dark:bg-slate-900/60 px-2.5 py-1.5 text-[10px] tabular-nums">
+                      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-slate-600 dark:text-slate-300">
+                        <span>
+                          مانده:{' '}
+                          <strong
+                            className={
+                              netBal < 0
+                                ? 'text-rose-600 dark:text-rose-400'
+                                : netBal > 0
+                                ? 'text-emerald-600 dark:text-emerald-400'
+                                : 'text-slate-700 dark:text-slate-200'
+                            }
+                          >
+                            {netBal === 0
+                              ? 'تسویه'
+                              : `${formatIrrDisplay(Math.abs(netBal), displayCurrency)} ${netBal < 0 ? 'بد' : 'بس'}`}
+                          </strong>
+                        </span>
+                        {lastPur && (
+                          <span className="text-slate-500 dark:text-slate-400">
+                            آخرین خرید: <strong className="text-slate-700 dark:text-slate-200">{lastPur.dateJalali}</strong> ({formatIrrDisplay(lastPur.totalInvoicePayableToSupplierIrr, displayCurrency)})
+                          </span>
+                        )}
+                      </div>
+                      {onNavigateTab && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onNavigateTab('PARTIES');
+                            window.setTimeout(() => {
+                              window.dispatchEvent(
+                                new CustomEvent(OPEN_PARTY_PROFILE_EVENT, {
+                                  detail: {
+                                    sourceTab: 'PARTIES',
+                                    partyId: sup.id,
+                                    partyNameFa: sup.fullName,
+                                    timestamp: Date.now(),
+                                  },
+                                })
+                              );
+                            }, 80);
+                          }}
+                          className="font-bold text-teal-700 dark:text-teal-300 hover:underline cursor-pointer shrink-0"
+                        >
+                          مشاهده حساب ←
+                        </button>
+                      )}
+                    </div>
+                  );
+                })()}
               </div>
 
               <div className="min-w-0 space-y-1.5 bg-slate-50/80 dark:bg-slate-800/40 p-3.5 rounded-2xl border border-slate-200 dark:border-slate-700">
@@ -2422,20 +2963,16 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
               </div>
 
               <div className="grid grid-cols-2 gap-2">
-                <Input
+                <JalaliDatePicker
                   label="تاریخ ثبت فاکتور:"
-                  type="text"
                   value={formDateJalali}
-                  onChange={(e) => setFormDateJalali(e.target.value)}
-                  className="font-mono text-xs"
+                  onChange={setFormDateJalali}
                   required
                 />
-                <Input
+                <JalaliDatePicker
                   label="تاریخ سررسید تسویه:"
-                  type="text"
                   value={formDueDateJalali}
-                  onChange={(e) => setFormDueDateJalali(e.target.value)}
-                  className="font-mono text-xs"
+                  onChange={setFormDueDateJalali}
                   required
                 />
               </div>
@@ -2734,7 +3271,9 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
                           key={item.id}
                           type="button"
                           onClick={() => handleQuickAddPurchaseItem(item)}
+                          onContextMenu={(e) => openItemPriceHistoryMenu(e, item.id)}
                           onMouseEnter={() => setPurchaseItemHighlightIdx(idx)}
+                          title="کلیک چپ: افزودن | راست‌کلیک: سابقه خرید و ۳ فروش آخر"
                           className={`w-full text-right px-3.5 py-2 flex items-center justify-between gap-3 transition-colors cursor-pointer ${
                             isHighlighted
                               ? 'bg-blue-50 dark:bg-blue-950/50 border-r-4 border-blue-600'
@@ -2832,7 +3371,13 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
                       : 0;
 
                     return (
-                      <div key={idx} className="p-3 hover:bg-slate-50/50 dark:hover:bg-slate-800/30 transition-colors space-y-2.5 text-xs">
+                      <div
+                        key={idx}
+                        onContextMenu={(e) => {
+                          if (selectedItem) openItemPriceHistoryMenu(e, selectedItem.id);
+                        }}
+                        className="p-3 hover:bg-slate-50/50 dark:hover:bg-slate-800/30 transition-colors space-y-2.5 text-xs"
+                      >
                         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5 items-center">
                           {/* Row Number */}
                           <div className="lg:col-span-1 flex items-center justify-between lg:justify-center gap-2">
@@ -4290,6 +4835,14 @@ export function PurchasesManagementView({ foundationData, onRefresh }: Purchases
           {renderSupplierDebtCard(hoveredDebtPopup.party)}
         </div>
       )}
+      <ItemPriceHistoryContextMenu
+        menu={priceHistoryMenu}
+        onClose={() => setPriceHistoryMenu(null)}
+        items={foundationData.items || []}
+        salesInvoices={foundationData.salesInvoices || []}
+        purchaseInvoices={invoices}
+        displayCurrency={displayCurrency}
+      />
     </div>
   );
 }

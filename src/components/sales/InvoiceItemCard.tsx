@@ -36,6 +36,7 @@ export interface InvoiceItemCardProps {
   onOpenSerialPicker?: (index: number) => void;
   lastCustomerPrice?: { unitPriceIrr: number; dateJalali: string; invoiceNumber: string } | null;
   onApplyLastCustomerPrice?: (index: number, unitPriceIrr: number) => void;
+  onItemContextMenu?: (e: React.MouseEvent, itemId: number) => void;
 }
 
 export const InvoiceItemCard: React.FC<InvoiceItemCardProps> = ({
@@ -50,6 +51,7 @@ export const InvoiceItemCard: React.FC<InvoiceItemCardProps> = ({
   onOpenSerialPicker,
   lastCustomerPrice = null,
   onApplyLastCustomerPrice,
+  onItemContextMenu,
 }) => {
   const currLabel = getCurrencyLabel(displayCurrency);
   const lineNetIrr = (line.unitPriceIrr - line.discountIrr) * line.quantity + line.vatAmountIrr;
@@ -64,7 +66,14 @@ export const InvoiceItemCard: React.FC<InvoiceItemCardProps> = ({
   void displayAmountToIrr;
 
   return (
-    <div className="bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-2xl p-4 space-y-3.5 shadow-2xs transition-all hover:border-slate-300 dark:hover:border-slate-700">
+    <div
+      onContextMenu={
+        onItemContextMenu && line.itemId > 0
+          ? (e) => onItemContextMenu(e, line.itemId)
+          : undefined
+      }
+      className="bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-2xl p-4 space-y-3.5 shadow-2xs transition-all hover:border-slate-300 dark:hover:border-slate-700"
+    >
       {/* Top Row: Index Badge, Title, Code, and Delete Button */}
       <div className="flex items-start justify-between gap-2.5">
         <div className="flex items-start gap-2.5 min-w-0">

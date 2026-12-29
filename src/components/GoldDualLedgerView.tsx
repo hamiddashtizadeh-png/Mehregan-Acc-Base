@@ -25,7 +25,14 @@ import {
   GoldDualLedgerItem,
   GoldColleagueTrade,
 } from '../types/foundation';
-import { printHtmlContent } from '../utils/printUtils';
+import {
+  printHtmlContent,
+  escapePrintHtml,
+  buildPrintHeaderHtml,
+  buildPrintSignaturesHtml,
+  buildPrintFooterHtml,
+} from '../utils/printUtils';
+import { getDisplayCurrencyMode, getCurrencyLabel, irrToDisplayAmount } from '../utils/currencyUtils';
 import { GoldColleagueTradeModal } from './GoldColleagueTradeModal';
 import { PriceInput } from './PriceInput';
 import { CollapsibleReportSummary } from './ui';
@@ -204,86 +211,94 @@ export const GoldDualLedgerView: React.FC<GoldDualLedgerViewProps> = ({
   const handlePrint = async () => {
     if (!ledgerData) return;
     const { party, summary, ledgerItems } = ledgerData;
+    const displayCurrency = getDisplayCurrencyMode(foundationData.settings);
+    const currLabel = getCurrencyLabel(displayCurrency);
+    const fmt = (irr: number) => irrToDisplayAmount(irr, displayCurrency).toLocaleString('fa-IR');
+    const companyName = foundationData.settings?.companyName || 'سامانه حسابداری مهرگان';
+    const companyPhone = foundationData.settings?.phone || '';
 
     const rowsHtml = ledgerItems
       .map(
-        (i) => `
-      <tr style="border-bottom: 1px solid #e2e8f0; font-size: 11px;">
-        <td style="padding: 6px; text-align: center;">${i.id}</td>
-        <td style="padding: 6px; text-align: center;">${i.dateJalali}</td>
-        <td style="padding: 6px; text-align: center; font-family: monospace;">${i.refNumber}</td>
-        <td style="padding: 6px; font-weight: bold;">${i.titleFa}</td>
-        <td style="padding: 6px; text-align: left; font-family: monospace; color: #059669;">${i.goldInGrams > 0 ? i.goldInGrams.toFixed(3) : '—'}</td>
-        <td style="padding: 6px; text-align: left; font-family: monospace; color: #d97706;">${i.goldOutGrams > 0 ? i.goldOutGrams.toFixed(3) : '—'}</td>
-        <td style="padding: 6px; text-align: left; font-family: monospace; font-weight: bold; background: #fffbeb;">${i.runningGoldBalanceGrams.toFixed(3)}</td>
-        <td style="padding: 6px; text-align: left; font-family: monospace;">${i.debitIrr > 0 ? (i.debitIrr / 10).toLocaleString('fa-IR') : '—'}</td>
-        <td style="padding: 6px; text-align: left; font-family: monospace;">${i.creditIrr > 0 ? (i.creditIrr / 10).toLocaleString('fa-IR') : '—'}</td>
-        <td style="padding: 6px; text-align: left; font-family: monospace; font-weight: bold; background: #f0fdf4;">${(i.runningRialBalanceIrr / 10).toLocaleString('fa-IR')}</td>
-      </tr>
-    `
+        (i, idx) => `
+          <tr>
+            <td class="center mrpt-mono">${(idx + 1).toLocaleString('fa-IR')}</td>
+            <td class="center mrpt-mono">${escapePrintHtml(i.dateJalali)}</td>
+            <td class="center mrpt-mono mrpt-ltr">${escapePrintHtml(i.refNumber || '—')}</td>
+            <td><strong>${escapePrintHtml(i.titleFa)}</strong></td>
+            <td class="num mrpt-mono mrpt-in">${i.goldInGrams > 0 ? i.goldInGrams.toFixed(3) : '—'}</td>
+            <td class="num mrpt-mono" style="color:#b45309; font-weight:700;">${i.goldOutGrams > 0 ? i.goldOutGrams.toFixed(3) : '—'}</td>
+            <td class="num mrpt-mono" style="font-weight:800; background:#fffbeb;">${i.runningGoldBalanceGrams.toFixed(3)}</td>
+            <td class="num mrpt-mono mrpt-out">${i.debitIrr > 0 ? fmt(i.debitIrr) : '—'}</td>
+            <td class="num mrpt-mono mrpt-in">${i.creditIrr > 0 ? fmt(i.creditIrr) : '—'}</td>
+            <td class="num mrpt-mono mrpt-bal" style="background:#f0fdf4;">${fmt(i.runningRialBalanceIrr)}</td>
+          </tr>
+        `
       )
       .join('');
 
     const html = `
-      <div style="font-family: 'Vazirmatn', sans-serif; direction: rtl; padding: 20px; color: #1e293b;">
-        <div style="border-bottom: 2px solid #d97706; padding-bottom: 12px; margin-bottom: 16px; display: flex; justify-content: space-between; align-items: center;">
-          <div>
-            <h1 style="font-size: 16px; margin: 0; color: #78350f;">صورت وضعیت دوگانه طلا و ریال (کاردکس زرگری همکاران)</h1>
-            <p style="font-size: 11px; margin: 4px 0 0; color: #64748b;">${foundationData.settings.companyName} | اتحادیه صنف طلا، جواهر و نقره</p>
+      <div class="mrpt-doc">
+        ${buildPrintHeaderHtml({
+          companyName,
+          title: 'صورت وضعیت دوگانه طلا و وجه نقد (کاردکس زرگری همکاران)',
+          subtitle: 'اتحادیه صنف طلا، جواهر و نقره',
+          companyMeta: companyPhone ? `تلفن: ${companyPhone}` : undefined,
+          accentColor: '#b45309',
+          metaRows: [
+            { label: 'تاریخ چاپ', value: new Date().toLocaleDateString('fa-IR') },
+            { label: 'واحد پول', value: currLabel },
+            { label: 'تعداد ردیف', value: `${ledgerItems.length.toLocaleString('fa-IR')} سند` },
+          ],
+        })}
+
+        <div class="mrpt-info-box cols-3">
+          <div><span class="mrpt-info-lbl">طرف حساب / همکار:</span><strong>${escapePrintHtml(party.fullName)}</strong> <span class="mrpt-mono mrpt-muted">(${escapePrintHtml(party.partyCode)})</span></div>
+          <div><span class="mrpt-info-lbl">شماره همراه:</span><strong class="mrpt-mono mrpt-ltr">${escapePrintHtml(party.mobile || '—')}</strong></div>
+          <div><span class="mrpt-info-lbl">عیار مبنا:</span><strong>۷۵۰ (۱۸ عیار)</strong></div>
+        </div>
+
+        <div class="mrpt-kpis">
+          <div class="mrpt-kpi tone-amber">
+            <div class="mrpt-kpi-lbl">مانده نهایی طلا ۷۵۰</div>
+            <div class="mrpt-kpi-val">${summary.goldBalanceGrams.toFixed(3)} <span class="mrpt-muted">گرم</span></div>
+            <div class="mrpt-kpi-sub">${escapePrintHtml(summary.goldBalanceStatusFa)}</div>
           </div>
-          <div style="text-align: left; font-size: 11px;">
-            <p style="margin: 0;">تاریخ چاپ: ${new Date().toLocaleDateString('fa-IR')}</p>
+          <div class="mrpt-kpi tone-emerald">
+            <div class="mrpt-kpi-lbl">مانده نهایی دفتری</div>
+            <div class="mrpt-kpi-val">${fmt(summary.netBalanceToman * 10)} <span class="mrpt-muted">${escapePrintHtml(currLabel)}</span></div>
+            <div class="mrpt-kpi-sub">${escapePrintHtml(summary.rialBalanceStatusFa)}</div>
           </div>
         </div>
 
-        <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px; margin-bottom: 16px; display: flex; justify-content: space-between;">
-          <div>
-            <span style="font-size: 11px; color: #64748b;">طرف حساب / همکار:</span>
-            <strong style="font-size: 13px; display: block; margin-top: 2px;">${party.fullName} (${party.partyCode})</strong>
-            <span style="font-size: 10px; color: #64748b;">موبایل: ${party.mobile || '—'}</span>
-          </div>
-          <div style="display: flex; gap: 20px;">
-            <div style="background: #fffbeb; border: 1px solid #fde68a; border-radius: 6px; padding: 8px 12px; text-align: center;">
-              <span style="font-size: 10px; color: #92400e; display: block;">🪙 مانده نهایی طلا ۷۵۰:</span>
-              <strong style="font-size: 14px; color: #78350f; font-family: monospace;">${summary.goldBalanceGrams.toFixed(3)} گرم</strong>
-              <small style="display: block; font-size: 9px; color: #92400e;">(${summary.goldBalanceStatusFa})</small>
-            </div>
-            <div style="background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 6px; padding: 8px 12px; text-align: center;">
-              <span style="font-size: 10px; color: #166534; display: block;">💵 مانده نهایی دفتری:</span>
-              <strong style="font-size: 14px; color: #14532d; font-family: monospace;">${summary.netBalanceToman.toLocaleString('fa-IR')} تومان</strong>
-              <small style="display: block; font-size: 9px; color: #166534;">(${summary.rialBalanceStatusFa})</small>
-            </div>
-          </div>
-        </div>
-
-        <table style="width: 100%; border-collapse: collapse; margin-bottom: 20px;">
+        <table class="mrpt-table">
           <thead>
-            <tr style="background: #f1f5f9; border-bottom: 2px solid #cbd5e1; font-size: 10px; font-weight: bold;">
-              <th style="padding: 8px 4px;">ردیف</th>
-              <th style="padding: 8px 4px;">تاریخ</th>
-              <th style="padding: 8px 4px;">شماره مرجع</th>
-              <th style="padding: 8px 4px;">شرح سند</th>
-              <th style="padding: 8px 4px; color: #059669;">ورودی طلا (گرم)</th>
-              <th style="padding: 8px 4px; color: #d97706;">خروجی طلا (گرم)</th>
-              <th style="padding: 8px 4px; background: #fef3c7;">مانده طلا (گرم)</th>
-              <th style="padding: 8px 4px;">بدهکار (تومان)</th>
-              <th style="padding: 8px 4px;">بستانکار (تومان)</th>
-              <th style="padding: 8px 4px; background: #dcfce7;">مانده (تومان)</th>
+            <tr>
+              <th class="center" style="width:30px;">ردیف</th>
+              <th class="center" style="width:68px;">تاریخ</th>
+              <th class="center" style="width:68px;">مرجع</th>
+              <th>شرح سند</th>
+              <th class="num" style="width:66px;">ورود طلا (گرم)</th>
+              <th class="num" style="width:66px;">خروج طلا (گرم)</th>
+              <th class="num" style="width:70px;">مانده طلا</th>
+              <th class="num" style="width:78px;">بدهکار (${escapePrintHtml(currLabel)})</th>
+              <th class="num" style="width:78px;">بستانکار (${escapePrintHtml(currLabel)})</th>
+              <th class="num" style="width:82px;">مانده (${escapePrintHtml(currLabel)})</th>
             </tr>
           </thead>
           <tbody>
-            ${rowsHtml}
+            ${rowsHtml || '<tr><td colspan="10" class="center mrpt-muted" style="padding:16px;">هیچ گردش حسابی ثبت نشده است.</td></tr>'}
           </tbody>
         </table>
 
-        <div style="margin-top: 40px; display: flex; justify-content: space-between; font-size: 11px; padding: 0 40px;">
-          <div style="text-align: center;">امضاء و مهر فروشگاه</div>
-          <div style="text-align: center;">امضاء طرف حساب / همکار</div>
-        </div>
+        ${buildPrintSignaturesHtml([
+          { title: 'امضاء و مهر فروشگاه' },
+          { title: 'امضاء طرف حساب / همکار' },
+        ])}
+        ${buildPrintFooterHtml()}
       </div>
     `;
 
-    await printHtmlContent({ title: 'صورت‌حساب طلا و ریال', bodyHtml: html });
+    await printHtmlContent({ title: `صورت‌حساب دوگانه طلا - ${party.fullName}`, bodyHtml: html });
   };
 
   const selectedParty = parties.find((p) => p.id === selectedPartyId);

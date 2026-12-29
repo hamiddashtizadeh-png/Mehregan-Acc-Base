@@ -26,12 +26,28 @@ import {
   ChevronUp,
   ClipboardList,
   UserCog,
+  Receipt,
+  WalletCards,
+  HandCoins,
+  Bot,
+  TrendingUp,
+  Star,
+  Pin,
+  PinOff,
+  ExternalLink,
   LucideIcon,
 } from 'lucide-react';
 import { WorkspaceTab, NavItemConfig } from './types';
 import { FoundationDataResponse, resolveIndustryUiLabels } from '../../types/foundation';
 import { useTheme } from '../../contexts/ThemeContext';
 import { REPORT_CATEGORIES, ReportCategoryKey } from '../ReportsHubView';
+import {
+  FAVORITES_CHANGED_EVENT,
+  FavoriteMenuId,
+  dispatchFavoriteToast,
+  loadFavoriteMenus,
+  toggleFavoriteMenu,
+} from '../../utils/favoriteMenus';
 
 interface SidebarProps {
   activeTab: WorkspaceTab;
@@ -65,6 +81,18 @@ const NAV_ITEM_VISUALS: Partial<Record<WorkspaceTab, NavVisualStyle>> = {
     activeIconWrap: 'bg-sky-600 text-white dark:bg-sky-500 dark:text-white',
     activeButton:
       'bg-white dark:bg-slate-900 text-sky-950 dark:text-white border-sky-300 dark:border-sky-700 shadow-xs',
+  },
+  SMART_AGENT: {
+    idleIconWrap: 'bg-teal-100 text-teal-600 dark:bg-teal-900/50 dark:text-teal-300',
+    activeIconWrap: 'bg-teal-600 text-white dark:bg-teal-500 dark:text-white',
+    activeButton:
+      'bg-white dark:bg-slate-900 text-teal-950 dark:text-white border-teal-300 dark:border-teal-700 shadow-xs',
+  },
+  SALES_PERFORMANCE: {
+    idleIconWrap: 'bg-cyan-100 text-cyan-600 dark:bg-cyan-900/50 dark:text-cyan-300',
+    activeIconWrap: 'bg-cyan-600 text-white dark:bg-cyan-500 dark:text-white',
+    activeButton:
+      'bg-white dark:bg-slate-900 text-cyan-950 dark:text-white border-cyan-300 dark:border-cyan-700 shadow-xs',
   },
   INSTALLATION: {
     idleIconWrap: 'bg-cyan-100 text-cyan-600 dark:bg-cyan-900/50 dark:text-cyan-300',
@@ -107,6 +135,30 @@ const NAV_ITEM_VISUALS: Partial<Record<WorkspaceTab, NavVisualStyle>> = {
     activeIconWrap: 'bg-amber-600 text-white dark:bg-amber-500 dark:text-white',
     activeButton:
       'bg-white dark:bg-slate-900 text-amber-950 dark:text-white border-amber-300 dark:border-amber-700 shadow-xs',
+  },
+  EXPENSES_INCOMES: {
+    idleIconWrap: 'bg-rose-100 text-rose-600 dark:bg-rose-900/50 dark:text-rose-300',
+    activeIconWrap: 'bg-rose-600 text-white dark:bg-rose-500 dark:text-white',
+    activeButton:
+      'bg-white dark:bg-slate-900 text-rose-950 dark:text-white border-rose-300 dark:border-rose-700 shadow-xs',
+  },
+  BANKS_CASH_REPORT: {
+    idleIconWrap: 'bg-sky-100 text-sky-600 dark:bg-sky-900/50 dark:text-sky-300',
+    activeIconWrap: 'bg-sky-600 text-white dark:bg-sky-500 dark:text-white',
+    activeButton:
+      'bg-white dark:bg-slate-900 text-sky-950 dark:text-white border-sky-300 dark:border-sky-700 shadow-xs',
+  },
+  LOANS: {
+    idleIconWrap: 'bg-violet-100 text-violet-600 dark:bg-violet-900/50 dark:text-violet-300',
+    activeIconWrap: 'bg-violet-600 text-white dark:bg-violet-500 dark:text-white',
+    activeButton:
+      'bg-white dark:bg-slate-900 text-violet-950 dark:text-white border-violet-300 dark:border-violet-700 shadow-xs',
+  },
+  SHAREHOLDERS: {
+    idleIconWrap: 'bg-indigo-100 text-indigo-600 dark:bg-indigo-900/50 dark:text-indigo-300',
+    activeIconWrap: 'bg-indigo-600 text-white dark:bg-indigo-500 dark:text-white',
+    activeButton:
+      'bg-white dark:bg-slate-900 text-indigo-950 dark:text-white border-indigo-300 dark:border-indigo-700 shadow-xs',
   },
   ACCOUNTING: {
     idleIconWrap: 'bg-orange-100 text-orange-600 dark:bg-orange-900/50 dark:text-orange-300',
@@ -282,6 +334,92 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const [reportsMenuOpen, setReportsMenuOpen] = React.useState<boolean>(false);
 
   const activeUser = foundationData?.activeUser;
+
+  // Favorite daily menus state & right-click context menu
+  const [favoriteIds, setFavoriteIds] = React.useState<FavoriteMenuId[]>(() =>
+    loadFavoriteMenus(activeUser?.id),
+  );
+  const [ctxMenu, setCtxMenu] = React.useState<{
+    x: number;
+    y: number;
+    id: FavoriteMenuId;
+    titleFa: string;
+    tab?: WorkspaceTab;
+    reportCategory?: ReportCategoryKey;
+  } | null>(null);
+  const [sidebarToast, setSidebarToast] = React.useState<{
+    messageFa: string;
+    added: boolean;
+  } | null>(null);
+  const sidebarToastTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  React.useEffect(() => {
+    setFavoriteIds(loadFavoriteMenus(activeUser?.id));
+    const syncFavorites = () => setFavoriteIds(loadFavoriteMenus(activeUser?.id));
+    window.addEventListener(FAVORITES_CHANGED_EVENT, syncFavorites);
+    return () => window.removeEventListener(FAVORITES_CHANGED_EVENT, syncFavorites);
+  }, [activeUser?.id]);
+
+  React.useEffect(() => {
+    if (!ctxMenu) return;
+    const closeMenu = () => setCtxMenu(null);
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setCtxMenu(null);
+    };
+    window.addEventListener('click', closeMenu);
+    window.addEventListener('scroll', closeMenu, true);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('click', closeMenu);
+      window.removeEventListener('scroll', closeMenu, true);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [ctxMenu]);
+
+  React.useEffect(() => {
+    return () => {
+      if (sidebarToastTimerRef.current) clearTimeout(sidebarToastTimerRef.current);
+    };
+  }, []);
+
+  const openSidebarContextMenu = React.useCallback(
+    (
+      e: React.MouseEvent,
+      payload: {
+        id: FavoriteMenuId;
+        titleFa: string;
+        tab?: WorkspaceTab;
+        reportCategory?: ReportCategoryKey;
+      },
+    ) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const menuW = 244;
+      const menuH = 148;
+      const x = Math.max(8, Math.min(e.clientX, window.innerWidth - menuW - 8));
+      const y = Math.max(8, Math.min(e.clientY, window.innerHeight - menuH - 8));
+      setCtxMenu({ x, y, ...payload });
+    },
+    [],
+  );
+
+  const handleToggleFavoriteFromSidebar = React.useCallback(
+    (id: FavoriteMenuId, titleFa: string) => {
+      const { ids, added } = toggleFavoriteMenu(id, activeUser?.id);
+      setFavoriteIds(ids);
+      const messageFa = added
+        ? `«${titleFa}» به کارهای پرتکرار داشبورد اضافه شد`
+        : `«${titleFa}» از کارهای پرتکرار داشبورد حذف شد`;
+      dispatchFavoriteToast(messageFa, added);
+      if (activeTab !== 'DASHBOARD') {
+        setSidebarToast({ messageFa, added });
+        if (sidebarToastTimerRef.current) clearTimeout(sidebarToastTimerRef.current);
+        sidebarToastTimerRef.current = setTimeout(() => setSidebarToast(null), 2600);
+      }
+      setCtxMenu(null);
+    },
+    [activeUser?.id, activeTab],
+  );
   const industryProfile = foundationData?.industryProfile;
   const profileCode = industryProfile?.code || 'CCTV_SECURITY';
   const features = industryProfile?.features || {
@@ -395,6 +533,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
       group: 'CORE',
       visible: true,
     },
+    {
+      id: 'SMART_AGENT',
+      titleFa: 'ایجنت هوشمند',
+      shortTitleFa: 'ایجنت',
+      icon: Bot,
+      group: 'CORE',
+      visible: true,
+      badgeFa: 'جدید',
+    },
   ];
 
   const primaryModuleItem = industryItemLookup[defaultPrimaryTabId];
@@ -433,6 +580,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
           icon: ShoppingCart,
           group: 'COMMERCE',
           visible: effectivePrimaryTabId !== 'SALES',
+        },
+        {
+          id: 'SALES_PERFORMANCE',
+          titleFa: 'عملکرد کاربران و فروش',
+          shortTitleFa: 'عملکرد فروش',
+          icon: TrendingUp,
+          group: 'COMMERCE',
+          visible: !activeUser?.assignedRoles?.includes('GUEST'),
         },
         {
           id: 'MEHREGAN_DEDICATED_INVOICE',
@@ -477,6 +632,38 @@ export const Sidebar: React.FC<SidebarProps> = ({
           titleFa: uiLabels.treasuryTabTitleFa || 'خزانه‌داری و چک‌ها',
           shortTitleFa: 'خزانه',
           icon: Landmark,
+          group: 'FINANCE',
+          visible: true,
+        },
+        {
+          id: 'BANKS_CASH_REPORT',
+          titleFa: 'موجودی بانک‌ها و صندوق‌ها',
+          shortTitleFa: 'بانک و صندوق',
+          icon: WalletCards,
+          group: 'FINANCE',
+          visible: true,
+        },
+        {
+          id: 'EXPENSES_INCOMES',
+          titleFa: 'ثبت هزینه و درآمد',
+          shortTitleFa: 'هزینه و درآمد',
+          icon: Receipt,
+          group: 'FINANCE',
+          visible: true,
+        },
+        {
+          id: 'LOANS',
+          titleFa: 'مدیریت وام‌ها و اقساط',
+          shortTitleFa: 'وام‌ها',
+          icon: HandCoins,
+          group: 'FINANCE',
+          visible: true,
+        },
+        {
+          id: 'SHAREHOLDERS',
+          titleFa: 'سهامداران و سود ماهانه',
+          shortTitleFa: 'سهامداران',
+          icon: PieChart,
           group: 'FINANCE',
           visible: true,
         },
@@ -701,12 +888,25 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     const isActive = activeTab === item.id;
                     const isPrimaryModule = item.isPrimaryModule || item.id === effectivePrimaryTabId;
                     const visual = NAV_ITEM_VISUALS[item.id] || DEFAULT_ICON_STYLE;
+                    const isPinnedFavorite = favoriteIds.includes(item.id);
 
                     return (
                       <div key={item.id} className="relative group">
                         <button
                           type="button"
                           onClick={() => onNavigateTab(item.id)}
+                          onContextMenu={(e) =>
+                            openSidebarContextMenu(e, {
+                              id: item.id,
+                              titleFa: item.titleFa,
+                              tab: item.id,
+                            })
+                          }
+                          title={
+                            isPinnedFavorite
+                              ? `${item.titleFa} (سنجاق‌شده به داشبورد — راست‌کلیک برای مدیریت)`
+                              : `${item.titleFa} (راست‌کلیک برای افزودن به کارهای پرتکرار داشبورد)`
+                          }
                           className={`w-full flex items-center gap-2.5 px-2 py-1.5 rounded-xl text-xs transition-all cursor-pointer text-right border ${
                             isActive
                               ? `${visual.activeButton} font-black`
@@ -734,14 +934,22 @@ export const Sidebar: React.FC<SidebarProps> = ({
                               >
                                 {item.titleFa}
                               </span>
-                              {item.badgeFa && (
-                                <span
-                                  style={{ color: primaryThemeColor }}
-                                  className="text-[10px] font-extrabold shrink-0"
-                                >
-                                  {item.badgeFa}
-                                </span>
-                              )}
+                              <span className="flex items-center gap-1 shrink-0">
+                                {isPinnedFavorite && item.id !== 'DASHBOARD' && (
+                                  <Star
+                                    className="w-3 h-3 text-amber-500 fill-amber-400 shrink-0"
+                                    aria-label="سنجاق‌شده در کارهای پرتکرار داشبورد"
+                                  />
+                                )}
+                                {item.badgeFa && (
+                                  <span
+                                    style={{ color: primaryThemeColor }}
+                                    className="text-[10px] font-extrabold shrink-0"
+                                  >
+                                    {item.badgeFa}
+                                  </span>
+                                )}
+                              </span>
                             </div>
                           )}
                         </button>
@@ -840,6 +1048,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         const isReportActive =
                           activeTab === 'REPORTS_HUB' && activeReportCategory === cat.key;
                         const catColors = REPORT_CATEGORY_COLORS[cat.key];
+                        const reportFavId = `REPORT:${cat.key}` as FavoriteMenuId;
+                        const isReportPinned = favoriteIds.includes(reportFavId);
                         return (
                           <button
                             key={cat.key}
@@ -851,6 +1061,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
                                 onNavigateTab('REPORTS_HUB');
                               }
                             }}
+                            onContextMenu={(e) =>
+                              openSidebarContextMenu(e, {
+                                id: reportFavId,
+                                titleFa: `گزارش ${cat.shortTitleFa}`,
+                                reportCategory: cat.key,
+                              })
+                            }
+                            title={
+                              isReportPinned
+                                ? `گزارش ${cat.shortTitleFa} (سنجاق‌شده به داشبورد — راست‌کلیک برای مدیریت)`
+                                : `گزارش ${cat.shortTitleFa} (راست‌کلیک برای افزودن به کارهای پرتکرار داشبورد)`
+                            }
                             className={`w-full flex items-center gap-2.5 px-2 py-1.5 rounded-xl text-xs transition-all cursor-pointer text-right border ${
                               isReportActive
                                 ? 'bg-white dark:bg-slate-900 text-violet-950 dark:text-white font-black border-violet-300 dark:border-violet-700 shadow-xs'
@@ -864,7 +1086,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
                             >
                               <CatIcon className="w-3.5 h-3.5 stroke-[2.2]" />
                             </span>
-                            <span className="truncate">{cat.shortTitleFa}</span>
+                            <span className="truncate flex-1">{cat.shortTitleFa}</span>
+                            {isReportPinned && (
+                              <Star
+                                className="w-3 h-3 text-amber-500 fill-amber-400 shrink-0"
+                                aria-label="سنجاق‌شده در کارهای پرتکرار داشبورد"
+                              />
+                            )}
                           </button>
                         );
                       })}
@@ -956,6 +1184,102 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </button>
         )}
       </div>
+      {/* Floating Right-Click Context Menu */}
+      {ctxMenu && (
+        <div
+          dir="rtl"
+          role="menu"
+          onClick={(e) => e.stopPropagation()}
+          style={{ left: ctxMenu.x, top: ctxMenu.y }}
+          className="fav-menu-in fixed z-[120] w-[244px] rounded-2xl bg-white/95 dark:bg-stone-900/95 backdrop-blur-xl border border-amber-200/90 dark:border-amber-800/70 shadow-2xl shadow-amber-900/15 dark:shadow-black/50 p-1.5 text-xs"
+        >
+          <div className="px-2.5 py-1.5 border-b border-amber-100 dark:border-stone-800 mb-1 flex items-center justify-between gap-2">
+            <span className="font-black text-stone-900 dark:text-amber-50 truncate">
+              {ctxMenu.titleFa}
+            </span>
+            {favoriteIds.includes(ctxMenu.id) && (
+              <Star className="w-3.5 h-3.5 text-amber-500 fill-amber-400 shrink-0" />
+            )}
+          </div>
+
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              if (ctxMenu.reportCategory) {
+                if (onOpenReport) {
+                  onOpenReport(ctxMenu.reportCategory);
+                } else {
+                  onNavigateTab('REPORTS_HUB');
+                }
+              } else if (ctxMenu.tab) {
+                onNavigateTab(ctxMenu.tab);
+              }
+              setCtxMenu(null);
+            }}
+            className="w-full flex items-center gap-2 px-2.5 py-2 rounded-xl text-stone-700 dark:text-stone-200 hover:bg-amber-50 dark:hover:bg-stone-800 font-bold cursor-pointer transition-colors"
+          >
+            <ExternalLink className="w-3.5 h-3.5 text-orange-500 shrink-0" />
+            <span>باز کردن منو</span>
+          </button>
+
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => handleToggleFavoriteFromSidebar(ctxMenu.id, ctxMenu.titleFa)}
+            className={`w-full flex items-center gap-2 px-2.5 py-2 rounded-xl font-black cursor-pointer transition-colors ${
+              favoriteIds.includes(ctxMenu.id)
+                ? 'text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40'
+                : 'text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/40'
+            }`}
+          >
+            {favoriteIds.includes(ctxMenu.id) ? (
+              <>
+                <PinOff className="w-3.5 h-3.5 shrink-0" />
+                <span>حذف از کارهای پرتکرار داشبورد</span>
+              </>
+            ) : (
+              <>
+                <Pin className="w-3.5 h-3.5 shrink-0" />
+                <span>افزودن به کارهای پرتکرار داشبورد</span>
+              </>
+            )}
+          </button>
+
+          {activeTab !== 'DASHBOARD' && (
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                onNavigateTab('DASHBOARD');
+                setCtxMenu(null);
+              }}
+              className="w-full flex items-center gap-2 px-2.5 py-2 rounded-xl text-stone-600 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800 font-semibold cursor-pointer transition-colors"
+            >
+              <LayoutDashboard className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+              <span>رفتن به داشبورد</span>
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Non-blocking Toast Feedback when outside Dashboard */}
+      {sidebarToast && activeTab !== 'DASHBOARD' && (
+        <div
+          dir="rtl"
+          role="status"
+          className="fav-menu-in fixed bottom-5 left-1/2 -translate-x-1/2 z-[130] px-4 py-2.5 rounded-2xl shadow-2xl border backdrop-blur-md flex items-center gap-2 text-xs font-black bg-stone-900/95 text-amber-50 border-amber-500/40 dark:bg-amber-50/95 dark:text-stone-900 dark:border-amber-400"
+        >
+          <Star
+            className={`w-4 h-4 shrink-0 ${
+              sidebarToast.added
+                ? 'text-amber-400 fill-amber-400 dark:text-orange-500 dark:fill-orange-500'
+                : 'text-rose-400 dark:text-rose-600'
+            }`}
+          />
+          <span>{sidebarToast.messageFa}</span>
+        </div>
+      )}
     </aside>
   );
 };

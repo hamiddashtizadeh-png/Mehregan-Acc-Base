@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ClipboardPaste,
   Sparkles,
@@ -33,6 +33,8 @@ export interface SmartPasteOrderModalProps {
   items: ItemRecord[];
   displayCurrency: DisplayCurrencyMode;
   onInsertLines: (lines: Array<{ item: ItemRecord; quantity: number }>) => void;
+  initialText?: string;
+  autoAnalyze?: boolean;
 }
 
 const FA_DIGITS = '۰۱۲۳۴۵۶۷۸۹';
@@ -245,6 +247,8 @@ export const SmartPasteOrderModal: React.FC<SmartPasteOrderModalProps> = ({
   items,
   displayCurrency,
   onInsertLines,
+  initialText,
+  autoAnalyze = true,
 }) => {
   const [rawText, setRawText] = useState('');
   const [rows, setRows] = useState<SmartPasteParsedRow[] | null>(null);
@@ -252,8 +256,8 @@ export const SmartPasteOrderModal: React.FC<SmartPasteOrderModalProps> = ({
 
   const itemMap = useMemo(() => new Map(items.map((it) => [it.id, it])), [items]);
 
-  const handleAnalyze = () => {
-    const rawLines = rawText
+  const analyzeText = (textToParse: string) => {
+    const rawLines = textToParse
       .split(/\r?\n|;|؛/)
       .map((l) => l.trim())
       .filter(Boolean);
@@ -290,6 +294,23 @@ export const SmartPasteOrderModal: React.FC<SmartPasteOrderModalProps> = ({
 
     setRows(parsed);
   };
+
+  const handleAnalyze = () => {
+    analyzeText(rawText);
+  };
+
+  useEffect(() => {
+    if (!isOpen) return;
+    if (initialText && initialText.trim()) {
+      setRawText(initialText);
+      if (autoAnalyze) {
+        analyzeText(initialText);
+      } else {
+        setRows(null);
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, initialText, autoAnalyze]);
 
   const handleUpdateRow = (rowId: string, patch: Partial<SmartPasteParsedRow>) => {
     setRows((prev) =>

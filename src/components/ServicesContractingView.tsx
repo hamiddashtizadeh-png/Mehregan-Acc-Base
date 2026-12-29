@@ -25,8 +25,14 @@ import {
   JobTicketStatus,
   ServiceSparePartLine,
 } from '../types/foundation';
-import { printHtmlContent } from '../utils/printUtils';
-import { getTodayJalali } from '../utils/jalaliDate';
+import {
+  printHtmlContent,
+  escapePrintHtml,
+  buildPrintHeaderHtml,
+  buildPrintSignaturesHtml,
+  buildPrintFooterHtml,
+} from '../utils/printUtils';
+import { getTodayJalali, normalizeJalaliDateString } from '../utils/jalaliDate';
 import { Card, Button, JalaliDatePicker, FeedbackDialog } from './ui';
 import { PriceInput } from './PriceInput';
 import {
@@ -118,8 +124,8 @@ export const ServicesContractingView: React.FC<ServicesContractingViewProps> = (
     setEditTechnicianId(t.technicianId || technicians[0]?.id || 1);
     setEditLaborFee(t.laborFeeIrr);
     setEditCustomerId(t.customerId);
-    setEditDate(t.dateJalali);
-    setEditDueDate(t.dueDateJalali || '');
+    setEditDate(normalizeJalaliDateString(t.dateJalali, getTodayJalali()));
+    setEditDueDate(t.dueDateJalali ? normalizeJalaliDateString(t.dueDateJalali) : '');
     setEditStatus(t.status);
     setEditTicketParts(
       (t.spareParts || []).map((p) => ({
@@ -394,101 +400,96 @@ export const ServicesContractingView: React.FC<ServicesContractingViewProps> = (
   };
 
   const handlePrintJobSheet = async (t: ServiceJobTicketRecord) => {
+    const companyName = foundationData.settings?.companyName || 'سامانه حسابداری مهرگان';
+    const companyPhone = foundationData.settings?.phone || '';
+    const priorityLabel = t.priority === 'EMERGENCY' ? 'اضطراری' : t.priority === 'URGENT' ? 'فوری' : 'عادی';
+
     const partsHtml =
       t.spareParts.length > 0
         ? t.spareParts
             .map(
               (p, idx) => `
-        <tr>
-          <td style="padding: 6px 8px; border-bottom: 1px solid #e2e8f0; text-align: center;">${idx + 1}</td>
-          <td style="padding: 6px 8px; border-bottom: 1px solid #e2e8f0; font-weight: bold;">${p.itemTitleFa}</td>
-          <td style="padding: 6px 8px; border-bottom: 1px solid #e2e8f0; text-align: center; font-family: monospace;">${p.quantity}</td>
-          <td style="padding: 6px 8px; border-bottom: 1px solid #e2e8f0; text-align: left;">${formatIrrDisplay(p.unitPriceIrr, displayCurrency, { withUnit: false })}</td>
-          <td style="padding: 6px 8px; border-bottom: 1px solid #e2e8f0; text-align: left; font-weight: bold;">${formatIrrDisplay(p.totalPriceIrr, displayCurrency, { withUnit: false })}</td>
-        </tr>
-      `
+                <tr>
+                  <td class="center mrpt-mono">${(idx + 1).toLocaleString('fa-IR')}</td>
+                  <td><strong>${escapePrintHtml(p.itemTitleFa)}</strong></td>
+                  <td class="center mrpt-mono">${Number(p.quantity).toLocaleString('fa-IR')}</td>
+                  <td class="num mrpt-mono">${formatIrrDisplay(p.unitPriceIrr, displayCurrency, { withUnit: false })}</td>
+                  <td class="num mrpt-mono mrpt-bal">${formatIrrDisplay(p.totalPriceIrr, displayCurrency, { withUnit: false })}</td>
+                </tr>
+              `
             )
             .join('')
-        : `<tr><td colSpan="5" style="padding: 10px; text-align: center; color: #64748b;">هیچ قطعه مصرفی ثبت نشده است.</td></tr>`;
+        : `<tr><td colspan="5" class="center mrpt-muted" style="padding:12px;">هیچ قطعه مصرفی ثبت نشده است.</td></tr>`;
 
     const html = `
-      <div style="font-family: 'Vazirmatn', Tahoma, sans-serif; direction: rtl; width: 100%; max-width: 210mm; margin: 0 auto; padding: 16px; color: #0f172a; background: #ffffff;">
-        <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #0f172a; padding-bottom: 12px; margin-bottom: 16px;">
-          <div>
-            <div style="font-size: 10px; font-weight: 900; color: #4338ca; text-transform: uppercase;">واحد خدمات فنی، مهندسی و پشتیبانی مهرگان</div>
-            <h2 style="margin: 4px 0 0; font-size: 20px; font-weight: 900; color: #0f172a;">برگه سفارش کار و گزارش انجام خدمات فنی</h2>
-          </div>
-          <div style="text-align: left; font-size: 11px;">
-            <div>شماره تیکت: <strong style="color: #4338ca; font-size: 14px;">${t.ticketNumber}</strong></div>
-            <div>تاریخ پذیرش: <strong>${t.dateJalali}</strong></div>
-            <div>مهلت تحویل: <strong>${t.dueDateJalali || '—'}</strong></div>
-          </div>
+      <div class="mrpt-doc">
+        ${buildPrintHeaderHtml({
+          companyName,
+          title: 'برگه سفارش کار و گزارش انجام خدمات فنی',
+          subtitle: 'واحد خدمات فنی، مهندسی و پشتیبانی',
+          companyMeta: companyPhone ? `تلفن: ${companyPhone}` : undefined,
+          accentColor: '#3730a3',
+          metaRows: [
+            { label: 'شماره تیکت', value: t.ticketNumber, mono: true },
+            { label: 'تاریخ پذیرش', value: t.dateJalali },
+            { label: 'مهلت تحویل', value: t.dueDateJalali || '—' },
+            { label: 'واحد پول', value: currLabel },
+          ],
+        })}
+
+        <div class="mrpt-info-box">
+          <div><span class="mrpt-info-lbl">کارفرما / طرف حساب:</span><strong>${escapePrintHtml(t.customerNameFa)}</strong></div>
+          <div><span class="mrpt-info-lbl">عنوان کار فنی:</span><strong>${escapePrintHtml(t.titleFa)}</strong></div>
+          <div><span class="mrpt-info-lbl">شماره تماس:</span><strong class="mrpt-mono mrpt-ltr">${escapePrintHtml(t.customerPhone || '—')}</strong></div>
+          <div><span class="mrpt-info-lbl">تکنسین مسئول:</span><strong style="color:#3730a3;">${escapePrintHtml(t.technicianNameFa || 'تکنسین عمومی')}</strong></div>
+          <div><span class="mrpt-info-lbl">اولویت رسیدگی:</span><span class="mrpt-tag ${t.priority === 'EMERGENCY' ? 'debt' : t.priority === 'URGENT' ? 'warn' : 'neutral'}">${priorityLabel}</span></div>
+          <div><span class="mrpt-info-lbl">آدرس پروژه:</span><strong>${escapePrintHtml(t.customerAddressFa || '—')}</strong></div>
         </div>
 
-        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; background: #f8fafc; border: 1px solid #cbd5e1; padding: 12px; border-radius: 12px; margin-bottom: 16px; font-size: 11px;">
-          <div>
-            <div>کارفرما / طرف حساب: <strong>${t.customerNameFa}</strong></div>
-            <div>شماره تماس: <strong style="font-family: monospace;">${t.customerPhone}</strong></div>
-            <div>آدرس پروژه: <strong>${t.customerAddressFa}</strong></div>
-          </div>
-          <div>
-            <div>عنوان کار فنی: <strong>${t.titleFa}</strong></div>
-            <div>تکنسین مسئول: <strong style="color: #4338ca;">${t.technicianNameFa || 'تکنسین عمومی'}</strong></div>
-            <div>اولویت رسیدگی: <strong>${t.priority === 'EMERGENCY' ? 'اضطراری' : t.priority === 'URGENT' ? 'فوری' : 'عادی'}</strong></div>
-          </div>
-        </div>
+        <div class="mrpt-section">۱. شرح کامل سفارش کار و عیب‌یابی</div>
+        <div class="mrpt-note-box">${escapePrintHtml(t.descriptionFa || '—')}</div>
 
-        <div style="margin-bottom: 16px; font-size: 11px;">
-          <h4 style="margin: 0 0 6px; font-weight: 900;">شرح کامل سفارش کار و عیب‌یابی:</h4>
-          <div style="background: #ffffff; border: 1px solid #cbd5e1; padding: 10px; border-radius: 8px; line-height: 1.6;">
-            ${t.descriptionFa}
-          </div>
-        </div>
+        <div class="mrpt-section">۲. فهرست قطعات و مصالح مصرف‌شده</div>
+        <table class="mrpt-table">
+          <thead>
+            <tr>
+              <th class="center" style="width:38px;">ردیف</th>
+              <th>شرح قطعه / کالا</th>
+              <th class="center" style="width:56px;">تعداد</th>
+              <th class="num" style="width:104px;">فی (${escapePrintHtml(currLabel)})</th>
+              <th class="num" style="width:112px;">مبلغ کل (${escapePrintHtml(currLabel)})</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${partsHtml}
+          </tbody>
+        </table>
 
-        <div style="margin-bottom: 16px; font-size: 11px;">
-          <h4 style="margin: 0 0 6px; font-weight: 900;">فهرست قطعات و مصالح مصرف‌شده در محل پروژه:</h4>
-          <table style="width: 100%; border-collapse: collapse;">
-            <thead>
-              <tr style="background: #f1f5f9; border-bottom: 2px solid #cbd5e1;">
-                <th style="padding: 6px 8px; text-align: center;">ردیف</th>
-                <th style="padding: 6px 8px; text-align: right;">شرح قطعه / کالا</th>
-                <th style="padding: 6px 8px; text-align: center;">تعداد</th>
-                <th style="padding: 6px 8px; text-align: left;">فی (${currLabel})</th>
-                <th style="padding: 6px 8px; text-align: left;">مبلغ کل (${currLabel})</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${partsHtml}
-            </tbody>
-          </table>
-        </div>
-
-        <div style="border-top: 2px solid #0f172a; padding-top: 10px; font-size: 11px; line-height: 1.8;">
-          <div style="display: flex; justify-content: space-between;">
+        <div class="mrpt-summary-box">
+          <div class="mrpt-summary-row">
             <span>اجرت و دستمزد خدمات فنی:</span>
-            <strong>${formatIrrDisplay(t.laborFeeIrr, displayCurrency)}</strong>
+            <strong class="mrpt-mono">${formatIrrDisplay(t.laborFeeIrr, displayCurrency)}</strong>
           </div>
-          <div style="display: flex; justify-content: space-between;">
+          <div class="mrpt-summary-row">
             <span>جمع قطعات مصرفی:</span>
-            <strong>${formatIrrDisplay(t.sparePartsTotalIrr, displayCurrency)}</strong>
+            <strong class="mrpt-mono">${formatIrrDisplay(t.sparePartsTotalIrr, displayCurrency)}</strong>
           </div>
-          <div style="display: flex; justify-content: space-between; font-size: 14px; font-weight: 900; border-top: 2px solid #0f172a; padding-top: 8px; margin-top: 8px; color: #4338ca;">
+          <div class="mrpt-summary-row total" style="color:#3730a3;">
             <span>جمع کل هزینه خدمات و قطعات:</span>
-            <span>${formatIrrDisplay(t.totalCostIrr, displayCurrency)}</span>
+            <span class="mrpt-mono">${formatIrrDisplay(t.totalCostIrr, displayCurrency)}</span>
           </div>
-          <div style="text-align: left; font-size: 10px; color: #64748b;">
-            ${t.totalCostIrr > 0 ? `(${formatCounterUnitEquivalent(t.totalCostIrr, displayCurrency)})` : ''}
-          </div>
+          ${
+            t.totalCostIrr > 0
+              ? `<div class="mrpt-muted" style="text-align:left;">(${escapePrintHtml(formatCounterUnitEquivalent(t.totalCostIrr, displayCurrency))})</div>`
+              : ''
+          }
         </div>
 
-        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin-top: 40px; text-align: center; font-size: 11px;">
-          <div style="border-top: 1px solid #0f172a; padding-top: 8px;">
-            <strong>امضا و مهر تکنسین مجری کار</strong>
-          </div>
-          <div style="border-top: 1px solid #0f172a; padding-top: 8px;">
-            <strong>تأیید تحویل و رضایت‌نامه کارفرما</strong>
-          </div>
-        </div>
+        ${buildPrintSignaturesHtml([
+          { title: 'امضا و مهر تکنسین مجری کار' },
+          { title: 'تأیید تحویل و رضایت‌نامه کارفرما' },
+        ])}
+        ${buildPrintFooterHtml()}
       </div>
     `;
 

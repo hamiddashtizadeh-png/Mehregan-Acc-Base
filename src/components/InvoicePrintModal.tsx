@@ -146,7 +146,7 @@ export function InvoicePrintModal({
                   printFormat === 'A4_FORMAL' ? 'bg-emerald-600 text-white' : 'text-slate-400 hover:text-white'
                 }`}
               >
-                📄 نسخه A4
+                نسخه A4 رسمی
               </button>
               <button
                 type="button"
@@ -155,7 +155,7 @@ export function InvoicePrintModal({
                   printFormat === 'POS_80MM' ? 'bg-emerald-600 text-white' : 'text-slate-400 hover:text-white'
                 }`}
               >
-                🖨️ فیش 80mm
+                فیش ۸۰ میلی‌متری
               </button>
             </div>
 

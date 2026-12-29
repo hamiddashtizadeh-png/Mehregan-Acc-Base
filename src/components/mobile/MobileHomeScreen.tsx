@@ -44,6 +44,13 @@ import {
   Camera,
   Layers,
   FileCheck2,
+  Bot,
+  TrendingUp,
+  Receipt,
+  WalletCards,
+  HandCoins,
+  PieChart,
+  ClipboardList,
 } from 'lucide-react';
 import { FoundationDataResponse, resolveIndustryUiLabels } from '../../types/foundation';
 import { WorkspaceTab } from '../layout/types';
@@ -256,7 +263,7 @@ export const MobileHomeScreen: React.FC<MobileHomeScreenProps> = ({
               className={`p-3 rounded-2xl border text-right transition-all flex items-center justify-between gap-3 cursor-pointer ${
                 step.isCompleted
                   ? 'border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/50 dark:bg-emerald-950/20 text-emerald-900 dark:text-emerald-200'
-                  : 'border-slate-200/90 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-850 hover:bg-slate-100'
+                  : 'border-slate-200/90 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/60 hover:bg-slate-100 dark:hover:bg-slate-800'
               }`}
             >
               <div className="flex items-center gap-2.5 min-w-0">
@@ -362,7 +369,7 @@ export const MobileHomeScreen: React.FC<MobileHomeScreenProps> = ({
           {/* Button 5: هزینه (Expenses) */}
           <button
             type="button"
-            onClick={() => onNavigateTab('TREASURY')}
+            onClick={() => onNavigateTab('EXPENSES_INCOMES')}
             className="flex flex-col items-center gap-1.5 group cursor-pointer active:scale-95 transition-transform"
           >
             <div className="w-13 h-13 rounded-2xl bg-slate-700 dark:bg-slate-800 text-white flex items-center justify-center shadow-md shadow-slate-700/20 group-hover:bg-slate-800">
@@ -421,31 +428,31 @@ export const MobileHomeScreen: React.FC<MobileHomeScreenProps> = ({
 
         {/* 4-column Mobile App Launcher Grid */}
         <div className="grid grid-cols-4 gap-y-4 gap-x-2.5 text-center">
-          {/* 1. کالاها/خدمات */}
+          {/* 1. ایجنت هوشمند */}
           <button
             type="button"
-            onClick={() => onNavigateTab('INVENTORY')}
-            className="flex flex-col items-center gap-1.5 cursor-pointer active:scale-95 transition-transform group"
-          >
-            <div className="w-14 h-14 rounded-2xl bg-rose-600 text-white flex items-center justify-center shadow-md shadow-rose-600/20 group-hover:bg-rose-700">
-              <Package className="w-7 h-7" />
-            </div>
-            <span className="text-[11px] font-bold text-slate-800 dark:text-slate-200 line-clamp-1">
-              کالاها/خدمات
-            </span>
-          </button>
-
-          {/* 2. مخاطبین */}
-          <button
-            type="button"
-            onClick={() => onNavigateTab('PARTIES')}
+            onClick={() => onNavigateTab('SMART_AGENT')}
             className="flex flex-col items-center gap-1.5 cursor-pointer active:scale-95 transition-transform group"
           >
             <div className="w-14 h-14 rounded-2xl bg-teal-600 text-white flex items-center justify-center shadow-md shadow-teal-600/20 group-hover:bg-teal-700">
-              <Users className="w-7 h-7" />
+              <Bot className="w-7 h-7" />
             </div>
             <span className="text-[11px] font-bold text-slate-800 dark:text-slate-200 line-clamp-1">
-              مخاطبین
+              ایجنت هوشمند
+            </span>
+          </button>
+
+          {/* 2. فاکتور فروش */}
+          <button
+            type="button"
+            onClick={() => onNavigateTab('SALES')}
+            className="flex flex-col items-center gap-1.5 cursor-pointer active:scale-95 transition-transform group"
+          >
+            <div className="w-14 h-14 rounded-2xl bg-cyan-600 text-white flex items-center justify-center shadow-md shadow-cyan-600/20 group-hover:bg-cyan-700">
+              <ShoppingCart className="w-7 h-7" />
+            </div>
+            <span className="text-[11px] font-bold text-slate-800 dark:text-slate-200 line-clamp-1">
+              فاکتور فروش
             </span>
           </button>
 
@@ -463,35 +470,49 @@ export const MobileHomeScreen: React.FC<MobileHomeScreenProps> = ({
             </span>
           </button>
 
-          {/* 4. فاکتور فروش */}
-          <button
-            type="button"
-            onClick={() => onNavigateTab('SALES')}
-            className="flex flex-col items-center gap-1.5 cursor-pointer active:scale-95 transition-transform group"
-          >
-            <div className="w-14 h-14 rounded-2xl bg-cyan-600 text-white flex items-center justify-center shadow-md shadow-cyan-600/20 group-hover:bg-cyan-700">
-              <ShoppingCart className="w-7 h-7" />
-            </div>
-            <span className="text-[11px] font-bold text-slate-800 dark:text-slate-200 line-clamp-1">
-              فاکتور فروش
-            </span>
-          </button>
-
-          {/* 5. انبارداری */}
+          {/* 4. کالا و انبار */}
           <button
             type="button"
             onClick={() => onNavigateTab('INVENTORY')}
             className="flex flex-col items-center gap-1.5 cursor-pointer active:scale-95 transition-transform group"
           >
-            <div className="w-14 h-14 rounded-2xl bg-sky-600 text-white flex items-center justify-center shadow-md shadow-sky-600/20 group-hover:bg-sky-700">
-              <Store className="w-7 h-7" />
+            <div className="w-14 h-14 rounded-2xl bg-rose-600 text-white flex items-center justify-center shadow-md shadow-rose-600/20 group-hover:bg-rose-700">
+              <Package className="w-7 h-7" />
             </div>
             <span className="text-[11px] font-bold text-slate-800 dark:text-slate-200 line-clamp-1">
-              انبار
+              کالا و انبار
             </span>
           </button>
 
-          {/* 6. تراکنش‌ها و خزانه */}
+          {/* 5. اشخاص */}
+          <button
+            type="button"
+            onClick={() => onNavigateTab('PARTIES')}
+            className="flex flex-col items-center gap-1.5 cursor-pointer active:scale-95 transition-transform group"
+          >
+            <div className="w-14 h-14 rounded-2xl bg-emerald-600 text-white flex items-center justify-center shadow-md shadow-emerald-600/20 group-hover:bg-emerald-700">
+              <Users className="w-7 h-7" />
+            </div>
+            <span className="text-[11px] font-bold text-slate-800 dark:text-slate-200 line-clamp-1">
+              اشخاص
+            </span>
+          </button>
+
+          {/* 6. عملکرد فروش */}
+          <button
+            type="button"
+            onClick={() => onNavigateTab('SALES_PERFORMANCE')}
+            className="flex flex-col items-center gap-1.5 cursor-pointer active:scale-95 transition-transform group"
+          >
+            <div className="w-14 h-14 rounded-2xl bg-sky-600 text-white flex items-center justify-center shadow-md shadow-sky-600/20 group-hover:bg-sky-700">
+              <TrendingUp className="w-7 h-7" />
+            </div>
+            <span className="text-[11px] font-bold text-slate-800 dark:text-slate-200 line-clamp-1">
+              عملکرد فروش
+            </span>
+          </button>
+
+          {/* 6. خزانه و چک */}
           <button
             type="button"
             onClick={() => onNavigateTab('TREASURY')}
@@ -501,35 +522,77 @@ export const MobileHomeScreen: React.FC<MobileHomeScreenProps> = ({
               <Landmark className="w-7 h-7" />
             </div>
             <span className="text-[11px] font-bold text-slate-800 dark:text-slate-200 line-clamp-1">
-              تراکنش‌ها
+              خزانه و چک
             </span>
           </button>
 
-          {/* 7. یادآور و وظایف */}
+          {/* 7. بانک و صندوق */}
           <button
             type="button"
-            onClick={onOpenActionInbox}
+            onClick={() => onNavigateTab('BANKS_CASH_REPORT')}
+            className="flex flex-col items-center gap-1.5 cursor-pointer active:scale-95 transition-transform group"
+          >
+            <div className="w-14 h-14 rounded-2xl bg-blue-600 text-white flex items-center justify-center shadow-md shadow-blue-600/20 group-hover:bg-blue-700">
+              <WalletCards className="w-7 h-7" />
+            </div>
+            <span className="text-[11px] font-bold text-slate-800 dark:text-slate-200 line-clamp-1">
+              بانک و صندوق
+            </span>
+          </button>
+
+          {/* 8. هزینه و درآمد */}
+          <button
+            type="button"
+            onClick={() => onNavigateTab('EXPENSES_INCOMES')}
             className="flex flex-col items-center gap-1.5 cursor-pointer active:scale-95 transition-transform group"
           >
             <div className="w-14 h-14 rounded-2xl bg-pink-600 text-white flex items-center justify-center shadow-md shadow-pink-600/20 group-hover:bg-pink-700">
-              <Calendar className="w-7 h-7" />
+              <Receipt className="w-7 h-7" />
             </div>
             <span className="text-[11px] font-bold text-slate-800 dark:text-slate-200 line-clamp-1">
-              یادآور
+              هزینه و درآمد
             </span>
           </button>
 
-          {/* 8. یادداشت‌ها / کارتابل */}
+          {/* 9. وام‌ها */}
           <button
             type="button"
-            onClick={() => onNavigateTab('BUSINESS_FEATURES_HUB')}
+            onClick={() => onNavigateTab('LOANS')}
+            className="flex flex-col items-center gap-1.5 cursor-pointer active:scale-95 transition-transform group"
+          >
+            <div className="w-14 h-14 rounded-2xl bg-violet-600 text-white flex items-center justify-center shadow-md shadow-violet-600/20 group-hover:bg-violet-700">
+              <HandCoins className="w-7 h-7" />
+            </div>
+            <span className="text-[11px] font-bold text-slate-800 dark:text-slate-200 line-clamp-1">
+              وام و اقساط
+            </span>
+          </button>
+
+          {/* 10. سهامداران */}
+          <button
+            type="button"
+            onClick={() => onNavigateTab('SHAREHOLDERS')}
             className="flex flex-col items-center gap-1.5 cursor-pointer active:scale-95 transition-transform group"
           >
             <div className="w-14 h-14 rounded-2xl bg-amber-500 text-white flex items-center justify-center shadow-md shadow-amber-500/20 group-hover:bg-amber-600">
-              <FileText className="w-7 h-7" />
+              <PieChart className="w-7 h-7" />
             </div>
             <span className="text-[11px] font-bold text-slate-800 dark:text-slate-200 line-clamp-1">
-              امکانات Hub
+              سهامداران
+            </span>
+          </button>
+
+          {/* 11. سفارش خدمات */}
+          <button
+            type="button"
+            onClick={() => onNavigateTab('SERVICES_CONTRACTING')}
+            className="flex flex-col items-center gap-1.5 cursor-pointer active:scale-95 transition-transform group"
+          >
+            <div className="w-14 h-14 rounded-2xl bg-indigo-500 text-white flex items-center justify-center shadow-md shadow-indigo-500/20 group-hover:bg-indigo-600">
+              <ClipboardList className="w-7 h-7" />
+            </div>
+            <span className="text-[11px] font-bold text-slate-800 dark:text-slate-200 line-clamp-1">
+              سفارش خدمات
             </span>
           </button>
 
@@ -640,14 +703,14 @@ export const MobileHomeScreen: React.FC<MobileHomeScreenProps> = ({
           {/* 11. گزارش‌گیری */}
           <button
             type="button"
-            onClick={() => onNavigateTab('DASHBOARD')}
+            onClick={() => onNavigateTab('REPORTS_HUB')}
             className="flex flex-col items-center gap-1.5 cursor-pointer active:scale-95 transition-transform group"
           >
             <div className="w-14 h-14 rounded-2xl bg-orange-600 text-white flex items-center justify-center shadow-md shadow-orange-600/20 group-hover:bg-orange-700">
               <BarChart3 className="w-7 h-7" />
             </div>
             <span className="text-[11px] font-bold text-slate-800 dark:text-slate-200 line-clamp-1">
-              گزارش‌گیری
+              گزارش‌ها
             </span>
           </button>
 

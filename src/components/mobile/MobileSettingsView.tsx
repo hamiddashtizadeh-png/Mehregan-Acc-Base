@@ -21,11 +21,14 @@ import {
 } from 'lucide-react';
 import { FoundationDataResponse } from '../../types/foundation';
 
+const MOBILE_PREFS_KEY = 'mehregan_mobile_prefs_v1';
+
 interface MobileSettingsViewProps {
   foundationData: FoundationDataResponse | null;
   onNavigateTab: (tab: string) => void;
   onRefresh: () => Promise<void>;
   onOpenChangePassword?: () => void;
+  onOpenFullSettings?: () => void;
 }
 
 export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
@@ -33,10 +36,38 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
   onNavigateTab,
   onRefresh,
   onOpenChangePassword,
+  onOpenFullSettings,
 }) => {
-  const [supportAccessAllowed, setSupportAccessAllowed] = useState(false);
-  const [offlinePosActive, setOfflinePosActive] = useState(true);
-  const [autoPrintInvoice, setAutoPrintInvoice] = useState(true);
+  const [supportAccessAllowed, setSupportAccessAllowed] = useState<boolean>(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(MOBILE_PREFS_KEY) || '{}');
+      return Boolean(saved.supportAccessAllowed);
+    } catch {
+      return false;
+    }
+  });
+  const [autoPrintInvoice, setAutoPrintInvoice] = useState<boolean>(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(MOBILE_PREFS_KEY) || '{}');
+      return saved.autoPrintInvoice !== false;
+    } catch {
+      return true;
+    }
+  });
+
+  const updatePref = (key: 'supportAccessAllowed' | 'autoPrintInvoice', value: boolean) => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(MOBILE_PREFS_KEY) || '{}');
+      localStorage.setItem(MOBILE_PREFS_KEY, JSON.stringify({ ...saved, [key]: value }));
+    } catch {
+      // ignore storage errors
+    }
+  };
+
+  const openFullErp = () => {
+    if (onOpenFullSettings) onOpenFullSettings();
+    else onNavigateTab('SETTINGS_HEALTH');
+  };
 
   const companyName = foundationData?.settings?.companyName || 'سامانه حسابداری مهرگان';
   const fiscalYear = foundationData?.settings?.activeFiscalYearCode || '1405';
@@ -59,8 +90,8 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
 
         <button
           type="button"
-          onClick={() => onNavigateTab('SETTINGS_HEALTH')}
-          className="text-xs font-bold text-cyan-600 dark:text-cyan-400 hover:underline"
+          onClick={openFullErp}
+          className="px-3 py-2 rounded-xl bg-cyan-50 dark:bg-cyan-950/50 border border-cyan-200/80 dark:border-cyan-800 text-xs font-bold text-cyan-700 dark:text-cyan-300 shrink-0 min-h-[40px] cursor-pointer"
         >
           تنظیمات کامل ERP
         </button>
@@ -73,17 +104,22 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
         </div>
 
         {/* Toggle: اجازه دسترسی پشتیبانی */}
-        <div className="p-3 bg-slate-50 dark:bg-slate-850 rounded-2xl border border-slate-200/80 dark:border-slate-800 flex items-center justify-between">
+        <div className="p-3 bg-slate-50 dark:bg-slate-800/60 rounded-2xl border border-slate-200/80 dark:border-slate-700 flex items-center justify-between gap-3">
           <div>
             <div className="text-xs font-bold text-slate-900 dark:text-slate-100">اجازه دسترسی پشتیبانی</div>
             <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
-              {supportAccessAllowed ? 'فعال: کارشناس فنی دسترسی نظارتی دارد.' : 'غیرفعال (پیش‌فرض): پشتیبانی دسترسی ندارد.'}
+              {supportAccessAllowed ? 'فعال' : 'غیرفعال'}
             </div>
           </div>
           <button
             type="button"
-            onClick={() => setSupportAccessAllowed(!supportAccessAllowed)}
-            className={`w-11 h-6 rounded-full transition-colors relative cursor-pointer ${
+            onClick={() => {
+              const next = !supportAccessAllowed;
+              setSupportAccessAllowed(next);
+              updatePref('supportAccessAllowed', next);
+            }}
+            aria-label="تغییر اجازه دسترسی پشتیبانی"
+            className={`w-11 h-6 rounded-full transition-colors relative cursor-pointer shrink-0 ${
               supportAccessAllowed ? 'bg-emerald-600' : 'bg-slate-300 dark:bg-slate-700'
             }`}
           >
@@ -98,8 +134,8 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
         {/* Setting Item 1: تنظیمات صنف و مشخصات */}
         <button
           type="button"
-          onClick={() => onNavigateTab('SETTINGS_HEALTH')}
-          className="w-full p-3 rounded-2xl hover:bg-slate-50 dark:hover:bg-slate-800/60 border border-transparent hover:border-slate-200 text-right flex items-center justify-between transition-colors"
+          onClick={openFullErp}
+          className="w-full p-3 min-h-[52px] rounded-2xl hover:bg-slate-50 dark:hover:bg-slate-800/60 border border-transparent hover:border-slate-200 dark:hover:border-slate-700 text-right flex items-center justify-between transition-colors cursor-pointer"
         >
           <div className="flex items-center gap-3">
             <div className="w-8 h-8 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 flex items-center justify-center shrink-0">
@@ -162,17 +198,22 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
         </div>
 
         {/* Item: چاپ خودکار بعد از فروش */}
-        <div className="p-3 bg-slate-50 dark:bg-slate-850 rounded-2xl border border-slate-200/80 dark:border-slate-800 flex items-center justify-between">
+        <div className="p-3 bg-slate-50 dark:bg-slate-800/60 rounded-2xl border border-slate-200/80 dark:border-slate-700 flex items-center justify-between gap-3">
           <div>
             <div className="text-xs font-bold text-slate-900 dark:text-slate-100">چاپ فاکتور بعد از ثبت فروش</div>
             <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
-              {autoPrintInvoice ? 'پس از ثبت فاکتور، پنجره چاپ فوری باز شود.' : 'فقط فاکتور در دیتابیس ثبت شود.'}
+              {autoPrintInvoice ? 'فعال' : 'غیرفعال'}
             </div>
           </div>
           <button
             type="button"
-            onClick={() => setAutoPrintInvoice(!autoPrintInvoice)}
-            className={`w-11 h-6 rounded-full transition-colors relative cursor-pointer ${
+            onClick={() => {
+              const next = !autoPrintInvoice;
+              setAutoPrintInvoice(next);
+              updatePref('autoPrintInvoice', next);
+            }}
+            aria-label="تغییر چاپ خودکار بعد از فروش"
+            className={`w-11 h-6 rounded-full transition-colors relative cursor-pointer shrink-0 ${
               autoPrintInvoice ? 'bg-emerald-600' : 'bg-slate-300 dark:bg-slate-700'
             }`}
           >
@@ -187,8 +228,8 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
         {/* Item: فیش‌پرینتر و کارتخوان */}
         <button
           type="button"
-          onClick={() => onNavigateTab('SETTINGS_HEALTH')}
-          className="w-full p-3 rounded-2xl hover:bg-slate-50 dark:hover:bg-slate-800/60 border border-transparent hover:border-slate-200 text-right flex items-center justify-between transition-colors"
+          onClick={openFullErp}
+          className="w-full p-3 min-h-[52px] rounded-2xl hover:bg-slate-50 dark:hover:bg-slate-800/60 border border-transparent hover:border-slate-200 dark:hover:border-slate-700 text-right flex items-center justify-between transition-colors cursor-pointer"
         >
           <div className="flex items-center gap-3">
             <div className="w-8 h-8 rounded-xl bg-sky-50 dark:bg-sky-950/40 text-sky-600 flex items-center justify-center shrink-0">
@@ -196,7 +237,7 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
             </div>
             <div>
               <div className="text-xs font-bold text-slate-900 dark:text-slate-100">فیش‌پرینتر و کارتخوان بانکی</div>
-              <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">تنظیم IP پرینتر حرارتی ۸۰ میلی‌متری و ترمینال پوز</div>
+              <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">پرینتر حرارتی و ترمینال پوز</div>
             </div>
           </div>
           <ChevronLeft className="w-4 h-4 text-slate-400" />
@@ -212,8 +253,8 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
         {/* Item: پشتیبان‌گیری و بازگردانی دیتابیس */}
         <button
           type="button"
-          onClick={() => onNavigateTab('SETTINGS_HEALTH')}
-          className="w-full p-3 rounded-2xl hover:bg-slate-50 dark:hover:bg-slate-800/60 border border-transparent hover:border-slate-200 text-right flex items-center justify-between transition-colors"
+          onClick={openFullErp}
+          className="w-full p-3 min-h-[52px] rounded-2xl hover:bg-slate-50 dark:hover:bg-slate-800/60 border border-transparent hover:border-slate-200 dark:hover:border-slate-700 text-right flex items-center justify-between transition-colors cursor-pointer"
         >
           <div className="flex items-center gap-3">
             <div className="w-8 h-8 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 flex items-center justify-center shrink-0">
